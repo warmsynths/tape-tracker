@@ -11,7 +11,7 @@ Paste everything below the line. Same limits and the same style guide as rounds 
 
 ## The data a beat has (the library gives us all of this)
 - **11 lanes** in the library (kick, snare, hat, open hat, clap, rim, tom, bongo, cowbell, shaker, crash); the sequencer has 16 voices.
-- Every step has a **strength: rest, ghost note, normal hit, accent.** (Four states; they must read at a glance.)
+- Every step has a **strength: rest, ghost note, normal hit, accent.** (Four states; they must read at a glance. A ghost kick or ghost snare is a soft hit in the kick or snare lane, not a separate voice.)
 - **Parts:** an intro, a main bar, a variation, a fill, and extra bars. Patterns are 1, 2 or 4 bars (16, 32, 64 steps).
 - **Per beat:** name, artist, genre (23: Breakbeat, Hip-Hop, Lo-Fi, Trap, Drum & Bass, Jungle, House, Techno, Funk, Rock, Jazz & Soul, Afrobeat, Reggae and more), BPM, **swing %** (50 straight, 66 triplet), difficulty (Beginner, Intermediate, Advanced), tags, the drummer or drum machine, and a one-line tip.
 
@@ -31,7 +31,7 @@ Paste everything below the line. Same limits and the same style guide as rounds 
 
 ## Hard limits (see `ui-constraints.md`)
 - **800 x 480**, eight 100 px buttons along the bottom, one jog wheel, Left/Right/Up/Down, Shift, and **48 pads in 4 rows of 12**. Five fonts only (14, 17, 14 bold, 17 bold, 12). Flat colours by role, no gradients; see-through fills are allowed.
-- **About 7 KB of drawing commands per screen** (rectangle 20 bytes, text 16 plus 4 to 8 per character). **A full grid will not fit**: 16 voices x 16 steps is 256 cells, about 5 KB on its own. Plan the grid so most cells are cheap (for example: draw only the lit steps plus a light background strip per lane, or draw a lane's steps as a one-bit picture, or show a window of the voices and scroll the rest). Give an element count for every frame.
+- **About 7 KB of drawing commands per screen** (rectangle 20 bytes, text 16 plus 4 to 8 per character). A full 16-voice x 16-step grid would be 256 cells, about 5 KB on its own, so **it is not the design**. The owner's own use is the four core lanes: **kick, snare, closed hat, open hat**, with **ghost notes as a strength inside a lane, not as separate rows**. So: **pin those four lanes** (64 cells for one bar, 128 for two, about 1.3 to 2.6 KB) and put the other 12 voices (clap, rim, toms, conga, bell, shaker, tambourine and the alternates) behind a **scroll or an "extra voices" strip**; only a few extra rows draw at a time. Spend the saved budget on what makes it look great: strength shading, the playhead, the beat name, tempo, swing and Human. Give an element count for every frame.
 - **Motion:** only the playhead, level meters and small readouts that change by the beat. Nothing that animates across the screen.
 - The screen must also work in the Monochrome theme.
 
@@ -54,4 +54,4 @@ For each: a frame per state, what the eight buttons, jog, arrows, Shift and the 
 12. **How you reach it from the home screen and back**, and what the track lanes show while it plays.
 
 ## Questions back to us
-If a limit makes a frame awkward (the grid size above all), say so and offer alternatives with their cost in drawing commands. If a deep feature does not fit the buttons, say what you would cut or move to a page.
+If a limit makes a frame awkward (the extra-voices scroll above all), say so and offer alternatives with their cost in drawing commands. If a deep feature does not fit the buttons, say what you would cut or move to a page.
