@@ -491,3 +491,18 @@ Built from the round 8 design (`docs/design/round-8-export/`). What exists:
 - **Cost (model):** a busy break is about 22 to 27 million instructions per second of audio, on top of the synth.
 - **Not built yet:** voice page (7.3), human page (7.5), MIDI pads (7.6), patterns and chain (7.7), print to a track (7.8), undo, and search by name.
 - **Answers to the design's questions:** crash plays the Open alt, bongo the Conga, cowbell the Bell. The C16's note numbers are not confirmed; MIDI learn will make them irrelevant.
+
+## FT80: drum sequencer, the rest of the pages (first firmware compile of all of it)
+
+Open it with Shift + Pattern, or the Drums role card. Pages (all from the sequencer main screen):
+- B6 Voice: kit, tune, decay, tone, level, pan, length, speed, swing, mute, push, loose per drum voice.
+- B7 Human: feel presets (Tight, Laid back, Loose...), per-voice timing, fill and variation every N bars.
+- Shift + B5 MIDI pads: B1 learn (hit a pad, it takes the voice, moves to the next), B2 record, B3 quantise, B4 channel, B5 default map (36 up), B6/B7 save/load `Drums/c16.map`.
+- Shift + B4 Patterns: 8 memory slots A to H, B1 save, B2 save as, B3 load, B4 copy, B5 clear, B6 chain. Files in `FourTrack/Drums/Patterns`.
+- Chain: B1 add, B2 remove, B3 part, B4 repeat, B7 clear, jog changes the slot.
+- Shift + B1 Print: starts a take on the track and plays the drums with it.
+- Shift + B2 undo (press again to redo). Library search is B6 in the library.
+- Home shows a small tag in the hint line while the drums run.
+
+Not done: Shift + M to mute the drums from home. Not verified on the device: everything above, MIDI from the C16 through the WIDI, load shedding (drop count), pad lights.
+Build: FLASH 67.39%, RAM 80.06%, external RAM 92.79%.

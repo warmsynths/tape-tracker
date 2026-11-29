@@ -209,4 +209,3 @@ void AudioPlaySynth::update(void)
     else if (spent < 180000u) { over = 0; if (++calm > 600) { moreRoom(); calm = 0; } }
     else { calm = 0; over = 0; }
 }
-}
