@@ -438,6 +438,28 @@ class EmuHal : public Hal
     void synthAllOff() override { synth.allNotesOff(); }
     void synthDrum(int voice, int velocity) override { synth.drums.trigger(voice, velocity); }
     void synthSetKit(int kit) override { synth.drums.setKit(kit); }
+    seq::Pattern seqStore[seq::kSlots];
+    bool seqInit = false;
+    void seqPrep() { if (seqInit) return; seqInit = true; for (auto& p : seqStore) p.clear(); synth.setSequencerPattern(&seqStore[0]); }
+    seq::Pattern* seqPattern(int slot) override { seqPrep(); return slot >= 0 && slot < seq::kSlots ? &seqStore[slot] : nullptr; }
+    void seqSelect(int slot) override { seqPrep(); if (slot >= 0 && slot < seq::kSlots) synth.sequencer.queuePattern(&seqStore[slot]); }
+    void seqStart(uint32_t delayFrames, int part) override { seqPrep(); synth.sequencer.start(delayFrames, (seq::PartId)part); }
+    void seqStop() override { synth.sequencer.stop(); }
+    void seqBarFrames(uint32_t frames) override { synth.sequencer.setBarFrames(frames); }
+    void seqQueuePart(int part) override { synth.sequencer.queuePart((seq::PartId)part); }
+    void seqFillNext() override { synth.sequencer.fillNextBar(); }
+    void seqFillHeld(bool held) override { synth.sequencer.setFillHeld(held); }
+    void seqSolo(uint16_t mask) override { synth.sequencer.setSolo(mask); }
+    void seqClearDropped() override { synth.clearDropped(); }
+    SeqView seqView() override
+    {
+        SeqView v;
+        const seq::Engine& e = synth.sequencer;
+        v.running = e.running(); v.part = (uint8_t)e.part(); v.bar = (uint8_t)e.bar(); v.step = (uint8_t)e.step(); v.barsPlayed = e.barsPlayed();
+        v.barsToFill = (int8_t)e.barsToFill(); v.barsToVar = (int8_t)e.barsToVar(); v.queued = e.hasQueuedPart() ? (int8_t)e.queuedPart() : (int8_t)-1;
+        v.shed = (uint8_t)synth.shedLevel(); v.dropped = synth.dropped();
+        return v;
+    }
     void synthMod(float bend, float vibrato) override { synth.setMod(bend, vibrato); }
     void synthSetLevelDb10(int db10) override { synthAmp = ft::synthLevelAmp(db10); }
     void sampleNote(int id, int note, int velocity, bool on) override

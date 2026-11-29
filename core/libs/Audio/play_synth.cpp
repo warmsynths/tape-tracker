@@ -54,6 +54,85 @@ void AudioPlaySynth::setMod(float bend, float vibrato)
     AudioInterrupts();
 }
 
+void AudioPlaySynth::seqSelect(int slot)
+{
+    AudioNoInterrupts();
+    ft::seq::Pattern* p = seqPattern(slot);
+    if (started && p != nullptr) synth.sequencer.queuePattern(p);
+    AudioInterrupts();
+}
+
+void AudioPlaySynth::seqStart(uint32_t delayFrames, int part)
+{
+    AudioNoInterrupts();
+    if (started) synth.sequencer.start(delayFrames, (ft::seq::PartId)part);
+    AudioInterrupts();
+}
+
+void AudioPlaySynth::seqStop()
+{
+    AudioNoInterrupts();
+    synth.sequencer.stop();
+    AudioInterrupts();
+}
+
+void AudioPlaySynth::seqBarFrames(uint32_t frames)
+{
+    AudioNoInterrupts();
+    synth.sequencer.setBarFrames(frames);
+    AudioInterrupts();
+}
+
+void AudioPlaySynth::seqQueuePart(int part)
+{
+    AudioNoInterrupts();
+    synth.sequencer.queuePart((ft::seq::PartId)part);
+    AudioInterrupts();
+}
+
+void AudioPlaySynth::seqFillNext()
+{
+    AudioNoInterrupts();
+    synth.sequencer.fillNextBar();
+    AudioInterrupts();
+}
+
+void AudioPlaySynth::seqFillHeld(bool held)
+{
+    AudioNoInterrupts();
+    synth.sequencer.setFillHeld(held);
+    AudioInterrupts();
+}
+
+void AudioPlaySynth::seqSolo(uint16_t mask)
+{
+    AudioNoInterrupts();
+    synth.sequencer.setSolo(mask);
+    AudioInterrupts();
+}
+
+void AudioPlaySynth::seqClearDropped()
+{
+    AudioNoInterrupts();
+    synth.clearDropped();
+    AudioInterrupts();
+}
+
+void AudioPlaySynth::seqView(bool& running, int& part, int& bar, int& step, uint32_t& barsPlayed, int& toFill, int& toVar, int& queued, int& shed, uint32_t& dropped)
+{
+    const ft::seq::Engine& e = synth.sequencer;
+    running = e.running();
+    part = (int)e.part();
+    bar = e.bar();
+    step = e.step();
+    barsPlayed = e.barsPlayed();
+    toFill = e.barsToFill();
+    toVar = e.barsToVar();
+    queued = e.hasQueuedPart() ? (int)e.queuedPart() : -1;
+    shed = synth.shedLevel();
+    dropped = synth.dropped();
+}
+
 void AudioPlaySynth::setKit(int kit)
 {
     AudioNoInterrupts();
@@ -114,8 +193,19 @@ void AudioPlaySynth::update(void)
     if (spent > 480000u) overruns = overruns + 1; // about 92% of the block: the next block may start late
     // Short of time (more than about half a block): allow fewer voices at once. Plenty of time for a while: allow more.
     // (a single slow block is not enough: the card or the display can steal a block now and then)
-    if (spent > 450000u) { calm = 0; over = 0; if (limitNow > 2) { limitNow = 2; synth.setVoiceLimit(2); } } // nearly out of time: drop to two voices at once
-    else if (spent > 330000u) { calm = 0; if (++over >= 3 && limitNow > 2) { limitNow--; synth.setVoiceLimit(limitNow); over = 0; } }
-    else if (spent < 180000u) { over = 0; if (++calm > 600 && limitNow < ft::Synth::kVoices) { limitNow++; synth.setVoiceLimit(limitNow); calm = 0; } }
+    // Short of time: first fewer pad voices, then (drums win over chords) leave out the least important drum hits.
+    // Plenty of time for a while: bring the hits back, then the voices.
+    auto lessLoad = [&]() {
+        if (limitNow > 2) { limitNow--; synth.setVoiceLimit(limitNow); }
+        else if (synth.shedLevel() < 3) synth.setShedLevel(synth.shedLevel() + 1);
+    };
+    auto moreRoom = [&]() {
+        if (synth.shedLevel() > 0) synth.setShedLevel(synth.shedLevel() - 1);
+        else if (limitNow < ft::Synth::kVoices) { limitNow++; synth.setVoiceLimit(limitNow); }
+    };
+    if (spent > 450000u) { calm = 0; over = 0; if (limitNow > 2) { limitNow = 2; synth.setVoiceLimit(2); } else lessLoad(); } // nearly out of time
+    else if (spent > 330000u) { calm = 0; if (++over >= 3) { lessLoad(); over = 0; } }
+    else if (spent < 180000u) { over = 0; if (++calm > 600) { moreRoom(); calm = 0; } }
     else { calm = 0; over = 0; }
+}
 }

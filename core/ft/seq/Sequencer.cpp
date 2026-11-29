@@ -111,8 +111,19 @@ void Engine::planBar()
         planBarStart += planBarFrames;
         planBarFrames = barFrames;
         planBarIdx++;
+        if (nextPat != nullptr)
+        {
+            // another pattern: it starts from its own first bar
+            pat = nextPat;
+            nextPat = nullptr;
+            logicalPart = pat->part[Main].bars > 0 ? Main : (pat->part[Intro].bars > 0 ? Intro : Main);
+            logicalBar = -1; // the bar counter below makes it 0
+            planPass = 0;
+            planBarIdx = 0;
+            gcount = 0;
+        }
         logicalBar++;
-        if (logicalBar >= pat->part[logicalPart].bars)
+        if (logicalBar >= pat->part[logicalPart].bars && logicalBar > 0)
         {
             logicalBar = 0;
             planPass++;

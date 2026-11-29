@@ -4,6 +4,7 @@
 #include "dsp/Dsp.h"
 #include "dsp/SynthPatch.h"
 #include <stdint.h>
+#include "seq/SeqTypes.h"
 
 namespace ft
 {
@@ -87,6 +88,30 @@ class Hal
     virtual void playerStart(uint32_t frames) = 0;
     virtual void playerStop() = 0;
     // Record mix: what comes out of the Tracker (tracks, synth, effects), read as 16-bit stereo pairs
+    // The drum sequencer (core/ft/seq): it runs in the audio, patterns live in memory the audio shares
+    struct SeqView
+    {
+        bool running = false;
+        uint8_t part = 1, bar = 0, step = 0;     // what is sounding (part: 0 intro, 1 main, 2 var, 3 fill)
+        uint32_t barsPlayed = 0;
+        int8_t barsToFill = -1, barsToVar = -1;  // -1: none planned
+        int8_t queued = -1;                      // the part waiting for the next bar, or -1
+        uint8_t shed = 0;                        // 0 none; 1 to 3 how much is being left out
+        uint32_t dropped = 0;                    // hits left out since the count was cleared
+    };
+    virtual seq::Pattern* seqPattern(int /*slot*/) { return nullptr; }
+    virtual void seqLock() {}                    // hold the audio while a pattern is edited
+    virtual void seqUnlock() {}
+    virtual void seqSelect(int /*slot*/) {}      // play this slot's pattern (from the next bar when running)
+    virtual void seqStart(uint32_t /*delayFrames*/, int /*part*/) {}
+    virtual void seqStop() {}
+    virtual void seqBarFrames(uint32_t /*frames*/) {}
+    virtual void seqQueuePart(int /*part*/) {}
+    virtual void seqFillNext() {}
+    virtual void seqFillHeld(bool /*held*/) {}
+    virtual void seqSolo(uint16_t /*voiceMask*/) {}
+    virtual SeqView seqView() { return SeqView(); }
+    virtual void seqClearDropped() {}
     virtual bool mixRecStart() { return false; }
     virtual int mixRecRead(int16_t* /*stereo*/, int /*maxFrames*/) { return 0; } // frames read; call often
     virtual void mixRecStop() {}

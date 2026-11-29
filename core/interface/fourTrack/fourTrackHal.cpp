@@ -15,6 +15,7 @@
 #include "mtPadsBacklight.h"
 #include "mtSequencer.h"
 #include "mtStructs.h"
+#include <new>
 #include <stdio.h>
 #include <string.h>
 
@@ -141,6 +142,40 @@ void FourTrackHal::playerStart(uint32_t frames) { engine.getLoopPlayer()->start(
 __NOINIT(EXTERNAL_RAM) static ft::SendFxMemory fxMemoryStore;
 ft::SendFxMemory* FourTrackHal::fxMemory() { return &fxMemoryStore; }
 void FourTrackHal::playerStop() { engine.getLoopPlayer()->stop(); }
+// The drum sequencer's patterns: eight slots in the external RAM, which the audio reads and the main loop edits (under seqLock)
+__NOINIT(EXTERNAL_RAM) static uint8_t seqStoreRaw[sizeof(ft::seq::Pattern) * ft::seq::kSlots] __attribute__((aligned(4)));
+static bool seqReady = false;
+static void seqPrepare()
+{
+    if (seqReady) return;
+    seqReady = true;
+    ft::seq::Pattern* p = reinterpret_cast<ft::seq::Pattern*>(seqStoreRaw);
+    for (int i = 0; i < ft::seq::kSlots; i++) { new (&p[i]) ft::seq::Pattern(); p[i].clear(); }
+    engine.getSynthPlayer()->seqSetStore(p, ft::seq::kSlots);
+    engine.getSynthPlayer()->seqSelect(0);
+}
+ft::seq::Pattern* FourTrackHal::seqPattern(int slot) { seqPrepare(); return engine.getSynthPlayer()->seqPattern(slot); }
+void FourTrackHal::seqLock() { AudioNoInterrupts(); }
+void FourTrackHal::seqUnlock() { AudioInterrupts(); }
+void FourTrackHal::seqSelect(int slot) { seqPrepare(); engine.getSynthPlayer()->seqSelect(slot); }
+void FourTrackHal::seqStart(uint32_t delayFrames, int part) { seqPrepare(); engine.getSynthPlayer()->seqStart(delayFrames, part); }
+void FourTrackHal::seqStop() { engine.getSynthPlayer()->seqStop(); }
+void FourTrackHal::seqBarFrames(uint32_t frames) { engine.getSynthPlayer()->seqBarFrames(frames); }
+void FourTrackHal::seqQueuePart(int part) { engine.getSynthPlayer()->seqQueuePart(part); }
+void FourTrackHal::seqFillNext() { engine.getSynthPlayer()->seqFillNext(); }
+void FourTrackHal::seqFillHeld(bool held) { engine.getSynthPlayer()->seqFillHeld(held); }
+void FourTrackHal::seqSolo(uint16_t voiceMask) { engine.getSynthPlayer()->seqSolo(voiceMask); }
+void FourTrackHal::seqClearDropped() { engine.getSynthPlayer()->seqClearDropped(); }
+ft::Hal::SeqView FourTrackHal::seqView()
+{
+    SeqView v;
+    bool running; int part, bar, step, toFill, toVar, queued, shed; uint32_t played, dropped;
+    engine.getSynthPlayer()->seqView(running, part, bar, step, played, toFill, toVar, queued, shed, dropped);
+    v.running = running; v.part = (uint8_t)part; v.bar = (uint8_t)bar; v.step = (uint8_t)step; v.barsPlayed = played;
+    v.barsToFill = (int8_t)toFill; v.barsToVar = (int8_t)toVar; v.queued = (int8_t)queued; v.shed = (uint8_t)shed; v.dropped = dropped;
+    return v;
+}
+
 static AudioRecordQueue* mixQueue(int side)
 {
     return engine.getExportQueues()->getQueue(side == 0 ? ExportQueues::ExportChannels::kLeft : ExportQueues::ExportChannels::kRight,

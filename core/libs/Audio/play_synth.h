@@ -28,6 +28,19 @@ class AudioPlaySynth : public AudioStream
     int overrunCount() const { return (int)overruns; }
     int loadPercent(); // the most one block took since the last call, as a percent of a block's time (at 180 MHz)
     void setKit(int kit);
+    // The drum sequencer. `store` is the memory of the patterns (main loop edits it between seqLock and seqUnlock).
+    void seqSetStore(ft::seq::Pattern* store, int slots) { seqStore = store; seqSlots = slots; }
+    ft::seq::Pattern* seqPattern(int slot) { return seqStore != nullptr && slot >= 0 && slot < seqSlots ? &seqStore[slot] : nullptr; }
+    void seqSelect(int slot);
+    void seqStart(uint32_t delayFrames, int part);
+    void seqStop();
+    void seqBarFrames(uint32_t frames);
+    void seqQueuePart(int part);
+    void seqFillNext();
+    void seqFillHeld(bool held);
+    void seqSolo(uint16_t mask);
+    void seqClearDropped();
+    void seqView(bool& running, int& part, int& bar, int& step, uint32_t& barsPlayed, int& toFill, int& toVar, int& queued, int& shed, uint32_t& dropped);
 
     virtual void update(void) override;
 
@@ -38,6 +51,8 @@ class AudioPlaySynth : public AudioStream
     volatile float levelAmp = 1.0f;
     volatile uint32_t peakCycles = 0;
     volatile uint32_t overruns = 0; // blocks that took over about 92% of their time, since start
+    ft::seq::Pattern* seqStore = nullptr;
+    int seqSlots = 0;
     int limitNow = 3;      // voices allowed at once: lowered when the processor is short of time
     uint32_t calm = 0, over = 0;
 };

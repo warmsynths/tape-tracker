@@ -37,7 +37,9 @@ class Engine
     static constexpr int kMaxEvents = 192;
 
     void init(uint32_t sampleRate);
-    void setPattern(Pattern* p) { pat = p; }
+    void setPattern(Pattern* p) { pat = p; nextPat = nullptr; }
+    // Swaps to another pattern at the next bar line (at once when stopped).
+    void queuePattern(Pattern* p) { if (on) nextPat = p; else pat = p; }
     Pattern* pattern() const { return pat; }
     // Frames in one bar; steps are a sixteenth of it. Changing it takes effect from the next step.
     void setBarFrames(uint32_t frames) { barFrames = frames < 16 ? 16 : frames; }
@@ -93,6 +95,7 @@ class Engine
     bool playable(PartId p) const { return pat != nullptr && pat->part[p].bars > 0; }
 
     Pattern* pat = nullptr;
+    Pattern* nextPat = nullptr;
     uint32_t rate = 44100, barFrames = 88200;
     bool on = false, hasQueued = false, fillQueued = false, fillHeld = false;
     PartId queued = Main;

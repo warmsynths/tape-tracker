@@ -280,6 +280,25 @@ int main()
         CHECK(k1 >= 3, "a faster bar plays more bars in the same time");
     }
 
+    {   // another pattern takes over at the next bar line
+        std::unique_ptr<Pattern> other(new Pattern);
+        p.clear(); p.human = 0;
+        for (auto& v : p.voice) v.push = 0;
+        p.part[Main].steps[Kick][0].setStrength(HitStep);
+        other->clear(); other->human = 0;
+        for (auto& v : other->voice) v.push = 0;
+        other->part[Main].steps[Snare][0].setStrength(HitStep);
+        e.init(44100); e.start(0);
+        r = Rec();
+        run(e, r, 44100);          // half way through the first bar
+        e.queuePattern(other.get());
+        runBars(e, r, 2);
+        CHECK(forVoice(r, Kick).size() == 1 && forVoice(r, Snare).size() >= 1, "the kick bar finishes, then the other pattern plays");
+        CHECK(forVoice(r, Snare)[0].at >= 88000, "and it starts on the bar line");
+        e.stop();
+        e.queuePattern(&p);
+        CHECK(e.pattern() == &p, "when stopped the pattern changes at once");
+    }
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }
