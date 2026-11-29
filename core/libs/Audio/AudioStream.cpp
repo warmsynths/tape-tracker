@@ -323,6 +323,7 @@ void AudioConnection::disconnect(void)
 bool AudioStream::update_scheduled = false;
 
 AudioStream* AudioStream::first_update = NULL;
+volatile uint32_t AudioStream::chainCycles = 0, AudioStream::chainPeak = 0, AudioStream::chainOver = 0;
 
 AUDIO_CORE_RAM void AudioStream::update_all(void)
 {

@@ -118,6 +118,8 @@ class FourTrackHal : public ft::Hal
     void synthSetKit(int kit) override;
     int synthLoad() override;
     int synthVoices() override;
+    int audioPeak(bool clear) override;
+    int audioOver() override;
     int synthOverruns() override;
     void synthMod(float bend, float vibrato) override;
     void synthSetLevelDb10(int db10) override;

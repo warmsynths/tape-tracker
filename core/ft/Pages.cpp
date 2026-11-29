@@ -1761,8 +1761,12 @@ void App::deviceRow(int g, int r, char* name, char* value, char* help, int size)
             else if (r == 2)
             {
                 n = "Synth load";
-                fmt(value, size, "peak %d%%, %d over, %d voices", synthPeak < 0 ? 0 : synthPeak, synthOver, hal.synthVoices());
-                h = "The heaviest synth block since the Tracker started, as a share of the time it has, how many blocks took almost all of it ('over'), and how many voices it allows now. It is measured while you play on any screen. B2 clears the peak.";
+                {
+                    const int all = hal.audioPeak(false);
+                    if (all >= 0) fmt(value, size, "synth %d%%, all %d%%, %d over, %d voices", synthPeak < 0 ? 0 : synthPeak, all, synthOver + hal.audioOver(), hal.synthVoices());
+                    else fmt(value, size, "peak %d%%, %d over, %d voices", synthPeak < 0 ? 0 : synthPeak, synthOver, hal.synthVoices());
+                }
+                h = "'synth' is the heaviest synth block and 'all' the heaviest block of the whole audio chain (playback, mixer, effects, synth), each as a share of the time a block has. Then how many blocks took almost all of it ('over'), and how many voices the synth allows now. It is measured while you play on any screen. B2 clears the peak.";
             }
             else { n = "Build"; fmt(value, size, "%s", FT_BUILD_ID); h = "The build of the Four-Track code. The emulator shows the same id when it runs the same code."; }
             break;
@@ -1848,7 +1852,7 @@ void App::deviceKey(int k)
                 else firmwareGo();
             }
             break;
-        case kB2: if (dvGroup == 8) synthPeak = 0; break;
+        case kB2: if (dvGroup == 8) { synthPeak = 0; hal.audioPeak(true); } break;
         case kB8:
         case kConfig: back(); return;
         default: break;

@@ -807,6 +807,14 @@ void App::pressRecord()
         return;
     }
     const int t = session.selected();
+    if (selectedRole() == TrackRole::Drums && !sq.printPending && hal.seqPattern(0) != nullptr)
+    {
+        // a Drums track records the sequencer's beat
+        if (!seqPatternUsed()) { seqOpen(); seqSetHint("Make a beat first: B4 Library, or tap in steps. Then press Rec."); refresh(true); return; }
+        sq.printTrack = t;
+        seqPrintGo();
+        return;
+    }
     if (set.roleFlow && !session.hasPart(t) && !roleChosen[t])
     {
         // Rec on an empty track asks what to record (Shift + Rec skips the question and uses the last role)

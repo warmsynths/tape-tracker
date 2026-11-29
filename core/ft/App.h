@@ -402,6 +402,7 @@ class App
     bool seqLoadFile(int slot, const char* name);
     void seqScanCards();
     void seqChainBar();         // a bar started: queue what the chain plays next
+    bool seqPatternUsed();      // is there a beat to record
     void seqPrintGo();          // start printing the drums to a track
     void seqPrintPoll();
     int seqNameFor = 0;         // 1: the name entry is a library search, 2: it is the pattern's save name

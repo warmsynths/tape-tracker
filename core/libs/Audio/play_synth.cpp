@@ -204,8 +204,13 @@ void AudioPlaySynth::update(void)
         if (synth.shedLevel() > 0) synth.setShedLevel(synth.shedLevel() - 1);
         else if (limitNow < ft::Synth::kVoices) { limitNow++; synth.setVoiceLimit(limitNow); }
     };
+    // The whole chain (playback, mixer, effects and the synth) is what has to fit in a block: when it is nearly full,
+    // the synth gives way even if its own share looks small. (The previous block's time: this one is not finished.)
+    const uint32_t chain = AudioStream::chainCycles;
     if (spent > 450000u) { calm = 0; over = 0; if (limitNow > 2) { limitNow = 2; synth.setVoiceLimit(2); } else lessLoad(); } // nearly out of time
     else if (spent > 330000u) { calm = 0; if (++over >= 3) { lessLoad(); over = 0; } }
-    else if (spent < 180000u) { over = 0; if (++calm > 600) { moreRoom(); calm = 0; } }
+    else if (chain > 440000u) { calm = 0; if (++over >= 2) { lessLoad(); over = 0; } } // the chain is nearly full though the synth's share is not
+    else if (spent < 180000u && chain < 330000u) { over = 0; if (++calm > 600) { moreRoom(); calm = 0; } }
     else { calm = 0; over = 0; }
+}
 }

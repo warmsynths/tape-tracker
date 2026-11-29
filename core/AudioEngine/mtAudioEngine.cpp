@@ -355,7 +355,14 @@ AUDIO_CORE_RAM void audioEngine::updateAudioBuffers(void* left, void* right, int
 {
     (void)length;
     output.getStream()->setOutBuffers(left, right);
+    // Four-Track: time the whole chain (every node), so About can show how close the device is to dropping blocks
+    volatile uint32_t* const dwt = (volatile uint32_t*)0xE0001004;
+    const uint32_t t0 = *dwt;
     AudioStream::update_all();
+    const uint32_t spent = *dwt - t0;
+    AudioStream::chainCycles = spent;
+    if (spent > AudioStream::chainPeak) AudioStream::chainPeak = spent;
+    if (spent > 480000u) AudioStream::chainOver = AudioStream::chainOver + 1;
 }
 
 AUDIO_CORE_RAM void audioEngine::updateInputAudioBuffers(void* i2sData,

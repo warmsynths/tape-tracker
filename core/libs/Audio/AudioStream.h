@@ -178,6 +178,8 @@ class AudioStream
     AudioConnection* destination_list;
     audio_block_t** inputQueue;
     static bool update_scheduled;
+    // The whole audio chain: cycles the last block took, the heaviest since cleared, and blocks over about 92% (Four-Track)
+    static volatile uint32_t chainCycles, chainPeak, chainOver;
     virtual void update(void) = 0;
     static AudioStream* first_update; // for update_all
     AudioStream* next_update;         // for update_all

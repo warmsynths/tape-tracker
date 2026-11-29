@@ -1088,6 +1088,11 @@ static void __attribute__((noinline)) sequencerPagesTest()
         fits("the print page fits");
         app.key(kB8);
         CHECK(app.screen() == Screen::Main, "Print goes home");
+        // Rec on the sequencer records the beat onto the track
+        app.setShift(true); app.key(kPattern); app.setShift(false);
+        CHECK(app.screen() == Screen::Seq, "back in the sequencer");
+        app.key(kRec);
+        CHECK(app.screen() == Screen::Main, "Rec on the sequencer goes home to record the beat");
         // search
         app.setShift(true); app.key(kPattern); app.setShift(false);
         app.key(kB4);

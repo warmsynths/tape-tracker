@@ -36,6 +36,30 @@ class Pen
         if (w >= 18 && h >= 18) g.roundRect(x, y, w, h, 6);
         else g.rect(x, y, w, h);
     }
+    // A rounded rectangle of any size: the radius is limited to half the shorter side (the design's min(6, ...)).
+    void round(int x, int y, int w, int h, uint32_t c, int r = 6)
+    {
+        if (w <= 0 || h <= 0) return;
+        g.color(c);
+        const int half = (w < h ? w : h) / 2;
+        if (r > half) r = half;
+        if (r >= 2) g.roundRect(x, y, w, h, r);
+        else g.rect(x, y, w, h);
+    }
+    // A one pixel outline with rounded corners (a short diagonal in each corner). Call it twice, one pixel apart, for a thick one.
+    void ring(int x, int y, int w, int h, uint32_t c)
+    {
+        g.color(c);
+        const int r = (w < 14 || h < 14) ? 2 : 4;
+        g.line(x + r, y, x + w - 1 - r, y);
+        g.line(x + r, y + h - 1, x + w - 1 - r, y + h - 1);
+        g.line(x, y + r, x, y + h - 1 - r);
+        g.line(x + w - 1, y + r, x + w - 1, y + h - 1 - r);
+        g.line(x + r, y, x + 1, y + 1);        g.line(x + 1, y + 1, x, y + r);
+        g.line(x + w - 1 - r, y, x + w - 2, y + 1); g.line(x + w - 2, y + 1, x + w - 1, y + r);
+        g.line(x + r, y + h - 1, x + 1, y + h - 2); g.line(x + 1, y + h - 2, x, y + h - 1 - r);
+        g.line(x + w - 1 - r, y + h - 1, x + w - 2, y + h - 2); g.line(x + w - 2, y + h - 2, x + w - 1, y + h - 1 - r);
+    }
     void frame(int x, int y, int w, int h, uint32_t c)
     {
         g.color(c);

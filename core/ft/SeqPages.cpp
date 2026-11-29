@@ -101,7 +101,7 @@ void App::seqOpen()
     sq.ff = -1;
     sq.extras = false;
     seqv = hal.seqView();
-    seqSetHint("Pads 1-4 write steps. Jog moves, press cycles hit, accent, ghost, rest. Shift + jog sets Human.");
+    seqSetHint("Rec records this beat onto the selected track. Pads 1-4 write steps, jog moves, jog press cycles the strength.");
     open(Screen::Seq);
 }
 
@@ -196,6 +196,14 @@ void App::seqKey(int k)
 {
     seq::Pattern* P = seqPat();
     if (P == nullptr) return;
+    if (k == kRec)
+    {
+        // Rec records the beat onto the selected track, as audio (Shift + B1 has the choices)
+        if (!seqPatternUsed()) { seqSetHint("Nothing to record yet. Load a beat (B4 Library) or tap in some steps first."); refresh(true); return; }
+        sq.printTrack = session.selected();
+        seqPrintGo();
+        return;
+    }
     const int part = seqv.running ? seqv.part : sq.viewPart;
     const int bars = P->part[part].bars > 0 ? P->part[part].bars : 1;
     const int steps = bars * 16;
@@ -473,8 +481,8 @@ void App::drawSeqImpl(Pen& p, int mode)
         if (on) p.card(x, 36, 76, 24, c.text); else if (!none) p.card(x, 36, 76, 24, c.panel);
         if (seqv.queued == i)
         {
-            p.frame(x, 36, 76, 24, c.marker);
-            p.frame(x + 1, 37, 74, 22, c.marker);
+            p.ring(x, 36, 76, 24, c.marker);
+            p.ring(x + 1, 37, 74, 22, c.marker);
         }
         p.textMid(x, 76, 40, kPartName[i], F14, on ? c.bg : none ? c.dim : c.text);
     }
@@ -530,7 +538,7 @@ void App::drawSeqImpl(Pen& p, int mode)
     auto laneRow = [&](int voice, int y, int lh, bool sel) {
         const bool muted = (sq.muteMask >> voice) & 1;
         p.card(14, y, 142, lh, sel ? c.sel : c.panel);
-        if (sel) p.card(18, y + 6, 3, lh - 12, c.text);
+        if (sel) p.round(18, y + 6, 3, lh - 12, c.text, 2);
         const int ty = y + (lh - 18) / 2;
         p.text(26, ty, kVoiceName[voice], sel ? F14B : F14, muted ? c.dim : c.text);
         if (lh >= 28)
@@ -558,7 +566,7 @@ void App::drawSeqImpl(Pen& p, int mode)
                 if (x < 161) x = 161;
                 if (x > 767 - cw) x = 767 - cw;
                 const uint32_t col = muted ? c.waveOff : c.text;
-                p.card(x, y + lh - 2 - h, cw, h, col);
+                p.round(x, y + lh - 2 - h, cw, h, col, 6);
             }
             p.g.alpha(255);
         }
@@ -571,7 +579,7 @@ void App::drawSeqImpl(Pen& p, int mode)
         if (vlen)
         {
             char lb[8]; fmt(lb, sizeof lb, "%d", vlen);
-            p.card(140, y - 8, 20, 14, c.marker);
+            p.round(140, y - 8, 20, 14, c.marker, 3);
             p.textMid(140, 20, y - 8, lb, F12, c.bg);
         }
     };
@@ -584,8 +592,8 @@ void App::drawSeqImpl(Pen& p, int mode)
     if (sq.ff < 0 && sq.lane < 4 && sq.step >= from && sq.step < from + n)
     {
         const int x = xs(sq.step - from) - 1, y = y0 + sq.lane * 34 - 2;
-        p.frame(x, y, cw + 4, 34, c.text);
-        p.frame(x + 1, y + 1, cw + 2, 32, c.text);
+        p.ring(x, y, cw + 4, 34, c.text);
+        p.ring(x + 1, y + 1, cw + 2, 32, c.text);
     }
     if (mode == 1) { drawSeqStepPanel(p); return; }
     // the extra voices
@@ -604,7 +612,7 @@ void App::drawSeqImpl(Pen& p, int mode)
         if (sq.lane >= 4 && sq.step >= from && sq.step < from + n)
         {
             const int x = xs(sq.step - from) - 1, y = 256 + (sq.lane - 4) * 26 - 2;
-            p.frame(x, y, cw + 4, 26, c.text);
+            p.ring(x, y, cw + 4, 26, c.text);
         }
     }
     else if (blank)
@@ -747,7 +755,7 @@ void App::drawSeqStepPanel(Pen& p)
     const int voice = seqLaneVoice(sq.lane);
     const seq::Step& st = P->part[part].steps[voice][clampv(sq.step, 0, seq::kMaxSteps - 1)];
     p.card(8, 236, 784, 156, c.panel);
-    p.frame(8, 236, 784, 156, c.frame);
+    p.ring(8, 236, 784, 156, c.frame);
     char title[60], sub[48];
     fmt(title, sizeof title, "%s - step %d - bar %d", kVoiceName[voice], sq.step % 16 + 1, sq.step / 16 + 1);
     fmt(sub, sizeof sub, "Layer %d of 2 - %s", sq.stepLayer + 1, sq.stepLayer == 0 ? "B6 More" : "B7 back to layer 1");
@@ -815,7 +823,7 @@ void App::drawSeqStepPanel(Pen& p)
             {
                 static const int filled[kChanceCount] = { 4, 3, 2, 1, 1 };
                 for (int j = 0; j < 4; j++)
-                    if (j < filled[clampv(arg, 0, kChanceCount - 1)]) p.card(vx + j * 24, 330, 18, 18, c.text); else p.frame(vx + j * 24, 330, 18, 18, c.dim);
+                    if (j < filled[clampv(arg, 0, kChanceCount - 1)]) p.card(vx + j * 24, 330, 18, 18, c.text); else p.ring(vx + j * 24, 330, 18, 18, c.dim);
                 break;
             }
             case 4: // ratchet: repeats climbing or level
@@ -949,7 +957,7 @@ void App::seqLoadBeat(int beat)
     if (!hal.seqView().running) seqTransport(true);
     char h[100];
     static const char* const slotName[8] = { "A", "B", "C", "D", "E", "F", "G", "H" };
-    fmt(h, sizeof h, "%s is loaded in slot %s.", P->name, slotName[clampv(sq.slot, 0, 7)]);
+    fmt(h, sizeof h, "%s is loaded in slot %s. Press Rec to record it onto the track.", slotName[clampv(sq.slot, 0, 7)]);
     seqSetHint(h);
 }
 
@@ -1022,7 +1030,7 @@ void miniLanes(Pen& p, const Palette& c, int beat, int bar, int y, const char* c
                 if ((int)beatStep(beat, Main, bar, lanes[i], s) == level)
                 {
                     const int h = level == 1 ? 4 : (level == 2 ? 9 : 13);
-                    p.card(160 + (s * pitch100 + 50) / 100 + 1, ly + 13 - h, cw, h, c.text);
+                    p.round(160 + (s * pitch100 + 50) / 100 + 1, ly + 13 - h, cw, h, c.text, 6);
                 }
             p.g.alpha(255);
         }
@@ -1080,7 +1088,7 @@ void App::drawSeqLib(Pen& p)
     if (sq.genrePanel)
     {
         p.card(104, 60, 592, 196, c.panel);
-        p.frame(104, 60, 592, 196, c.frame);
+        p.ring(104, 60, 592, 196, c.frame);
         p.text(118, 68, "Genre", F14B, c.text);
         p.textRight(682, 69, "jog chooses, B8 applies", F12, c.dim);
         const int page = sq.libGenre >= 15 ? 1 : 0; // 23 genres: the first 15 and "All", then the other 8

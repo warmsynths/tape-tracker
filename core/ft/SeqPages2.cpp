@@ -696,7 +696,7 @@ void App::drawSeqPat(Pen& p)
         const bool play = i == sq.slot, foc = i == sq.slotFocus && sq.cardFocus < 0;
         p.card(x, 78, 92, 64, play ? c.sel : c.panel);
         if (play) p.rect(x, 78, 92, 2, c.text);
-        if (foc) { p.frame(x, 78, 92, 64, c.text); p.frame(x + 1, 79, 90, 62, c.text); }
+        if (foc) { p.ring(x, 78, 92, 64, c.text); p.ring(x + 1, 79, 90, 62, c.text); }
         const char* l = kSlotName[i & 7];
         const bool used = P != nullptr && (P->name[0] != 0 || P->part[Main].bars > 1);
         p.text(x + 10, 84, l, F17B, used ? c.text : c.dim);
@@ -777,7 +777,7 @@ void App::drawSeqChain(Pen& p)
         const bool play = seqv.running && sq.chainLen > 0 && sq.chainPos == i;
         p.card(x, 182, w, 72, play ? c.sel : c.panel);
         if (play) p.rect(x, 182, w, 2, c.text);
-        if (i == sq.chainFocus) { p.frame(x, 182, w, 72, c.text); p.frame(x + 1, 183, w - 2, 70, c.text); }
+        if (i == sq.chainFocus) { p.ring(x, 182, w, 72, c.text); p.ring(x + 1, 183, w - 2, 70, c.text); }
         static const char* const kSlotNm[8] = { "A", "B", "C", "D", "E", "F", "G", "H" };
         const char* l = kSlotNm[sq.chain[i][0] & 7];
         p.text(x + 10, 190, l, F17B, c.text);
@@ -786,7 +786,7 @@ void App::drawSeqChain(Pen& p)
         x += w + 6;
         if (x > 700) break;
     }
-    if (sq.chainLen < 16 && x < 700) { p.frame(x, 182, 88, 72, c.frame); p.textMid(x, 88, 207, "+", F17B, c.dim); }
+    if (sq.chainLen < 16 && x < 700) { p.ring(x, 182, 88, 72, c.frame); p.textMid(x, 88, 207, "+", F17B, c.dim); }
     char ch[24]; fmt(ch, sizeof ch, "%d entries", sq.chainLen);
     F f[2];
     f[0].cap = "Chain length"; fmt(f[0].v, 28, "%s", ch); f[0].w = 150;
@@ -880,6 +880,15 @@ void App::drawSeqPrint(Pen& p)
     foot(p, c, has ? "On a track with audio, Mode offers Replace or Layer. Layer mixes the drums into the take." : "The drums are recorded from the pad bus, like the chord pads.");
     const char* l[8] = { "Track 1", "Track 2", "Track 3", "Track 4", "Bars", "Mode", "Cancel", "Print" };
     p.buttons(l, (uint8_t)(1u << sq.printTrack));
+}
+
+bool App::seqPatternUsed()
+{
+    seq::Pattern* P = seqPat();
+    if (P == nullptr) return false;
+    if (P->beat != 255) return true;
+    for (int v = 0; v < seq::kVoices; v++) for (int k = 0; k < seq::kMaxSteps; k++) if (P->part[Main].steps[v][k].strength() != seq::Rest) return true;
+    return false;
 }
 
 void App::seqPrintGo()
