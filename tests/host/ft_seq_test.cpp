@@ -288,6 +288,7 @@ int main()
         other->clear(); other->human = 0;
         for (auto& v : other->voice) v.push = 0;
         other->part[Main].steps[Snare][0].setStrength(HitStep);
+        e.setBarFrames(88200);
         e.init(44100); e.start(0);
         r = Rec();
         run(e, r, 44100);          // half way through the first bar
