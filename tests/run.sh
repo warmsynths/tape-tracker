@@ -6,7 +6,7 @@ ulimit -s 262144 2>/dev/null || true # the big test functions keep every App the
 cd "$(dirname "$0")/.."
 OUT=${TMPDIR:-/tmp}/ft-tests
 mkdir -p "$OUT"
-INC="-Icore/ft -Icore/ft/dsp -Icore/ft/dsp/third_party -Icore/source -Icore/libs/Audio -Itests/host"
+INC="-Icore/ft -Icore/ft/seq -Icore/ft/dsp -Icore/ft/dsp/third_party -Icore/source -Icore/libs/Audio -Itests/host"
 RES=core/ft/dsp/third_party/plaits/resources.cpp
 CXX=${CXX:-clang++}
 for t in four_track_session loop_bars loop_fill loop_mix; do
@@ -22,6 +22,8 @@ echo "== ft_sendfx"
 $CXX -std=c++17 $INC tests/host/ft_sendfx_test.cpp core/ft/dsp/SendFx.cpp core/ft/dsp/Dsp.cpp -o "$OUT/ft_sendfx" && "$OUT/ft_sendfx"
 echo "== ft_drums"
 $CXX -std=c++17 $INC tests/host/ft_drums_test.cpp core/ft/dsp/Drums.cpp $RES -o "$OUT/ft_drums" && "$OUT/ft_drums"
+echo "== ft_seq"
+$CXX -std=c++17 $INC tests/host/ft_seq_test.cpp core/ft/seq/Sequencer.cpp core/ft/seq/BeatLibrary.cpp core/ft/seq/LibraryData.cpp -o "$OUT/ft_seq" && "$OUT/ft_seq"
 echo "== ft_roles"
 $CXX -std=c++17 $INC tests/host/ft_roles_test.cpp core/ft/Roles.cpp core/ft/Chords.cpp -o "$OUT/ft_roles" && "$OUT/ft_roles"
 echo "== ft_art"
