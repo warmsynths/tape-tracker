@@ -288,6 +288,10 @@ void App::keyScreen(int k)
         case Screen::Calibrate: calibrateKey(k); break;
         case Screen::Sets: setsKey(k); break;
         case Screen::Sound: soundKey(k); break;
+        case Screen::Seq: seqKey(k); break;
+        case Screen::SeqStep: seqStepKey(k); break;
+        case Screen::SeqLib: seqLibKey(k); break;
+        case Screen::SeqInfo: seqInfoKey(k); break;
         case Screen::SoundAdv: soundAdvKey(k); break;
         case Screen::Load: loadKey(k); break;
         case Screen::Resample: resampleKey(k); break;
@@ -441,6 +445,9 @@ void App::jogScreen(int delta)
         case Screen::Filter: filterJog(delta); return;
         case Screen::Sets: setsJog(delta); break;
         case Screen::Sound: soundJog(delta); break;
+        case Screen::Seq: seqJog(delta); break;
+        case Screen::SeqStep: seqStepJog(delta); break;
+        case Screen::SeqLib: seqLibJog(delta); break;
         case Screen::SoundAdv: soundAdvJog(delta); break;
         case Screen::Load: loadJog(delta); break;
         case Screen::Resample: resampleJog(delta); break;

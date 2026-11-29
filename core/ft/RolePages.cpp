@@ -98,6 +98,7 @@ void App::roleKey(int k)
     {
         const TrackRole r = (TrackRole)(k - kB1);
         const int t = session.selected();
+        if (r == TrackRole::Drums) { back(); seqOpen(); return; } // the drums are a sequencer now, on their own screen
         applyRole(t, r);
         if (r == TrackRole::Audio) { back(); pressRecord(); return; } // a line or mic take: Input setup is Shift + B4
         roleList = 0;

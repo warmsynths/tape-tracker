@@ -1,6 +1,7 @@
 // Scenario tests of the shared Four-Track application with a fake machine: no hardware, so they
 // run on a computer. They exercise exactly the code the Tracker and the web emulator run.
 #include "App.h"
+#include "seq/BeatLibrary.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -195,6 +196,14 @@ struct FakeHal : Hal
     void synthNote(int note, int vel, bool on) override { notesOn += on ? 1 : -1; noteEvents++; if (on) { lastNote = note; if (vel < vmin) vmin = vel; if (vel > vmax) vmax = vel; } }
     void synthAllOff() override { notesOn = 0; }
     int drumHits = 0, lastDrum = -1, kitSet = -1;
+    seq::Pattern seqStore[seq::kSlots];
+    bool seqRunning = false, seqInit = false;
+    int seqLoaded = -1, seqSel = 0;
+    seq::Pattern* seqPattern(int slot) override { if (!seqInit) { seqInit = true; for (auto& q : seqStore) q.clear(); } return slot >= 0 && slot < seq::kSlots ? &seqStore[slot] : nullptr; }
+    void seqSelect(int slot) override { seqSel = slot; seqLoaded = slot; }
+    void seqStart(uint32_t, int) override { seqRunning = true; }
+    void seqStop() override { seqRunning = false; }
+    SeqView seqView() override { SeqView v; v.running = seqRunning; return v; }
     void synthDrum(int voice, int) override { drumHits++; lastDrum = voice; }
     void synthSetKit(int kit) override { kitSet = kit; }
     float bend = 0, vib = 0;
@@ -1161,51 +1170,63 @@ int main()
         app.pad(8, false);
         CHECK(hal.notesOn == 0, "letting go ends the notes");
     }
-    {   // roles: Drums play the voices and the kits
+    {   // the drum sequencer: reached from the Drums role card and Shift + Pattern, edited on the pads, a beat from the library
         FakeHal hal;
         hal.setDefaults = true;
         App app(hal, palette());
+        NullGfx gfx;
+        app.setMeasure(&gfx);
         app.enter();
         app.key(kRec);
         app.key(kB4);
-        CHECK(app.screen() == Screen::RoleSound, "Drums open the kit list");
-        app.jog(1); app.jog(1);
-        CHECK(hal.kitSet == 2, "the jog chooses a kit and loads it");
-        app.key(kB8);
-        app.pad(47, true);
-        CHECK(hal.drumHits == 1 && hal.lastDrum == 15, "the bottom right pad is the kick");
-        app.pad(47, false);
-        app.pad(8, true);
-        CHECK(hal.lastDrum == 0, "the top left of the kit is the shaker");
-        app.pad(8, false);
-        app.pad(5, true); // kit 6 on the first row
-        CHECK(hal.kitSet == 5, "a kit pad chooses the kit");
-        app.pad(5, false);
-        CHECK(std::strcmp(app.view().padsMode, "DRUM") == 0, "the pads say Drum");
-    }
-    {   // a Drums take: Stop ends it, and every button still works afterwards
-        FakeHal hal;
-        hal.setDefaults = true;
-        App app(hal, palette());
-        app.enter();
-        app.key(kRec);
+        CHECK(app.screen() == Screen::Seq, "the Drums card opens the drum sequencer");
+        for (int st = 0; st < app.stagesOf(4); st++) app.draw(4, st, gfx);
+        CHECK(!app.pageOverflowed(), "the empty sequencer screen fits");
+        app.pad(0, true); app.pad(0, false);        // step 1 of the kick
+        app.pad(2, true); app.pad(2, false);        // step 3
+        CHECK(hal.seqStore[0].part[seq::Main].steps[seq::Kick][0].strength() == seq::HitStep && hal.seqStore[0].part[seq::Main].steps[seq::Kick][2].strength() == seq::HitStep, "step pads write kick hits");
+        app.pad(0, true); app.pad(0, false);
+        CHECK(hal.seqStore[0].part[seq::Main].steps[seq::Kick][0].strength() == seq::Rest, "a second press takes it off");
+        app.pad(4 + 2, true); app.pad(4 + 2, false); // voice pad 3: Snare
+        CHECK(hal.drumHits == 1 && hal.lastDrum == seq::Snare, "a voice pad chooses and plays the voice");
+        app.pad(1, true); app.pad(1, false);
+        CHECK(hal.seqStore[0].part[seq::Main].steps[seq::Snare][1].strength() == seq::HitStep, "and the steps then write that voice");
+        app.pad(12 + 8, true);                        // Accent held (row 2, column 9)
+        app.pad(3, true); app.pad(3, false);
+        app.pad(12 + 8, false);
+        CHECK(hal.seqStore[0].part[seq::Main].steps[seq::Snare][3].strength() == seq::Accent, "Accent held writes an accent");
+        app.key(kB1);
+        CHECK(hal.seqRunning, "B1 starts the drums");
+        app.key(kB1);
+        CHECK(!hal.seqRunning, "and stops them");
         app.key(kB4);
-        app.key(kB8); // the kit is chosen: the count-in starts
-        hal.advance(app, 300000);
-        CHECK(app.state().mode() == Mode::RecordingFirst, "the drum take records");
-        app.pad(47, true); hal.advance(app, 20000); app.pad(47, false);
-        hal.advance(app, FakeHal::kRate * 3);
-        app.key(kStop);
-        hal.advance(app, FakeHal::kRate * 4);
-        CHECK(app.state().mode() == Mode::Idle && app.state().hasPart(0), "Stop ends the take and keeps it");
-        app.key(kConfig);
-        CHECK(app.screen() == Screen::Device, "Config opens after a drum take");
+        CHECK(app.screen() == Screen::SeqLib, "B4 opens the library");
+        for (int st = 0; st < app.stagesOf(4); st++) app.draw(4, st, gfx);
+        CHECK(!app.pageOverflowed(), "the library fits");
+        app.jog(1);
+        CHECK(hal.seqLoaded >= 0 || hal.seqStore[7].beat < 135, "hearing a beat loads it in the preview slot");
         app.key(kB8);
-        app.key(kParams);
-        CHECK(app.screen() == Screen::Mixer, "so does Params");
+        CHECK(app.screen() == Screen::Seq && hal.seqStore[0].beat < 135 && hal.seqStore[0].part[seq::Main].bars >= 1, "B8 loads the beat into the slot");
+        for (int st = 0; st < app.stagesOf(4); st++) app.draw(4, st, gfx);
+        CHECK(!app.pageOverflowed(), "a loaded beat fits the screen");
+        app.key(kB5);
+        CHECK(app.screen() == Screen::SeqStep, "B5 opens step detail");
+        app.jog(1);
+        for (int st = 0; st < app.stagesOf(4); st++) app.draw(4, st, gfx);
+        CHECK(!app.pageOverflowed(), "step detail fits");
+        app.key(kB6);
+        for (int st = 0; st < app.stagesOf(4); st++) app.draw(4, st, gfx);
+        CHECK(!app.pageOverflowed(), "and its second layer");
         app.key(kB8);
-        app.key(kPattern);
-        CHECK(app.screen() == Screen::Main || app.screen() == Screen::Play, "and the way back");
+        app.setShift(true); app.key(kB3); app.setShift(false);
+        CHECK(app.screen() == Screen::SeqInfo, "Shift + B3 opens the beat info");
+        for (int st = 0; st < app.stagesOf(4); st++) app.draw(4, st, gfx);
+        CHECK(!app.pageOverflowed(), "the info sheet fits");
+        app.key(kB7);
+        app.key(kB8);
+        CHECK(app.screen() == Screen::Main, "B8 goes home; the drums keep running");
+        app.setShift(true); app.key(kPattern); app.setShift(false);
+        CHECK(app.screen() == Screen::Seq, "Shift + Pattern opens the sequencer from home");
     }
     {   // roles: Shift + Rec skips the question; Audio leaves the pads alone
         FakeHal hal;

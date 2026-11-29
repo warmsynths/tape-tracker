@@ -118,6 +118,11 @@ void App::key(int k)
         popupKey(k);
         return;
     }
+    if (k == kPattern && shift && current == Screen::Main && job == Job::None && session.mode() != FourTrackSession::Mode::ChoosingBars)
+    {
+        seqOpen(); // Shift + Pattern: the drum sequencer
+        return;
+    }
     if (k == kPattern) // the Pattern button is the home screen: it leaves a page or a menu
     {
         actionMenu = false;
@@ -347,6 +352,7 @@ void App::jog(int delta)
 void App::pad(int p, bool down, int velocity)
 {
     if (p < 0 || p >= 48) return;
+    if (current == Screen::Seq || current == Screen::SeqStep) { seqPad(p, down, velocity); return; }
     if (padsChords && current != Screen::PadSample && selectedRole() != TrackRole::Audio)
     {
         if (selectedRole() == TrackRole::Bass || selectedRole() == TrackRole::Melody || selectedRole() == TrackRole::Drums) rolePadPress(p, down, velocity);
@@ -1448,6 +1454,7 @@ int App::beatIndex()
 void App::serviceLights()
 {
     const uint32_t now = hal.millis();
+    if (current == Screen::Seq || current == Screen::SeqStep) { seqLights(); return; }
     if (!padsChords)
     {
         if (lightsOn)
@@ -1549,6 +1556,7 @@ void App::tick()
     serviceRoleRepeat(hal.millis());
     serviceCalibrate();
     if (latencyDirty && hal.millis() - latencyDirtyAt > 1500) { latencyDirty = false; latencySave(); loopCfgSave(); }
+    seqPoll();
     serviceLights();
     if (soundDirty && hal.millis() - soundDirtyAt > 1500) { soundDirty = false; soundSave(); }
     serviceJob();
@@ -1568,7 +1576,7 @@ bool App::updateTrackMeters()
     const uint32_t now = hal.millis();
     if (now - meterTimer < 50) return false;
     meterTimer = now;
-    { const int load = hal.synthLoad(); if (load > synthPeak) synthPeak = load; } // measured on every screen, so About shows what happened while playing
+    { const int load = hal.synthLoad(); if (load > synthPeak) synthPeak = load; synthNow = load; } // measured on every screen, so About shows what happened while playing
 
     const FourTrackSession::Mode mode = session.mode();
     const bool recordingNow = (mode == FourTrackSession::Mode::RecordingFirst || mode == FourTrackSession::Mode::RecordingPart);

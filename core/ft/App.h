@@ -48,7 +48,7 @@ enum Key
 
 enum class Screen : uint8_t
 {
-    Main, Tempo, Editor, Glitch, Master, Input, Project, NameEntry, Settings, Export, Pads, Memory, Mixer, PadSample, Load, Resample, Device, Chords, Sound, SoundAdv, Calibrate, Sets, Play, Fx, Filter, Role, RoleSound, ArmLevel
+    Main, Tempo, Editor, Glitch, Master, Input, Project, NameEntry, Settings, Export, Pads, Memory, Mixer, PadSample, Load, Resample, Device, Chords, Sound, SoundAdv, Calibrate, Sets, Play, Fx, Filter, Role, RoleSound, ArmLevel, Seq, SeqStep, SeqLib, SeqInfo
 };
 
 enum class Popup : uint8_t
@@ -306,6 +306,70 @@ class App
     bool latencyDirty = false;
     uint32_t latencyDirtyAt = 0;
     void drawSound(class Pen& p);
+    // The drum sequencer (design round 8, section 7). Everything for it is in SeqPages.cpp.
+    struct SeqUi
+    {
+        int slot = 0;            // the pattern slot being edited (7 is the library's preview slot)
+        int lane = 0;            // the focused lane: 0 to 3 are the pinned ones, 4 and up the extra voices
+        int step = 0;            // the focused step of the shown part
+        int ff = -1;             // the focused field of the fields band, or -1 for the grid
+        bool extras = false;     // the strip of extra voices is open
+        int exTop = 0;
+        int viewPart = 1;        // the part shown when the sequencer is stopped (design: Intro, Main, Var, Fill)
+        int latchedBar = -1;     // a bar held on the step pads, or -1 to follow the playhead
+        bool held[4] = {};       // Accent, Ghost, Ratchet, Chance held on the pads
+        bool soloHeld = false, clearHeld = false;
+        uint16_t muteMask = 0;
+        uint16_t soloMask = 0;
+        int stepCol = 0;         // step detail: the focused column
+        int stepLayer = 0;       // step detail: 0 is layer 1, 1 is layer 2
+        // the library
+        int libFocus = 0, libTop = 0, libGenre = -1, libLevel = -1, libTempo = 0, libFeel = 0;
+        bool libHear = true, genrePanel = false, genrePage2 = false;
+        int libHeard = -1;       // the beat now playing in the preview slot
+        int libBack = 0;         // where the library goes back to: 0 main, 1 info
+        int infoBeat = -1;
+        int copyBar = -1;        // a bar copied for pasting (-1: none)
+        uint8_t order[135];
+        int orderCount = 0;
+        int rows[135];           // the beats the filters let through, in A to Z order
+        int rowCount = 0;
+        int lastDrop = 0;
+        uint32_t lastDropBar = 0;
+        uint32_t lastDropped = 0;
+        char hint[100] = {};
+    } sq;
+    Hal::SeqView seqv;
+    uint32_t seqPollAt = 0;
+    int synthNow = 0;
+    void seqOpen();
+    void seqPoll();
+    void seqKey(int k);
+    void seqJog(int delta);
+    void seqPad(int pad, bool down, int velocity);
+    void seqLights();
+    void seqTransport(bool play);
+    void seqSyncBar();
+    void seqSetHint(const char* s);
+    seq::Pattern* seqPat() { return hal.seqPattern(sq.slot); }
+    void seqCycleStrength();
+    void seqFocusVoice(int voice);
+    int seqLaneVoice(int lane) const;
+    void seqBuildExtras();
+    void seqBuildRows();
+    void seqHear(int beat);
+    void seqLoadBeat(int beat);
+    void seqStepKey(int k);
+    void seqStepJog(int delta);
+    void seqLibKey(int k);
+    void seqLibJog(int delta);
+    void seqInfoKey(int k);
+    void drawSeq(class Pen& p);
+    void drawSeqStep(class Pen& p);
+    void drawSeqImpl(class Pen& p, int mode);
+    void drawSeqStepPanel(class Pen& p);
+    void drawSeqLib(class Pen& p);
+    void drawSeqInfo(class Pen& p);
     void drawSoundAdv(class Pen& p);
     void soundArtSync();          // uploads the Sound screen's pictures to the display chip when they are out of date
     bool artStatic = false;       // dial ring and patch shapes are in the chip

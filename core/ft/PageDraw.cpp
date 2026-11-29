@@ -82,6 +82,10 @@ void App::buildPage()
         case Screen::RoleSound: drawRoleSound(p); break;
         case Screen::Filter: drawFilter(p); break;
         case Screen::Sound: drawSound(p); break;
+        case Screen::Seq: drawSeq(p); break;
+        case Screen::SeqStep: drawSeqStep(p); break;
+        case Screen::SeqLib: drawSeqLib(p); break;
+        case Screen::SeqInfo: drawSeqInfo(p); break;
         case Screen::Calibrate: drawCalibrate(p); break;
         case Screen::Sets: drawSets(p); break;
         case Screen::SoundAdv: drawSoundAdv(p); break;

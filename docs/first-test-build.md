@@ -477,3 +477,17 @@ Three new kinds of sound, written for this synth (the Plaits engines of the same
 
 - Warm Pad (slot 1, the default Chords patch) is now **String Machine**: two detuned saws plus a square an octave down, a slow swell (0.45 s attack), a light slow pitch drift and a moderate chorus (0.6 amount, 0.5 depth). The Solina-style strings sound.
 - Cost (model, 6 voices, 1 s): 51 M instructions. Peak of a six-note chord about 0.7.
+
+## Drum sequencer, first slice (source only; not built for the Tracker)
+
+Built from the round 8 design (`docs/design/round-8-export/`). What exists:
+
+- **Library:** the 135 beats from Beat Mapper as flash data (`core/ft/seq/LibraryData.cpp`, made by `tools/gen-seq-library.py`).
+- **Engine (`core/ft/seq`)**: runs inside the synth's audio block. Parts (intro, main, variation, fill), 1/2/4-bar patterns, swing, Human (timing and velocity), micro-timing, chance, conditions, ratchets, per-voice length (polymeter) and speed, per-step locks, solo and mute, fills every N bars, a queued part or pattern at the next bar line. 35 host tests.
+- **Drum voices:** each hit can carry tune, decay, tone, level, pan and a kit of its own.
+- **Load protection:** when the audio is short of time, first the pad chord loses voices, then drum hits are left out: ghost notes and ratchet repeats, then shaker, tamb, bell, conga, open alt, then clap, rim, toms, open hat. Kick, snare and closed hat are never dropped. The count shows in the top bar.
+- **Screens:** main (7.1) with the four pinned lanes, the extra-voices strip, the fields band, and the first-run state; step detail (7.2) with both layers; the library (7.4) with genre, tempo, feel and level filters and a preview that plays while you browse; the beat info sheet; pad lights.
+- **Where to find it:** Shift + Pattern on the home screen, or the Drums card in the role list. (Shift + B4 is Input on this firmware, so the sequencer is on Shift + Pattern.)
+- **Cost (model):** a busy break is about 22 to 27 million instructions per second of audio, on top of the synth.
+- **Not built yet:** voice page (7.3), human page (7.5), MIDI pads (7.6), patterns and chain (7.7), print to a track (7.8), undo, and search by name.
+- **Answers to the design's questions:** crash plays the Open alt, bongo the Conga, cowbell the Bell. The C16's note numbers are not confirmed; MIDI learn will make them irrelevant.
