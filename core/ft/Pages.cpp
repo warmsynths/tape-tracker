@@ -292,6 +292,12 @@ void App::keyScreen(int k)
         case Screen::SeqStep: seqStepKey(k); break;
         case Screen::SeqLib: seqLibKey(k); break;
         case Screen::SeqInfo: seqInfoKey(k); break;
+        case Screen::SeqVoice: seqVoiceKey(k); break;
+        case Screen::SeqHuman: seqHumanKey(k); break;
+        case Screen::SeqMidi: seqMidiKey(k); break;
+        case Screen::SeqPat: seqPatKey(k); break;
+        case Screen::SeqChain: seqChainKey(k); break;
+        case Screen::SeqPrint: seqPrintKey(k); break;
         case Screen::SoundAdv: soundAdvKey(k); break;
         case Screen::Load: loadKey(k); break;
         case Screen::Resample: resampleKey(k); break;
@@ -448,6 +454,12 @@ void App::jogScreen(int delta)
         case Screen::Seq: seqJog(delta); break;
         case Screen::SeqStep: seqStepJog(delta); break;
         case Screen::SeqLib: seqLibJog(delta); break;
+        case Screen::SeqVoice: seqVoiceJog(delta); break;
+        case Screen::SeqHuman: seqHumanJog(delta); break;
+        case Screen::SeqMidi: seqMidiJog(delta); break;
+        case Screen::SeqPat: seqPatJog(delta); break;
+        case Screen::SeqChain: seqChainJog(delta); break;
+        case Screen::SeqPrint: seqPrintJog(delta); break;
         case Screen::SoundAdv: soundAdvJog(delta); break;
         case Screen::Load: loadJog(delta); break;
         case Screen::Resample: resampleJog(delta); break;
@@ -840,13 +852,35 @@ void App::nameKey(int k)
         case kB2:
             if (len < 16) { for (int i = len; i >= nameCursor; i--) nameEdit[i + 1] = nameEdit[i]; nameEdit[nameCursor] = ' '; nameCursor = clampi(nameCursor + 1, 0, 15); }
             break;
-        case kB7: if (nameForResample) { nameForResample = false; open(Screen::Resample); } else open(Screen::Project); return;
+        case kB7: if (seqNameFor) { const int w = seqNameFor; seqNameFor = 0; open(w == 1 ? Screen::SeqLib : Screen::SeqPat); } else if (nameForResample) { nameForResample = false; open(Screen::Resample); } else open(Screen::Project); return;
         case kB8:
         {
             int e = 0;
             while (nameEdit[e] != 0) e++;
             while (e > 0 && nameEdit[e - 1] == ' ') nameEdit[--e] = 0;
+            if (seqNameFor == 1)
+            {
+                // the library search: an empty name clears it
+                seqNameFor = 0;
+                fmt(sq.search, sizeof sq.search, "%s", nameEdit);
+                seqBuildRows();
+                open(Screen::SeqLib);
+                return;
+            }
             if (e == 0) break;
+            if (seqNameFor == 2)
+            {
+                seqNameFor = 0;
+                seq::Pattern* sp = hal.seqPattern(sq.slotFocus);
+                if (sp != nullptr)
+                {
+                    hal.seqLock(); fmt(sp->name, sizeof sp->name, "%s", nameEdit); hal.seqUnlock();
+                    if (!seqSaveSlot(sq.slotFocus, nameEdit)) showPopup(Popup::SdMissing);
+                    seqScanCards();
+                }
+                open(Screen::SeqPat);
+                return;
+            }
             if (nameForResample)
             {
                 fmt(rsName, sizeof(rsName), "%s", nameEdit);

@@ -352,7 +352,7 @@ void App::jog(int delta)
 void App::pad(int p, bool down, int velocity)
 {
     if (p < 0 || p >= 48) return;
-    if (current == Screen::Seq || current == Screen::SeqStep) { seqPad(p, down, velocity); return; }
+    if (current == Screen::Seq || current == Screen::SeqStep || current == Screen::SeqVoice) { seqPad(p, down, velocity); return; }
     if (padsChords && current != Screen::PadSample && selectedRole() != TrackRole::Audio)
     {
         if (selectedRole() == TrackRole::Bass || selectedRole() == TrackRole::Melody || selectedRole() == TrackRole::Drums) rolePadPress(p, down, velocity);
@@ -1454,7 +1454,7 @@ int App::beatIndex()
 void App::serviceLights()
 {
     const uint32_t now = hal.millis();
-    if (current == Screen::Seq || current == Screen::SeqStep) { seqLights(); return; }
+    if (current == Screen::Seq || current == Screen::SeqStep || current == Screen::SeqVoice) { seqLights(); return; }
     if (!padsChords)
     {
         if (lightsOn)
@@ -1752,6 +1752,12 @@ void App::computeLive(int track)
 
 void App::fillView()
 {
+    if (seqv.running)
+    {
+        static const char* const pn[4] = { "Intro", "Main", "Var", "Fill" };
+        fmt(model.drums, sizeof model.drums, "DRUMS %s %u", pn[seqv.part & 3], (unsigned)(seqv.bar + 1));
+    }
+    else model.drums[0] = 0;
     const uint32_t rate = hal.sampleRate();
     const FourTrackSession::Mode mode = session.mode();
     const int recTrack = session.recordingTrack();
@@ -2142,6 +2148,7 @@ void App::refresh(bool force)
     sig = hashBytes(sig, &v.monitor, sizeof(v.monitor));
     sig = hashBytes(sig, &v.loopFrames, sizeof(v.loopFrames));
     if (current == Screen::Device) { synthOver = hal.synthOverruns(); sig = hashBytes(sig, &synthPeak, sizeof(synthPeak)); sig = hashBytes(sig, &synthOver, sizeof(synthOver)); } // About shows the synth load live
+    sig = hashBytes(sig, v.drums, sizeof(v.drums));
     sig = hashBytes(sig, &v.barCount, sizeof(v.barCount));
     sig = hashBytes(sig, &v.punchA, sizeof(v.punchA));
     sig = hashBytes(sig, &v.punchB, sizeof(v.punchB));

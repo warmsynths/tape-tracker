@@ -169,9 +169,9 @@ void FourTrackHal::seqClearDropped() { engine.getSynthPlayer()->seqClearDropped(
 ft::Hal::SeqView FourTrackHal::seqView()
 {
     SeqView v;
-    bool running; int part, bar, step, toFill, toVar, queued, shed; uint32_t played, dropped;
-    engine.getSynthPlayer()->seqView(running, part, bar, step, played, toFill, toVar, queued, shed, dropped);
-    v.running = running; v.part = (uint8_t)part; v.bar = (uint8_t)bar; v.step = (uint8_t)step; v.barsPlayed = played;
+    bool running; int part, bar, step, phase, toFill, toVar, queued, shed; uint32_t played, dropped;
+    engine.getSynthPlayer()->seqView(running, part, bar, step, phase, played, toFill, toVar, queued, shed, dropped);
+    v.running = running; v.part = (uint8_t)part; v.bar = (uint8_t)bar; v.step = (uint8_t)step; v.phase = (uint8_t)phase; v.barsPlayed = played;
     v.barsToFill = (int8_t)toFill; v.barsToVar = (int8_t)toVar; v.queued = (int8_t)queued; v.shed = (uint8_t)shed; v.dropped = dropped;
     return v;
 }
@@ -357,7 +357,7 @@ void FourTrackHal::ensureFolders()
 {
     if (foldersReady) return;
     FileSystem* fs = platform->getFileSystem();
-    static const char* const dirs[] = { "FourTrack", "FourTrack/Projects", "FourTrack/Exports", "FourTrack/undo" };
+    static const char* const dirs[] = { "FourTrack", "FourTrack/Projects", "FourTrack/Exports", "FourTrack/undo", "FourTrack/Drums", "FourTrack/Drums/Patterns" };
     for (const char* d : dirs)
         if (!fs->exists(d)) fs->mkdir(0, d);
     foldersReady = true;

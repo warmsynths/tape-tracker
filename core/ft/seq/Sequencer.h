@@ -72,6 +72,7 @@ class Engine
     int barsToFill() const;                       // bars until the next automatic fill bar begins; -1 when there is none
     int barsToVar() const;
     uint64_t clock() const { return now; }
+    int phase() const; // how far into the step that last started the clock is, 0 to 255
 
   private:
     struct Event
@@ -114,7 +115,8 @@ class Engine
     PartId curPart = Main;
     int partBar = 0, stepInBar = 0;
     uint32_t barCount = 0;
-    uint64_t markerAt = 0;      // when the marker the screen follows was set (they may come out of order)
+    uint64_t markerAt = 0;
+    uint32_t markerLen = 1;     // the length of that step      // when the marker the screen follows was set (they may come out of order)
     uint32_t rng = 0x1234567u;
     Event ev[kMaxEvents];
     int evCount = 0;

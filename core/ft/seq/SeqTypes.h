@@ -12,9 +12,15 @@ constexpr int kVoices = 16;    // the drum kit's voices, numbered as DrumKit num
 constexpr int kMaxSteps = 64;  // four bars of sixteenths
 constexpr int kParts = 4;
 constexpr int kLocks = 48;     // per-step locks one pattern can carry
-constexpr int kSlots = 8;      // patterns kept in memory
+constexpr int kUserSlots = 8;  // the slots A to H of the Patterns page
+constexpr int kPreviewSlot = 8; // the library plays a beat here while you browse
+constexpr int kUndoSlot = 9;   // the pattern as it was before the last change
+constexpr int kSlots = 10;     // patterns kept in memory
 
 enum DrumVoice : uint8_t { Shaker, Tamb, OpenAlt, Open, Conga, Rim, HatAlt, Hat, Clap, Bell, SnareAlt, Snare, Tom1, Tom2, KickAlt, Kick };
+// The order the screens and the pads list the voices in (the design's): Kick, Kick alt, Snare, Snare alt, ...
+constexpr uint8_t kUiOrder[kVoices] = { Kick, KickAlt, Snare, SnareAlt, Hat, HatAlt, Open, OpenAlt, Clap, Rim, Tom1, Tom2, Conga, Bell, Shaker, Tamb };
+
 enum PartId : uint8_t { Intro, Main, Var, Fill };
 enum Strength : uint8_t { Rest, Ghost, HitStep, Accent };
 
@@ -90,6 +96,7 @@ struct Pattern
     uint8_t human = 30;    // 0 to 100
     uint8_t fillEvery = 0; // bars; 0 off
     uint8_t varEvery = 0;
+    uint8_t velSpread = 12; // humanise: how far a velocity wanders at Human 100, percent
     uint8_t kit = 0;
     uint8_t beat = 255;    // the library beat it came from, 255 when written by hand
     uint8_t lockCount = 0;

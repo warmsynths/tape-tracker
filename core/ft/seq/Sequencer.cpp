@@ -59,6 +59,13 @@ void Engine::stop()
     hasQueued = fillQueued = false;
 }
 
+int Engine::phase() const
+{
+    if (!on || now < markerAt) return 0;
+    const uint64_t d = (now - markerAt) * 256u / markerLen;
+    return d > 255 ? 255 : (int)d;
+}
+
 int Engine::barsToFill() const
 {
     if (pat == nullptr || !on || pat->fillEvery == 0 || !playable(Fill)) return -1;
@@ -186,7 +193,7 @@ void Engine::planVoice(int v, int tick, int sub, uint64_t stepStart, uint32_t st
         if (lk.set & Lock::kLevel) level *= (100.0f + (float)lk.level) / 100.0f;
         if (lk.set & Lock::kPan) pan += lk.pan;
     }
-    vel += randf() * h * (s == Ghost ? 6.0f : 11.0f);
+    vel += randf() * h * (float)pat->velSpread * (s == Ghost ? 0.5f : 0.92f);
     info.tune = (int8_t)clampi(tune, -48, 48);
     info.decay = (int8_t)clampi(decay, -100, 100);
     info.tone = (int8_t)clampi(tone, -100, 100);
@@ -298,6 +305,7 @@ void Engine::render(uint32_t frames, Sink& sink)
         else if (e.at >= markerAt)
         {
             markerAt = e.at;
+            markerLen = barFrames / 16 > 0 ? barFrames / 16 : 1;
             curPart = (PartId)e.part;
             partBar = e.velocity;
             stepInBar = e.voice;

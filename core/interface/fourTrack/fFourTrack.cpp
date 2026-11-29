@@ -52,9 +52,7 @@ static void functDelete() { functKey(ft::kDelete); } // clear a Part (Shift: all
 // Incoming MIDI notes play the pads: C2 (36) is the first of the 48
 static void ftMidiNote(uint8_t pitch, uint8_t velocity, bool on)
 {
-    (void)velocity;
-    if (pitch < 36 || pitch >= 36 + 48) return;
-    FT->application().pad(pitch - 36, on);
+    FT->application().midiNote(pitch, velocity, on);
 }
 static void functSampleRec() { functKey(ft::kSampleRec); } // resample the mix
 static void functSampleLoad() { functKey(ft::kSampleLoad); } // load samples from the card

@@ -133,7 +133,15 @@ void App::seqTransport(bool play)
         const uint32_t pos = hal.playerPosition() % (bar ? bar : 1);
         delay = pos == 0 ? 0 : bar - pos;
     }
-    hal.seqStart(delay, sq.viewPart);
+    int part = sq.viewPart;
+    if (sq.chainLen > 0)
+    {
+        sq.chainPos = 0; sq.chainBarIn = -1; sq.chainSeen = 0;
+        sq.slot = sq.chain[0][0];
+        part = sq.chain[0][1];
+        hal.seqSelect(sq.slot);
+    }
+    hal.seqStart(delay, part);
     seqv = hal.seqView();
 }
 
@@ -144,6 +152,9 @@ void App::seqPoll()
     seqPollAt = now;
     seqv = hal.seqView();
     // the count of dropped hits clears 8 bars after the last drop
+    if (seqv.running && seqv.barsPlayed != sq.chainSeen) { sq.chainSeen = seqv.barsPlayed; seqChainBar(); }
+    if (!seqv.running) sq.chainSeen = 0;
+    seqPrintPoll();
     if (seqv.dropped != sq.lastDropped) { sq.lastDropped = seqv.dropped; sq.lastDropBar = seqv.barsPlayed; }
     else if (seqv.dropped > 0 && seqv.shed == 0 && seqv.barsPlayed >= sq.lastDropBar + 8) hal.seqClearDropped();
 }
@@ -173,6 +184,7 @@ void App::seqCycleStrength()
     seq::Step& st = d.steps[voice][clampv(sq.step, 0, seq::kMaxSteps - 1)];
     // hit, accent, ghost, rest
     static const seq::Strength next[4] = { seq::HitStep, seq::Accent, seq::Rest, seq::Ghost };
+    seqTouch();
     hal.seqLock();
     st.setStrength(next[st.strength()]);
     hal.seqUnlock();
@@ -220,16 +232,17 @@ void App::seqKey(int k)
     {
         switch (k)
         {
-            case kB1: seqSetHint("Print to a track comes next."); break;
-            case kB2: seqSetHint("Undo comes next."); break;
+            case kB1: open(Screen::SeqPrint); return;
+            case kB2: seqUndo(); break;
             case kB3: sq.infoBeat = P->beat < kBeatCount ? P->beat : -1; if (sq.infoBeat >= 0) { sq.libBack = 0; open(Screen::SeqInfo); return; } seqSetHint("Your own pattern has no info sheet."); break;
-            case kB4: seqSetHint("Patterns come next."); break;
-            case kB5: seqSetHint("MIDI pads come next."); break;
+            case kB4: sq.slotFocus = sq.slot; seqScanCards(); open(Screen::SeqPat); return;
+            case kB5: if (sq.midiNote[0] == 0 && sq.midiNote[1] == 0) seqMidiDefault(); open(Screen::SeqMidi); return;
             case kB6: sq.copyBar = seqv.running ? seqv.bar : sq.step / 16; seqSetHint("Bar copied."); break;
             case kB7:
                 if (sq.copyBar >= 0 && sq.copyBar < bars)
                 {
                     const int to = sq.step / 16;
+                    seqTouch();
                     hal.seqLock();
                     for (int v = 0; v < seq::kVoices; v++) for (int s = 0; s < 16; s++) P->part[part].steps[v][to * 16 + s] = P->part[part].steps[v][sq.copyBar * 16 + s];
                     hal.seqUnlock();
@@ -258,8 +271,8 @@ void App::seqKey(int k)
             break;
         case kB4: sq.libBack = 0; seqBuildRows(); open(Screen::SeqLib); return;
         case kB5: sq.stepCol = 0; sq.stepLayer = 0; open(Screen::SeqStep); return;
-        case kB6: seqSetHint("The voice page comes next."); break;
-        case kB7: seqSetHint("The human page comes next."); break;
+        case kB6: open(Screen::SeqVoice); return;
+        case kB7: open(Screen::SeqHuman); return;
         case kB8: back(); return;
         default: break;
     }
@@ -273,6 +286,7 @@ void App::seqJog(int delta)
     const int d = delta > 0 ? 1 : -1;
     if (shift)
     {
+        seqTouch();
         hal.seqLock();
         P->human = (uint8_t)clampv((int)P->human + d * 5, 0, 100);
         hal.seqUnlock();
@@ -282,6 +296,7 @@ void App::seqJog(int delta)
     }
     if (sq.ff >= 0)
     {
+        seqTouch();
         hal.seqLock();
         switch (sq.ff)
         {
@@ -318,6 +333,7 @@ void App::seqPad(int pad, bool down, int velocity)
         const int s = barView * 16 + row * 4 + col;
         const int voice = seqLaneVoice(sq.lane);
         seq::Step& st = P->part[part].steps[voice][s];
+        seqTouch();
         hal.seqLock();
         if (P->part[part].bars == 0) P->part[part].bars = 1;
         if (sq.held[0]) st.setStrength(seq::Accent);
@@ -678,6 +694,7 @@ void App::seqStepJog(int delta)
     const int part = seqv.running ? seqv.part : sq.viewPart;
     const int voice = seqLaneVoice(sq.lane);
     seq::Step& st = P->part[part].steps[voice][clampv(sq.step, 0, seq::kMaxSteps - 1)];
+    seqTouch();
     hal.seqLock();
     if (sq.stepLayer == 0)
     {
@@ -871,6 +888,26 @@ void App::seqBuildRows()
         if (sq.libTempo == 4 && b.bpm < 130) continue;
         if (sq.libFeel == 1 && b.swing >= 54) continue;
         if (sq.libFeel == 2 && b.swing < 54) continue;
+        if (sq.search[0])
+        {
+            auto has = [&](const char* hay) {
+                for (int a = 0; hay[a]; a++)
+                {
+                    int k = 0;
+                    for (; sq.search[k]; k++)
+                    {
+                        char x = hay[a + k], y = sq.search[k];
+                        if (!x) break;
+                        if (x >= 'A' && x <= 'Z') x += 32;
+                        if (y >= 'A' && y <= 'Z') y += 32;
+                        if (x != y) break;
+                    }
+                    if (!sq.search[k]) return true;
+                }
+                return false;
+            };
+            if (!has(b.name) && !has(b.artist) && !has(b.gear)) continue;
+        }
         sq.rows[sq.rowCount++] = sq.order[i];
     }
     sq.libFocus = clampv(sq.libFocus, 0, sq.rowCount > 0 ? sq.rowCount - 1 : 0);
@@ -882,14 +919,14 @@ void App::seqBuildRows()
 void App::seqHear(int beat)
 {
     if (beat < 0 || beat >= kBeatCount) return;
-    seq::Pattern* pv = hal.seqPattern(seq::kSlots - 1);
+    seq::Pattern* pv = hal.seqPattern(seq::kPreviewSlot);
     if (pv == nullptr) return;
     hal.seqLock();
     seq::loadBeat(beat, *pv);
     hal.seqUnlock();
     sq.libHeard = beat;
     seqSyncBar();
-    hal.seqSelect(seq::kSlots - 1);
+    hal.seqSelect(seq::kPreviewSlot);
     if (!hal.seqView().running) hal.seqStart(0, seq::Main);
 }
 
@@ -898,6 +935,7 @@ void App::seqLoadBeat(int beat)
 {
     seq::Pattern* P = seqPat();
     if (P == nullptr || beat < 0 || beat >= kBeatCount) return;
+    seqTouch();
     hal.seqLock();
     seq::loadBeat(beat, *P);
     P->human = 35;
@@ -951,7 +989,7 @@ void App::seqLibKey(int k)
         case kB3: sq.libTempo = (sq.libTempo + 1) % 5; seqBuildRows(); break;
         case kB4: sq.libFeel = (sq.libFeel + 1) % 3; seqBuildRows(); break;
         case kB5: sq.libLevel = sq.libLevel >= 2 ? -1 : sq.libLevel + 1; seqBuildRows(); break;
-        case kB6: seqSetHint("Search by name needs the name entry; it comes next."); break;
+        case kB6: seqNameFor = 1; fmt(nameEdit, sizeof nameEdit, "%s", sq.search); nameCursor = 0; nameChar = 0; open(Screen::NameEntry); return;
         case kB7: if (sq.rowCount > 0) { sq.infoBeat = sq.rows[sq.libFocus]; sq.libBack = 1; open(Screen::SeqInfo); return; } break;
         case kB8:
             if (sq.genrePanel) { sq.genrePanel = false; break; }
@@ -1008,7 +1046,9 @@ void App::drawSeqLib(Pen& p)
     fmt(tp, sizeof tp, "Tempo: %s", tempoName[sq.libTempo]);
     fmt(fl, sizeof fl, "Feel: %s", feelName[sq.libFeel]);
     fmt(lv, sizeof lv, "Level: %s", sq.libLevel < 0 ? "Any" : kLevelName[sq.libLevel]);
-    const char* pills[5] = { g, tp, fl, lv, "Search: none" };
+    char sr[40];
+    if (sq.search[0]) fmt(sr, sizeof sr, "Search: %s", sq.search); else fmt(sr, sizeof sr, "Search: none");
+    const char* pills[5] = { g, tp, fl, lv, sr };
     for (int i = 0; i < 5; i++) x += p.tag(x, 37, pills[i], i == 0 && sq.genrePanel, c.text, c.bg) + 6;
     for (int i = 0; i < 8; i++)
     {
@@ -1043,18 +1083,17 @@ void App::drawSeqLib(Pen& p)
         p.frame(104, 60, 592, 196, c.frame);
         p.text(118, 68, "Genre", F14B, c.text);
         p.textRight(682, 69, "jog chooses, B8 applies", F12, c.dim);
+        const int page = sq.libGenre >= 15 ? 1 : 0; // 23 genres: the first 15 and "All", then the other 8
         for (int i = 0; i < 16; i++)
         {
-            const int idx = i == 0 ? -1 : (i - 1) + (sq.genrePage2 ? 0 : 0);
-            if (i > kGenres) break;
+            int idx;
+            if (page == 0) idx = i == 0 ? -1 : i - 1;
+            else idx = i < 8 ? 15 + i : (i == 15 ? -1 : -2);
+            if (idx == -2) continue;
             const int gx = 118 + (i % 4) * 142, gy = 94 + (i / 4) * 38;
             const bool on = idx == sq.libGenre;
             p.card(gx, gy, 136, 32, on ? c.text : c.cell);
             p.textMid(gx, 136, gy + 7, idx < 0 ? "All" : kGenreNames[idx], F14, on ? c.bg : c.text);
-        }
-        if (kGenres > 15)
-        {
-            // the rest of the genres are reached with the jog
         }
     }
     drawFooter(p, c, sq.genrePanel ? "Jog moves the genre. B8 applies it; the list keeps your other filters." : (sq.libHear ? "Jog scrolls and hears the focused beat. B8 loads it into the slot that plays." : "Hear is off. Jog scrolls; B8 loads the focused beat."));

@@ -118,13 +118,14 @@ void AudioPlaySynth::seqClearDropped()
     AudioInterrupts();
 }
 
-void AudioPlaySynth::seqView(bool& running, int& part, int& bar, int& step, uint32_t& barsPlayed, int& toFill, int& toVar, int& queued, int& shed, uint32_t& dropped)
+void AudioPlaySynth::seqView(bool& running, int& part, int& bar, int& step, int& phase, uint32_t& barsPlayed, int& toFill, int& toVar, int& queued, int& shed, uint32_t& dropped)
 {
     const ft::seq::Engine& e = synth.sequencer;
     running = e.running();
     part = (int)e.part();
     bar = e.bar();
     step = e.step();
+    phase = e.phase();
     barsPlayed = e.barsPlayed();
     toFill = e.barsToFill();
     toVar = e.barsToVar();

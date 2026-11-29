@@ -455,7 +455,7 @@ class EmuHal : public Hal
     {
         SeqView v;
         const seq::Engine& e = synth.sequencer;
-        v.running = e.running(); v.part = (uint8_t)e.part(); v.bar = (uint8_t)e.bar(); v.step = (uint8_t)e.step(); v.barsPlayed = e.barsPlayed();
+        v.running = e.running(); v.part = (uint8_t)e.part(); v.bar = (uint8_t)e.bar(); v.step = (uint8_t)e.step(); v.phase = (uint8_t)e.phase(); v.barsPlayed = e.barsPlayed();
         v.barsToFill = (int8_t)e.barsToFill(); v.barsToVar = (int8_t)e.barsToVar(); v.queued = e.hasQueuedPart() ? (int8_t)e.queuedPart() : (int8_t)-1;
         v.shed = (uint8_t)synth.shedLevel(); v.dropped = synth.dropped();
         return v;

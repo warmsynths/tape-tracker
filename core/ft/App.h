@@ -48,7 +48,7 @@ enum Key
 
 enum class Screen : uint8_t
 {
-    Main, Tempo, Editor, Glitch, Master, Input, Project, NameEntry, Settings, Export, Pads, Memory, Mixer, PadSample, Load, Resample, Device, Chords, Sound, SoundAdv, Calibrate, Sets, Play, Fx, Filter, Role, RoleSound, ArmLevel, Seq, SeqStep, SeqLib, SeqInfo
+    Main, Tempo, Editor, Glitch, Master, Input, Project, NameEntry, Settings, Export, Pads, Memory, Mixer, PadSample, Load, Resample, Device, Chords, Sound, SoundAdv, Calibrate, Sets, Play, Fx, Filter, Role, RoleSound, ArmLevel, Seq, SeqStep, SeqLib, SeqInfo, SeqVoice, SeqHuman, SeqMidi, SeqPat, SeqChain, SeqPrint
 };
 
 enum class Popup : uint8_t
@@ -126,6 +126,7 @@ class App
     bool waiting() const { return waitingSound; }
     bool pageOverflowed() const { return page.overflowed() || popupPage.overflowed(); }
     int pageStages() const { return page.stageCount(); }
+    void midiNote(int pitch, int velocity, bool on);   // a note from the MIDI input
 
   private:
     // ---- main screen
@@ -330,14 +331,33 @@ class App
         int libBack = 0;         // where the library goes back to: 0 main, 1 info
         int infoBeat = -1;
         int copyBar = -1;        // a bar copied for pasting (-1: none)
-        uint8_t order[135];
+        uint8_t order[135] = {};
         int orderCount = 0;
-        int rows[135];           // the beats the filters let through, in A to Z order
+        int rows[135] = {};           // the beats the filters let through, in A to Z order
         int rowCount = 0;
         int lastDrop = 0;
         uint32_t lastDropBar = 0;
         uint32_t lastDropped = 0;
         char hint[100] = {};
+        // voice, human, MIDI, patterns, chain, print
+        int voiceRow = 0, voiceCol = 0;
+        bool audition = true;
+        int humanRow = 0;
+        int slotFocus = 0, cardFocus = -1, cardCount = 0;
+        char cards[16][24] = {};
+        uint16_t dirty = 0;      // slots with changes not yet saved
+        uint8_t chain[16][2] = {};    // slot and part
+        int chainLen = 0, chainFocus = 0;
+        bool chainRepeat = true;
+        int chainPos = 0, chainBarIn = 0;
+        uint32_t chainSeen = 0;
+        int printTrack = 1, printBars = 0, printMode = 0;
+        bool printPending = false, printStarted = false;
+        uint8_t midiNote[16] = {};    // the note of each voice, in the design's voice order; 255 none
+        bool midiLearn = false, midiRec = false, midiMapEdited = false;
+        int midiRow = 0, midiCol = 0, midiQuant = 75, midiKeep = 1, midiLast = -1;
+        char search[20] = {};
+        uint32_t snapAt = 0;
     } sq;
     Hal::SeqView seqv;
     uint32_t seqPollAt = 0;
@@ -368,6 +388,23 @@ class App
     void drawSeqStep(class Pen& p);
     void drawSeqImpl(class Pen& p, int mode);
     void drawSeqStepPanel(class Pen& p);
+    void seqVoiceKey(int k); void seqVoiceJog(int d); void drawSeqVoice(class Pen& p);
+    void seqHumanKey(int k); void seqHumanJog(int d); void drawSeqHuman(class Pen& p);
+    void seqMidiKey(int k); void seqMidiJog(int d); void drawSeqMidi(class Pen& p);
+    void seqPatKey(int k); void seqPatJog(int d); void drawSeqPat(class Pen& p);
+    void seqChainKey(int k); void seqChainJog(int d); void drawSeqChain(class Pen& p);
+    void seqPrintKey(int k); void seqPrintJog(int d); void drawSeqPrint(class Pen& p);
+    void seqMidiNote(int pitch, int velocity, bool on);
+    void seqMidiDefault();
+    void seqTouch();            // a change was made: keep the undo copy and mark the slot unsaved
+    void seqUndo();
+    bool seqSaveSlot(int slot, const char* name);
+    bool seqLoadFile(int slot, const char* name);
+    void seqScanCards();
+    void seqChainBar();         // a bar started: queue what the chain plays next
+    void seqPrintGo();          // start printing the drums to a track
+    void seqPrintPoll();
+    int seqNameFor = 0;         // 1: the name entry is a library search, 2: it is the pattern's save name
     void drawSeqLib(class Pen& p);
     void drawSeqInfo(class Pen& p);
     void drawSoundAdv(class Pen& p);

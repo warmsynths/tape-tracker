@@ -1,3 +1,4 @@
+#include <memory>
 // Scenario tests of the shared Four-Track application with a fake machine: no hardware, so they
 // run on a computer. They exercise exactly the code the Tracker and the web emulator run.
 #include "App.h"
@@ -203,7 +204,8 @@ struct FakeHal : Hal
     void seqSelect(int slot) override { seqSel = slot; seqLoaded = slot; }
     void seqStart(uint32_t, int) override { seqRunning = true; }
     void seqStop() override { seqRunning = false; }
-    SeqView seqView() override { SeqView v; v.running = seqRunning; return v; }
+    int seqStepNow = 0, seqPhaseNow = 0;
+    SeqView seqView() override { SeqView v; v.running = seqRunning; v.part = seq::Main; v.step = (uint8_t)seqStepNow; v.phase = (uint8_t)seqPhaseNow; return v; }
     void synthDrum(int voice, int) override { drumHits++; lastDrum = voice; }
     void synthSetKit(int kit) override { kitSet = kit; }
     float bend = 0, vib = 0;
@@ -1013,6 +1015,86 @@ static void pagesAndProjects()
     }
 }
 
+static void __attribute__((noinline)) sequencerPagesTest()
+    { // the rest of the sequencer pages: voice, human, MIDI, patterns, chain, print, search, undo
+        auto halp = std::make_unique<FakeHal>();
+        FakeHal& hal = *halp;
+        hal.setDefaults = true;
+        auto appp = std::make_unique<App>(hal, palette());
+        App& app = *appp;
+        NullGfx gfx;
+        app.setMeasure(&gfx);
+        app.enter();
+        auto fits = [&](const char* what) { for (int st = 0; st < app.stagesOf(4); st++) app.draw(4, st, gfx); CHECK(!app.pageOverflowed(), what); };
+        app.key(kRec); app.key(kB4);
+        app.key(kB4); app.jog(1); app.key(kB8);       // a beat from the library
+        CHECK(app.screen() == Screen::Seq, "a beat is loaded");
+        seq::Pattern& P = hal.seqStore[0];
+        app.key(kB6);
+        CHECK(app.screen() == Screen::SeqVoice, "B6 opens the voice page");
+        fits("the voice page fits");
+        app.key(kRight); app.jog(1); app.jog(1);       // Tune
+        CHECK(P.voice[seq::Kick].tune == 2, "jog changes the voice's tune");
+        app.key(kDown); app.key(kRight); app.jog(-1);
+        app.key(kB7);
+        app.key(kB8);
+        app.key(kB7);
+        CHECK(app.screen() == Screen::SeqHuman, "B7 opens the human page");
+        fits("the human page fits");
+        app.key(kB4);
+        CHECK(P.voice[seq::Kick].loose >= 6 && P.voice[seq::Snare].loose >= 8, "the Loose feel sets looser voices");
+        app.key(kB1);
+        CHECK(P.voice[seq::Snare].push == 6, "Laid back drags the snare");
+        app.jog(1);
+        CHECK(P.human == 40, "jog changes Human on the first row");
+        app.key(kB8);
+        // undo takes the last burst of changes back
+        const int before = (int)P.part[seq::Main].steps[seq::Kick][1].strength();
+        app.pad(1, true); app.pad(1, false);
+        CHECK((int)P.part[seq::Main].steps[seq::Kick][1].strength() != before, "a step changed");
+        app.setShift(true); app.key(kB2); app.setShift(false);
+        CHECK((int)P.part[seq::Main].steps[seq::Kick][1].strength() == before, "Shift + B2 undoes it");
+        // MIDI: learn a pad, then record from it
+        app.setShift(true); app.key(kB5); app.setShift(false);
+        CHECK(app.screen() == Screen::SeqMidi, "Shift + B5 opens MIDI pads");
+        fits("the MIDI page fits");
+        app.key(kB1);                                    // learn Kick
+        app.midiNote(60, 100, true);
+        app.midiNote(61, 100, true);
+        app.key(kB1);
+        app.midiNote(60, 100, true);
+        CHECK(hal.drumHits >= 1 && hal.lastDrum == seq::Kick, "the learned pad plays its voice");
+        app.key(kB2); app.key(kB8);                      // record on
+        hal.seqRunning = true; hal.seqStepNow = 6; hal.seqPhaseNow = 150;
+        app.midiNote(60, 100, true);                     // 6.6 steps in: quantise 75% pulls it to step 7
+        const seq::Step& r = P.part[seq::Main].steps[seq::Kick][7];
+        CHECK(r.strength() == seq::HitStep, "a recorded hit lands on the nearest step");
+        CHECK(r.micro < 0 && r.micro >= -50, "and keeps the rest of its timing as micro-timing");
+        hal.seqRunning = false;
+        // patterns, save and load
+        app.setShift(true); app.key(kB4); app.setShift(false);
+        CHECK(app.screen() == Screen::SeqPat, "Shift + B4 opens the patterns");
+        fits("the patterns page fits");
+        app.key(kB1);
+        CHECK(hal.files.size() > 0, "B1 saves the pattern to the card");
+        app.key(kB6);
+        CHECK(app.screen() == Screen::SeqChain, "B6 opens the chain");
+        app.key(kB1); app.key(kB1); app.key(kB3);
+        fits("the chain page fits");
+        app.key(kB8); app.key(kB8);
+        // print
+        app.setShift(true); app.key(kB1); app.setShift(false);
+        CHECK(app.screen() == Screen::SeqPrint, "Shift + B1 opens print");
+        fits("the print page fits");
+        app.key(kB8);
+        CHECK(app.screen() == Screen::Main, "Print goes home");
+        // search
+        app.setShift(true); app.key(kPattern); app.setShift(false);
+        app.key(kB4);
+        app.key(kB6);
+        CHECK(app.screen() == Screen::NameEntry, "B6 in the library opens the name entry for a search");
+    }
+
 int main()
 {
     pagesAndProjects();
@@ -1228,6 +1310,7 @@ int main()
         app.setShift(true); app.key(kPattern); app.setShift(false);
         CHECK(app.screen() == Screen::Seq, "Shift + Pattern opens the sequencer from home");
     }
+    sequencerPagesTest();
     {   // roles: Shift + Rec skips the question; Audio leaves the pads alone
         FakeHal hal;
         hal.setDefaults = true;

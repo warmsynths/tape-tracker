@@ -40,7 +40,7 @@ class AudioPlaySynth : public AudioStream
     void seqFillHeld(bool held);
     void seqSolo(uint16_t mask);
     void seqClearDropped();
-    void seqView(bool& running, int& part, int& bar, int& step, uint32_t& barsPlayed, int& toFill, int& toVar, int& queued, int& shed, uint32_t& dropped);
+    void seqView(bool& running, int& part, int& bar, int& step, int& phase, uint32_t& barsPlayed, int& toFill, int& toVar, int& queued, int& shed, uint32_t& dropped);
 
     virtual void update(void) override;
 

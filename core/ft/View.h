@@ -49,6 +49,7 @@ struct Prompt
 
 struct View
 {
+    char drums[20];      // the drum sequencer while it runs, for the home hint line (empty: not running)
     char project[20];
     bool unsaved;
     char tempo[10];

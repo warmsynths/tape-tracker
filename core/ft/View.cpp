@@ -196,6 +196,13 @@ void Painter::drawHint()
 {
     rect(0, kHintY, 800, 1, pal.frame);
     T(14, 411, v.hint, kF14, pal.text);
+    if (v.drums[0] != 0)
+    {
+        // the drums are playing: a small tag before the Loop mode
+        const int w = textWidth(v.drums, kF12) + 12;
+        card(548 - w, 408, w, 18, pal.meter);
+        T(548 - w + 6, 410, v.drums, kF12, pal.bg);
+    }
     T(566, 413, "Loop", kF12, pal.dim);
     T(598, 411, v.loopMode, kF14, pal.text);
     T(676, 413, "Pads", kF12, pal.dim);

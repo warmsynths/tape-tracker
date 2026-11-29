@@ -4,6 +4,7 @@
 set -e
 ulimit -s 262144 2>/dev/null || true # the big test functions keep every App they build on the stack
 cd "$(dirname "$0")/.."
+ulimit -s 65536 2>/dev/null || true
 OUT=${TMPDIR:-/tmp}/ft-tests
 mkdir -p "$OUT"
 INC="-Icore/ft -Icore/ft/seq -Icore/ft/dsp -Icore/ft/dsp/third_party -Icore/source -Icore/libs/Audio -Itests/host"

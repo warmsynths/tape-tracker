@@ -86,6 +86,12 @@ void App::buildPage()
         case Screen::SeqStep: drawSeqStep(p); break;
         case Screen::SeqLib: drawSeqLib(p); break;
         case Screen::SeqInfo: drawSeqInfo(p); break;
+        case Screen::SeqVoice: drawSeqVoice(p); break;
+        case Screen::SeqHuman: drawSeqHuman(p); break;
+        case Screen::SeqMidi: drawSeqMidi(p); break;
+        case Screen::SeqPat: drawSeqPat(p); break;
+        case Screen::SeqChain: drawSeqChain(p); break;
+        case Screen::SeqPrint: drawSeqPrint(p); break;
         case Screen::Calibrate: drawCalibrate(p); break;
         case Screen::Sets: drawSets(p); break;
         case Screen::SoundAdv: drawSoundAdv(p); break;
@@ -990,7 +996,7 @@ void App::drawProject(Pen& p)
 // Rename and Save as: a row of character cells and a picker
 void App::drawNameEntry(Pen& p)
 {
-    heading(p, model, nameForResample ? "Name the sample" : nameForSaveAs ? "Save project as" : "Rename project");
+    heading(p, model, seqNameFor == 1 ? "Search the library" : seqNameFor == 2 ? "Save pattern as" : nameForResample ? "Name the sample" : nameForSaveAs ? "Save project as" : "Rename project");
     p.text(14, 70, "Name", F12, pal.dim);
     char b[24];
     fmt(b, sizeof b, "%d of 16", nameCursor + 1);
@@ -1023,9 +1029,9 @@ void App::drawNameEntry(Pen& p)
     p.text(14, 236, "Jog chooses the character. Left and Right move the cursor.", F14, pal.text);
     p.text(14, 256, "Up and Down jump between letters, digits and symbols.", F14, pal.text);
     p.rect(0, 297, 800, 1, pal.frame);
-    p.text(14, 312, "Saves to", F12, pal.dim);
+    p.text(14, 312, seqNameFor == 1 ? "Finds" : "Saves to", F12, pal.dim);
     char path[48];
-    fmt(path, sizeof path, nameForResample ? "SD / Samples / Resamples / %s" : "SD / FourTrack / Projects / %s", nameEdit);
+    fmt(path, sizeof path, seqNameFor == 1 ? "beats whose name, artist or drummer has %s" : seqNameFor == 2 ? "SD / FourTrack / Drums / Patterns / %s" : nameForResample ? "SD / Samples / Resamples / %s" : "SD / FourTrack / Projects / %s", nameEdit);
     p.text(14, 330, path, F14, pal.text);
     const char* l[8] = { "Delete", "Space", "", "", "", "", "Cancel", "Save" };
     p.buttons(l);

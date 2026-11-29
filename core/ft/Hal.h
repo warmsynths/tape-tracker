@@ -92,7 +92,7 @@ class Hal
     struct SeqView
     {
         bool running = false;
-        uint8_t part = 1, bar = 0, step = 0;     // what is sounding (part: 0 intro, 1 main, 2 var, 3 fill)
+        uint8_t part = 1, bar = 0, step = 0, phase = 0; // phase: how far into the step, 0 to 255     // what is sounding (part: 0 intro, 1 main, 2 var, 3 fill)
         uint32_t barsPlayed = 0;
         int8_t barsToFill = -1, barsToVar = -1;  // -1: none planned
         int8_t queued = -1;                      // the part waiting for the next bar, or -1
