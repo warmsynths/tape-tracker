@@ -53,5 +53,10 @@ For each: a frame per state, what the eight buttons, jog, arrows, Shift and the 
 11. **Empty and first-run state**: no pattern yet, how it invites you to pick a beat or tap in steps.
 12. **How you reach it from the home screen and back**, and what the track lanes show while it plays.
 
+## Cost guidance for the other screens
+- **Library list:** rows are text only (name, artist, genre, tempo, a small difficulty mark), about 8 rows visible. A tiny picture of every beat's lanes in every row would cost over 6 KB, so **draw the lanes picture for the selected beat only** (the preview). Filters are pills drawn once.
+- **Beat info sheet, Voice, Humanise, MIDI, Save/Load/Chain, Print:** these are mostly text, numbers and a few bars, so they are cheap; spend the budget on clarity. Chain editor: one row of boxes, not a grid.
+- **Every screen:** give an element count, keep a readout's width fixed, and keep the Monochrome theme readable.
+
 ## Questions back to us
 If a limit makes a frame awkward (the extra-voices scroll above all), say so and offer alternatives with their cost in drawing commands. If a deep feature does not fit the buttons, say what you would cut or move to a page.
