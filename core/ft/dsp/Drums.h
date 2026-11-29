@@ -28,7 +28,18 @@ class DrumKit
     void init(float sampleRate);
     void setKit(int kit);
     int kit() const { return kitIndex; }
-    void trigger(int voice, int velocity); // velocity 1 to 127
+    // How one hit differs from the voice's own sound (the sequencer's per-voice settings and per-step locks)
+    struct Opt
+    {
+        int8_t tune = 0;    // semitones
+        int8_t decay = 0;   // percent of the kit's decay, -100 to +100
+        int8_t tone = 0;    // percent
+        float level = 1.0f; // gain
+        float pan = 0.0f;   // -1 to +1
+        int8_t kit = -1;    // -1: the kit that is set
+    };
+    void trigger(int voice, int velocity, const Opt* opt = nullptr); // velocity 1 to 127
+    void cut(int voice);                    // end a ringing open hat early
     bool active() const { return activeFor > 0; }
     // Adds `n` frames (n <= kMaxBlock) to left and right.
     FT_FASTRUN void render(float* left, float* right, int n);
@@ -50,6 +61,8 @@ class DrumKit
     int kitIndex = 0;
     int activeFor = 0;  // blocks of sound left to render after the last hit
     float accent[kVoices] = {};
+    float tuneRatio[kVoices], decayAdd[kVoices] = {}, toneAdd[kVoices] = {}, gainV[kVoices], panL[kVoices], panR[kVoices];
+    int8_t voiceKit[kVoices];
     bool pending[kVoices] = {};
     int ringFor[kVoices] = {};   // blocks a voice still has to ring after a hit; a silent voice is not rendered
     float chokeTarget = 1.0f, chokeGain = 1.0f; // the open hats shut when a closed one is played

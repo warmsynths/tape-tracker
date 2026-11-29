@@ -52,7 +52,20 @@ void Synth::setPatch(const SynthPatch& patch)
 bool Synth::active() const
 {
     for (const Voice& v : voice) if (v.busy()) return true;
-    return drums.active();
+    return drums.active() || sequencer.running();
+}
+
+void Synth::drumHit(int voice, int velocity, const DrumKit::Opt* opt, bool ghost, bool repeat)
+{
+    if (shed > 0)
+    {
+        // what is worth least goes first; kick, snare and closed hat are never dropped
+        bool drop = ghost || repeat;
+        if (shed >= 2 && (voice == seq::Shaker || voice == seq::Tamb || voice == seq::Bell || voice == seq::Conga || voice == seq::OpenAlt)) drop = true;
+        if (shed >= 3 && (voice == seq::Clap || voice == seq::Rim || voice == seq::Tom1 || voice == seq::Tom2 || voice == seq::Open)) drop = true;
+        if (drop) { droppedHits++; return; }
+    }
+    drums.trigger(voice, velocity, opt);
 }
 
 void Synth::setVoiceLimit(int n)
@@ -206,9 +219,31 @@ void Synth::advance(Env& e, float attackRate, float decayK, float sustain, float
     }
 }
 
+namespace
+{
+// Carries the sequencer's hits to the drum kit
+struct SeqSink : seq::Sink
+{
+    Synth* s;
+    explicit SeqSink(Synth* synth) : s(synth) {}
+    void hit(int voice, int velocity, const seq::HitInfo& i) override
+    {
+        DrumKit::Opt o;
+        o.tune = i.tune; o.decay = i.decay; o.tone = i.tone; o.level = i.level; o.pan = i.pan; o.kit = (int8_t)(i.kit == 255 ? -1 : i.kit);
+        s->drumHit(voice, velocity, &o, i.ghost, i.repeat);
+    }
+    void cut(int voice) override { s->drums.cut(voice); }
+};
+} // namespace
+
 void Synth::render(float* left, float* right, int n)
 {
     if (n > kMaxBlock) n = kMaxBlock;
+    if (sequencer.running())
+    {
+        SeqSink sink(this);
+        sequencer.render((uint32_t)n, sink);
+    }
     for (int i = 0; i < n; i++) sum[i] = 0.0f;
 
     // block-rate values

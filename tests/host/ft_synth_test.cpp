@@ -1,7 +1,10 @@
 // The synth voices: pitch, release, polyphony, and that nothing blows up.
 #include "Synth.h"
+#include "seq/BeatLibrary.h"
 
 #include <cmath>
+#include <memory>
+#include <utility>
 #include <cstdio>
 #include <vector>
 
@@ -212,6 +215,30 @@ int main()
         for (size_t i = 0; i < early.size(); i++) e += early[i] * early[i];
         for (size_t i = late.size() - 4000; i < late.size(); i++) l += late[i] * late[i];
         CHECK(e > 0.01f && l < e * 0.05f, "a struck bar dies away");
+    }
+    {   // the drum sequencer plays inside the synth, and the audio can drop the least important hits
+        std::unique_ptr<seq::Pattern> pat(new seq::Pattern);
+        seq::loadBeat(0, *pat);                       // the Amen break
+        auto play = [&](int shed) {
+            Synth s;
+            s.init(kRate);
+            s.setSequencerPattern(pat.get());
+            s.sequencer.setBarFrames(kRate * 2);
+            s.sequencer.start(0);
+            s.setShedLevel(shed);
+            float e = 0;
+            for (int b = 0; b < (int)(kRate * 4 / 128); b++) { float l[128], r[128]; s.render(l, r, 128); for (int i = 0; i < 128; i++) e += l[i] * l[i]; }
+            return std::make_pair(e, s.dropped());
+        };
+        auto all = play(0), thin = play(3);
+        CHECK(all.first > 1.0f && all.second == 0, "the Amen plays and nothing is dropped");
+        CHECK(thin.second > 0 && thin.first > 1.0f && thin.first <= all.first, "when shedding, ghost notes go and the beat keeps playing");
+        Synth s;
+        s.init(kRate);
+        CHECK(!s.active(), "idle synth is idle");
+        s.setSequencerPattern(pat.get());
+        s.sequencer.start(0);
+        CHECK(s.active(), "a running sequencer keeps the synth working");
     }
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;

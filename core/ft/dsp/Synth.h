@@ -6,6 +6,7 @@
 #include "Fast.h"
 
 #include "Drums.h"
+#include "seq/Sequencer.h"
 #include "SynthPatch.h"
 #include "plaits/dsp/fx/ensemble.h"
 #include "plaits/dsp/fx/overdrive.h"
@@ -32,7 +33,18 @@ class Synth
     // A user macro on top of the patch, 0 to 1 (0.5: as the patch says)
     void setBrightness(float b) { brightness = b; }
 
-    DrumKit drums;   // the Drums role plays through the same output
+    DrumKit drums;
+    // The drum sequencer plays inside render(), so its hits are as steady as the audio. `pattern` is memory owned by the
+    // machine (it is edited from the main loop, under the audio lock).
+    seq::Engine sequencer;
+    void setSequencerPattern(seq::Pattern* p) { sequencer.setPattern(p); }
+    // A drum hit, from the sequencer or a pad. When the audio is short of time the least important hits are not played:
+    // level 1 drops ghost notes and ratchet repeats, 2 also the small percussion, 3 also the clap, rim, toms and open hat.
+    void drumHit(int voice, int velocity, const DrumKit::Opt* opt, bool ghost = false, bool repeat = false);
+    void setShedLevel(int level) { shed = level < 0 ? 0 : (level > 3 ? 3 : level); }
+    int shedLevel() const { return shed; }
+    uint32_t dropped() const { return droppedHits; }
+    void clearDropped() { droppedHits = 0; }   // the Drums role plays through the same output
 
     void setMod(float bend, float vibrato) { bendSemis = bend; vibDepth = vibrato; } // pitch bend and vibrato depth in semitones
 
@@ -88,6 +100,8 @@ class Synth
     Voice voice[kVoices];
     uint32_t clock = 0;
     int limit = kVoices;
+    int shed = 0;
+    uint32_t droppedHits = 0;
     static constexpr int kNoPending = -1, kDying = -2;
     float lfoPhase = 0.0f;
     float bendSemis = 0.0f, vibDepth = 0.0f, vibPhase = 0.0f;

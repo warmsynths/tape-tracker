@@ -1,4 +1,5 @@
 #include "Drums.h"
+#include "stmlib/dsp/units.h"
 
 uint32_t stmlib::Random::rng_state_ = 0x21; // the random generator of the vendored stmlib
 
@@ -77,21 +78,41 @@ void DrumKit::reset()
     syntheticKick.Init(); syntheticKickAlt.Init();
     analogSnare.Init(); analogSnareAlt.Init(); syntheticSnare.Init(); syntheticSnareAlt.Init();
     hatA.Init(); openA.Init(); hatB.Init(); openB.Init();
-    for (int i = 0; i < kVoices; i++) { simple[i] = Simple(); accent[i] = 0.0f; pending[i] = false; ringFor[i] = 0; }
+    for (int i = 0; i < kVoices; i++) { simple[i] = Simple(); accent[i] = 0.0f; pending[i] = false; ringFor[i] = 0; tuneRatio[i] = 1.0f; decayAdd[i] = toneAdd[i] = 0.0f; gainV[i] = 1.0f; panL[i] = panR[i] = 1.0f; voiceKit[i] = -1; }
     activeFor = 0;
     chokeTarget = chokeGain = 1.0f;
 }
 
 void DrumKit::setKit(int k) { kitIndex = k < 0 ? 0 : (k >= kKits ? kKits - 1 : k); }
 
-void DrumKit::trigger(int voice, int velocity)
+void DrumKit::trigger(int voice, int velocity, const Opt* opt)
 {
     if (voice < 0 || voice >= kVoices) return;
     accent[voice] = (float)(velocity < 1 ? 1 : (velocity > 127 ? 127 : velocity)) / 127.0f;
     pending[voice] = true;
+    if (opt == nullptr)
+    {
+        tuneRatio[voice] = 1.0f; decayAdd[voice] = toneAdd[voice] = 0.0f; gainV[voice] = 1.0f; panL[voice] = panR[voice] = 1.0f; voiceKit[voice] = -1;
+    }
+    else
+    {
+        tuneRatio[voice] = opt->tune == 0 ? 1.0f : stmlib::SemitonesToRatio((float)opt->tune);
+        decayAdd[voice] = (float)opt->decay / 100.0f * 0.5f;
+        toneAdd[voice] = (float)opt->tone / 100.0f * 0.5f;
+        gainV[voice] = opt->level;
+        const float pan = opt->pan < -1.0f ? -1.0f : (opt->pan > 1.0f ? 1.0f : opt->pan);
+        panL[voice] = pan > 0.0f ? 1.0f - pan : 1.0f;
+        panR[voice] = pan < 0.0f ? 1.0f + pan : 1.0f;
+        voiceKit[voice] = opt->kit >= 0 && opt->kit < kKits ? opt->kit : -1;
+    }
     static const float secs[kVoices] = { 0.3f, 0.5f, 2.0f, 2.0f, 0.4f, 0.1f, 0.6f, 0.6f, 0.5f, 1.5f, 1.4f, 1.4f, 1.2f, 1.2f, 2.2f, 2.2f };
     ringFor[voice] = (int)(rate * secs[voice] / (float)kMaxBlock) + 1;
     activeFor = (int)(rate * 2.5f / (float)kMaxBlock); // about 2.5 s of sound after a hit
+}
+
+void DrumKit::cut(int voice)
+{
+    if (voice == Open || voice == OpenAlt) chokeTarget = 0.0f; // the open hats close
 }
 
 // The small voices: percussion made of noise and sines
@@ -179,79 +200,99 @@ void DrumKit::render(float* left, float* right, int n)
 {
     if (activeFor <= 0) return;
     activeFor--;
-    const KitDef& k = kKitTable[kitIndex];
-    float mix[kMaxBlock];
-    for (int i = 0; i < n; i++) mix[i] = 0.0f;
+    float mixL[kMaxBlock], mixR[kMaxBlock];
+    for (int i = 0; i < n; i++) mixL[i] = mixR[i] = 0.0f;
     float a[kMaxBlock], t1[kMaxBlock], t2[kMaxBlock];
     bool run[kVoices];
     for (int v = 0; v < kVoices; v++) { run[v] = pending[v] || ringFor[v] > 0; if (ringFor[v] > 0) ringFor[v]--; }
     auto clear = [&](float* b) { for (int i = 0; i < n; i++) b[i] = 0.0f; };
     const float sr = 44100.0f;
+    // the kit a voice comes from, its tuning, and where its sound goes in the mix
+    auto K = [&](int v) -> const KitDef& { return kKitTable[voiceKit[v] >= 0 ? voiceKit[v] : kitIndex]; };
+    auto clamp01 = [](float x) { return x < 0.0f ? 0.0f : (x > 1.0f ? 1.0f : x); };
+    auto add = [&](int v, const float* src, float gain) {
+        const float g = gain * gainV[v];
+        const float gl = g * panL[v], gr = g * panR[v];
+        for (int i = 0; i < n; i++) { mixL[i] += src[i] * gl; mixR[i] += src[i] * gr; }
+    };
 
     // kick and kick alt: the alt is the other model, a little higher
     {
+        const KitDef& k = K(Kick);
         const bool trig = pending[Kick]; const float acc = accent[Kick]; pending[Kick] = false;
-        const float tone = (float)k.kickTone / 100.0f, decay = (float)k.kickDecay / 100.0f;
+        const float tone = clamp01((float)k.kickTone / 100.0f + toneAdd[Kick]), decay = clamp01((float)k.kickDecay / 100.0f + decayAdd[Kick]);
+        const float f0 = (float)k.kickHz / sr * tuneRatio[Kick];
         clear(a);
-        if (!run[Kick]) {} else if (k.kickSynthetic) syntheticKick.Render(false, trig, acc, (float)k.kickHz / sr, tone, decay, 0.3f, 0.5f, 0.5f, a, (size_t)n);
-        else analogKick.Render(false, trig, acc, (float)k.kickHz / sr, tone, decay, 0.5f, 0.5f, a, (size_t)n);
-        for (int i = 0; i < n; i++) mix[i] += a[i] * 0.9f;
+        if (!run[Kick]) {} else if (k.kickSynthetic) syntheticKick.Render(false, trig, acc, f0, tone, decay, 0.3f, 0.5f, 0.5f, a, (size_t)n);
+        else analogKick.Render(false, trig, acc, f0, tone, decay, 0.5f, 0.5f, a, (size_t)n);
+        add(Kick, a, 0.9f);
+        const KitDef& kb = K(KickAlt);
         const bool trigB = pending[KickAlt]; const float accB = accent[KickAlt]; pending[KickAlt] = false;
+        const float decayB = clamp01((float)kb.kickDecay / 100.0f * 0.8f + decayAdd[KickAlt]);
+        const float f0b = (float)(kb.kickHz + 8) / sr * tuneRatio[KickAlt];
         clear(a);
-        if (!run[KickAlt]) {} else if (!k.kickSynthetic) syntheticKickAlt.Render(false, trigB, accB, (float)(k.kickHz + 8) / sr, 0.5f, decay * 0.8f, 0.3f, 0.5f, 0.5f, a, (size_t)n);
-        else analogKickAlt.Render(false, trigB, accB, (float)(k.kickHz + 8) / sr, 0.4f, decay * 0.8f, 0.5f, 0.5f, a, (size_t)n);
-        for (int i = 0; i < n; i++) mix[i] += a[i] * 0.9f;
+        if (!run[KickAlt]) {} else if (!kb.kickSynthetic) syntheticKickAlt.Render(false, trigB, accB, f0b, clamp01(0.5f + toneAdd[KickAlt]), decayB, 0.3f, 0.5f, 0.5f, a, (size_t)n);
+        else analogKickAlt.Render(false, trigB, accB, f0b, clamp01(0.4f + toneAdd[KickAlt]), decayB, 0.5f, 0.5f, a, (size_t)n);
+        add(KickAlt, a, 0.9f);
     }
     // snare and snare alt
     {
+        const KitDef& k = K(Snare);
         const bool trig = pending[Snare]; const float acc = accent[Snare]; pending[Snare] = false;
-        const float decay = (float)k.snareDecay / 100.0f, snappy = (float)k.snareSnappy / 100.0f;
+        const float decay = clamp01((float)k.snareDecay / 100.0f + decayAdd[Snare]), snappy = clamp01((float)k.snareSnappy / 100.0f + toneAdd[Snare]);
+        const float f0 = (float)k.snareHz * 2.0f / sr * tuneRatio[Snare];
         clear(a);
-        if (!run[Snare]) {} else if (k.snareSynthetic) syntheticSnare.Render(false, trig, acc, (float)k.snareHz * 2.0f / sr, 0.5f, decay, snappy, a, (size_t)n);
-        else analogSnare.Render(false, trig, acc, (float)k.snareHz * 2.0f / sr, 0.5f, decay, snappy, a, (size_t)n);
-        for (int i = 0; i < n; i++) mix[i] += a[i] * 0.8f;
+        if (!run[Snare]) {} else if (k.snareSynthetic) syntheticSnare.Render(false, trig, acc, f0, 0.5f, decay, snappy, a, (size_t)n);
+        else analogSnare.Render(false, trig, acc, f0, 0.5f, decay, snappy, a, (size_t)n);
+        add(Snare, a, 0.8f);
+        const KitDef& kb = K(SnareAlt);
         const bool trigB = pending[SnareAlt]; const float accB = accent[SnareAlt]; pending[SnareAlt] = false;
+        const float decayB = clamp01((float)kb.snareDecay / 100.0f * 0.7f + decayAdd[SnareAlt]), snappyB = clamp01((float)kb.snareSnappy / 100.0f + toneAdd[SnareAlt]);
+        const float f0b = (float)(kb.snareHz + 20) * 2.0f / sr * tuneRatio[SnareAlt];
         clear(a);
-        if (!run[SnareAlt]) {} else if (!k.snareSynthetic) syntheticSnareAlt.Render(false, trigB, accB, (float)(k.snareHz + 20) * 2.0f / sr, 0.6f, decay * 0.7f, snappy, a, (size_t)n);
-        else analogSnareAlt.Render(false, trigB, accB, (float)(k.snareHz + 20) * 2.0f / sr, 0.6f, decay * 0.7f, snappy, a, (size_t)n);
-        for (int i = 0; i < n; i++) mix[i] += a[i] * 0.8f;
+        if (!run[SnareAlt]) {} else if (!kb.snareSynthetic) syntheticSnareAlt.Render(false, trigB, accB, f0b, 0.6f, decayB, snappyB, a, (size_t)n);
+        else analogSnareAlt.Render(false, trigB, accB, f0b, 0.6f, decayB, snappyB, a, (size_t)n);
+        add(SnareAlt, a, 0.8f);
     }
     // toms
     {
-        const bool t1 = pending[Tom1]; const float acc1 = accent[Tom1]; pending[Tom1] = false;
+        const bool t1b = pending[Tom1]; const float acc1 = accent[Tom1]; pending[Tom1] = false;
         clear(a);
-        if (run[Tom1]) analogTom1.Render(false, t1, acc1, (float)k.tomHz / sr, 0.7f, 0.35f, 0.4f, 0.4f, a, (size_t)n);
-        for (int i = 0; i < n; i++) mix[i] += a[i] * 0.8f;
-        const bool t2 = pending[Tom2]; const float acc2 = accent[Tom2]; pending[Tom2] = false;
+        if (run[Tom1]) analogTom1.Render(false, t1b, acc1, (float)K(Tom1).tomHz / sr * tuneRatio[Tom1], clamp01(0.7f + toneAdd[Tom1]), clamp01(0.35f + decayAdd[Tom1]), 0.4f, 0.4f, a, (size_t)n);
+        add(Tom1, a, 0.8f);
+        const bool t2b = pending[Tom2]; const float acc2 = accent[Tom2]; pending[Tom2] = false;
         clear(a);
-        if (run[Tom2]) analogTom2.Render(false, t2, acc2, (float)(k.tomHz + 40) / sr, 0.7f, 0.3f, 0.4f, 0.4f, a, (size_t)n);
-        for (int i = 0; i < n; i++) mix[i] += a[i] * 0.8f;
+        if (run[Tom2]) analogTom2.Render(false, t2b, acc2, (float)(K(Tom2).tomHz + 40) / sr * tuneRatio[Tom2], clamp01(0.7f + toneAdd[Tom2]), clamp01(0.3f + decayAdd[Tom2]), 0.4f, 0.4f, a, (size_t)n);
+        add(Tom2, a, 0.8f);
     }
     // hats: closed and alt, then open and open alt; a closed hat chokes the open ones
     {
-        const float tone = (float)k.hatTone / 100.0f;
         const bool trig = pending[Hat]; const float acc = accent[Hat]; pending[Hat] = false;
         const bool trigB = pending[HatAlt]; const float accB = accent[HatAlt]; pending[HatAlt] = false;
         if (trig || trigB) chokeTarget = 0.0f;
         clear(a);
-        if (run[Hat]) hatA.Render(false, trig, acc, 414.0f / sr, tone, (float)k.hatDecay / 100.0f, 0.2f, t1, t2, a, (size_t)n);
-        for (int i = 0; i < n; i++) mix[i] += a[i] * 0.5f;
+        if (run[Hat]) hatA.Render(false, trig, acc, 414.0f / sr * tuneRatio[Hat], clamp01((float)K(Hat).hatTone / 100.0f + toneAdd[Hat]), clamp01((float)K(Hat).hatDecay / 100.0f + decayAdd[Hat]), 0.2f, t1, t2, a, (size_t)n);
+        add(Hat, a, 0.5f);
         clear(a);
-        if (run[HatAlt]) hatB.Render(false, trigB, accB, 480.0f / sr, tone, (float)k.hatDecay / 100.0f, 0.3f, t1, t2, a, (size_t)n);
-        for (int i = 0; i < n; i++) mix[i] += a[i] * 0.5f;
+        if (run[HatAlt]) hatB.Render(false, trigB, accB, 480.0f / sr * tuneRatio[HatAlt], clamp01((float)K(HatAlt).hatTone / 100.0f + toneAdd[HatAlt]), clamp01((float)K(HatAlt).hatDecay / 100.0f + decayAdd[HatAlt]), 0.3f, t1, t2, a, (size_t)n);
+        add(HatAlt, a, 0.5f);
         const bool trigO = pending[Open]; const float accO = accent[Open]; pending[Open] = false;
         const bool trigOB = pending[OpenAlt]; const float accOB = accent[OpenAlt]; pending[OpenAlt] = false;
         if (trigO || trigOB) chokeTarget = 1.0f;
         clear(a);
-        if (run[Open]) openA.Render(false, trigO, accO, 414.0f / sr, tone, (float)k.openDecay / 100.0f, 0.2f, t1, t2, a, (size_t)n);
+        if (run[Open]) openA.Render(false, trigO, accO, 414.0f / sr * tuneRatio[Open], clamp01((float)K(Open).hatTone / 100.0f + toneAdd[Open]), clamp01((float)K(Open).openDecay / 100.0f + decayAdd[Open]), 0.2f, t1, t2, a, (size_t)n);
         float b2[kMaxBlock];
         clear(b2);
-        if (run[OpenAlt]) openB.Render(false, trigOB, accOB, 480.0f / sr, tone, (float)k.openDecay / 100.0f, 0.3f, t1, t2, b2, (size_t)n);
+        if (run[OpenAlt]) openB.Render(false, trigOB, accOB, 480.0f / sr * tuneRatio[OpenAlt], clamp01((float)K(OpenAlt).hatTone / 100.0f + toneAdd[OpenAlt]), clamp01((float)K(OpenAlt).openDecay / 100.0f + decayAdd[OpenAlt]), 0.3f, t1, t2, b2, (size_t)n);
+        float ch[kMaxBlock], ch2[kMaxBlock];
         for (int i = 0; i < n; i++)
         {
             chokeGain += (chokeTarget - chokeGain) * 0.02f; // a few milliseconds
-            mix[i] += (a[i] + b2[i]) * 0.5f * chokeGain;
+            ch[i] = a[i] * 0.5f * chokeGain;
+            ch2[i] = b2[i] * 0.5f * chokeGain;
         }
+        add(Open, ch, 1.0f);
+        add(OpenAlt, ch2, 1.0f);
     }
     // the small voices
     for (int v = 0; v < kVoices; v++)
@@ -263,13 +304,17 @@ void DrumKit::render(float* left, float* right, int n)
             s.env = accent[v]; s.age = 0.0f; s.phase = s.phase2 = 0.0f; s.gain = 1.0f; s.lp = s.hp = 0.0f;
             pending[v] = false;
         }
-        if (simple[v].env > 0.0f) renderSimple(v, mix, n);
+        if (simple[v].env > 0.0f)
+        {
+            clear(a);
+            renderSimple(v, a, n);
+            add(v, a, 1.0f);
+        }
     }
     for (int i = 0; i < n; i++)
     {
-        const float o = clamp1(mix[i] * 0.7f);
-        left[i] += o;
-        right[i] += o;
+        left[i] += clamp1(mixL[i] * 0.7f);
+        right[i] += clamp1(mixR[i] * 0.7f);
     }
 }
 } // namespace ft

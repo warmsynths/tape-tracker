@@ -95,6 +95,31 @@ int main()
         const std::vector<float> w = play(*d, v, 100, 60);
         CHECK(energy(w, 1024, 5120) > 0.005f, "a hit still sounds after the first 10 ms");
     }
+    {   // per-hit options: pan, level, tune and a kit of its own for one voice
+        auto energyLR = [&](const DrumKit::Opt& o, bool left) {
+            d->reset();
+            d->trigger(11, 110, &o);
+            double e = 0;
+            for (int b = 0; b < 12; b++) { float l[128] = {}, r[128] = {}; d->render(l, r, 128); for (int i = 0; i < 128; i++) e += left ? l[i] * l[i] : r[i] * r[i]; }
+            return e;
+        };
+        DrumKit::Opt o;
+        o.pan = -1.0f;
+        CHECK(energyLR(o, true) > 0.01 && energyLR(o, false) < 1e-9, "a hit panned left is silent on the right");
+        o.pan = 0.0f; o.level = 0.0f;
+        CHECK(energyLR(o, true) < 1e-9, "level 0 is silent");
+        o.level = 1.0f;
+        const double normal = energyLR(o, true);
+        o.level = 0.5f;
+        CHECK(energyLR(o, true) < normal * 0.4, "half the level is a lot quieter");
+        o.level = 1.0f; o.decay = -100;
+        const double shortOne = energyLR(o, true);
+        o.decay = 100;
+        CHECK(energyLR(o, true) > shortOne, "a longer decay carries more sound");
+        DrumKit::Opt k1, k2;
+        k1.kit = 0; k2.kit = 9;
+        CHECK(std::fabs(energyLR(k1, true) - energyLR(k2, true)) > 1e-6, "a voice can come from another kit");
+    }
     if (failures == 0) std::printf("all passed\n");
     return failures ? 1 : 0;
 }

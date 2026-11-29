@@ -31,9 +31,9 @@ $CXX -std=c++17 $INC tests/host/ft_art_test.cpp core/ft/SoundArt.cpp core/ft/dsp
 echo "== ft_chords"
 $CXX -std=c++17 $INC tests/host/ft_chords_test.cpp core/ft/Chords.cpp -o "$OUT/ft_chords" && "$OUT/ft_chords"
 echo "== ft_synth"
-$CXX -std=c++17 $INC tests/host/ft_synth_test.cpp core/ft/dsp/Synth.cpp core/ft/dsp/Drums.cpp core/ft/dsp/SynthPatch.cpp $RES -o "$OUT/ft_synth" && "$OUT/ft_synth"
+$CXX -std=c++17 $INC tests/host/ft_synth_test.cpp core/ft/dsp/Synth.cpp core/ft/seq/Sequencer.cpp core/ft/seq/BeatLibrary.cpp core/ft/seq/LibraryData.cpp core/ft/dsp/Drums.cpp core/ft/dsp/SynthPatch.cpp $RES -o "$OUT/ft_synth" && "$OUT/ft_synth"
 echo "== ft_app"
-$CXX -std=c++17 $INC tests/host/ft_app_test.cpp core/ft/*.cpp core/ft/dsp/*.cpp $RES core/source/FourTrackSession.cpp -o "$OUT/ft_app" && "$OUT/ft_app"
+$CXX -std=c++17 $INC tests/host/ft_app_test.cpp core/ft/*.cpp core/ft/dsp/*.cpp core/ft/seq/*.cpp $RES core/source/FourTrackSession.cpp -o "$OUT/ft_app" && "$OUT/ft_app"
 echo "== build id"
 python3 tests/check_build_id.py
 echo "== button bindings"
