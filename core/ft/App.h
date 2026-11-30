@@ -275,6 +275,7 @@ class App
     void chordsKey(int k);
     void chordsJog(int delta);
     void chordPad(int p, bool down, int velocity = 0);
+    void chordSteer(int p);     // Shift + a chord pad on Bass or Melody: pick the chord they follow, silently
     void chordsOff();
     void chordsReleaseAll();
     void chordNote(int pad, int index, int note, int velocity, bool on);

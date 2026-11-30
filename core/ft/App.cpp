@@ -355,6 +355,12 @@ void App::pad(int p, bool down, int velocity)
     if (current == Screen::Seq || current == Screen::SeqStep || current == Screen::SeqVoice) { seqPad(p, down, velocity); return; }
     if (padsChords && current != Screen::PadSample && selectedRole() != TrackRole::Audio)
     {
+        // Bass and Melody follow the chord: Shift + a chord pad picks it without playing it, so it is not recorded into the take
+        if (shift && (selectedRole() == TrackRole::Bass || selectedRole() == TrackRole::Melody) && Chords::info(p).role == Role::Chord)
+        {
+            if (down) chordSteer(p);
+            return;
+        }
         if (selectedRole() == TrackRole::Bass || selectedRole() == TrackRole::Melody || selectedRole() == TrackRole::Drums) rolePadPress(p, down, velocity);
         else chordPad(p, down, velocity);
         if (current == Screen::Chords || current == Screen::Play) refresh(true);
@@ -500,6 +506,27 @@ void App::updateMods()
     for (int b = 0; b < kMods; b++)
         if ((heldMods >> b) & 1) groupsHeld |= Chords::groupOf((uint8_t)(1u << b));
     chords.mods = (uint8_t)(heldMods | (latchedMods & ~groupsHeld));
+}
+
+// Choose the chord that Bass and Melody follow, silently: nothing is played, so nothing reaches the take
+void App::chordSteer(int p)
+{
+    uint8_t n[kMaxChordNotes];
+    const int count = chords.notes(p, n);
+    chords.played(p);
+    if (count == 0 || count > kMaxChordNotes) return;
+    chords.label(p, lastChordName, sizeof lastChordName);
+    lastFamily = (int)chords.family(p);
+    const FourTrackSession::Mode m = session.mode();
+    if ((m == FourTrackSession::Mode::RecordingFirst || m == FourTrackSession::Mode::RecordingPart) && chordEvCount < kMaxChordEvents)
+    {
+        ChordEv& e = chordEv[chordEvCount++];
+        e.frame = m == FourTrackSession::Mode::RecordingFirst ? (hal.recordLength() > takeOffset ? hal.recordLength() - takeOffset : 0) : hal.playerPosition();
+        e.count = (uint8_t)count;
+        for (int i = 0; i < count; i++) e.notes[i] = n[i];
+    }
+    fmt(noteHint, sizeof noteHint, "Following %s. Shift + a chord pad changes it; nothing is played or recorded.", lastChordName);
+    refresh(true);
 }
 
 void App::chordPad(int p, bool down, int velocity)

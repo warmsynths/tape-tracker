@@ -1256,6 +1256,13 @@ int main()
         CHECK(hal.lastNote == 36, "Root plays the tonic one octave up");
         app.pad(8, false);
         CHECK(hal.notesOn == 0, "letting go ends the notes");
+        // Shift + a chord pad picks the chord the bass follows, without a sound
+        const int before = hal.noteEvents;
+        app.setShift(true); app.pad(2, true); app.pad(2, false); app.setShift(false);
+        CHECK(hal.noteEvents == before, "Shift + a chord pad plays nothing, so nothing is recorded");
+        app.pad(8, true);
+        CHECK(hal.noteEvents == before + 1 && hal.lastNote % 12 != 0, "Root now follows the chosen chord");
+        app.pad(8, false);
     }
     {   // the drum sequencer: reached from the Drums role card and Shift + Pattern, edited on the pads, a beat from the library
         FakeHal hal;
