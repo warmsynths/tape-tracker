@@ -293,7 +293,7 @@ void App::drawReady(Pen& p)
         const int db = trackSource[t] == Source::Pads ? -60 : (peak > 0.0001f ? ampToDb(peak) : -60);
         const int lit = kept ? 0 : clampr((db + 60) * 20 / 60, 0, 20);
         for (int i = 0; i < 20; i++)
-            p.round(x + 16 + i * 14, y + 86, 11, 26, i < lit ? (i >= 17 ? c.marker : td) : mixColor(tl, c.text, 10), 5);
+            p.round(x + 16 + i * 14, y + 86, 11, 26, i < lit ? (i >= 16 ? c.t[0] : td) : mixColor(tl, c.text, 10), 5);
         char d[16];
         if (kept || trackSource[t] == Source::Pads) fmt(d, sizeof d, "-"); else fmt(d, sizeof d, "%d dB", db);
         p.textRight(x + 356, y + 90, d, F14B, c.text);

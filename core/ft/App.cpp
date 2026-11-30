@@ -1859,14 +1859,14 @@ void App::fillView()
     fmt(v.input, sizeof(v.input), "%s", sourceName(trackSource[session.selected()]));
     v.monitor = monitorFor(trackSource[session.selected()]);
     v.click = set.click;
-    v.filter = liveFilter().active();
+    v.filter = liveFilter().latched; // the top bar's "Filter latched" chip: while only held, the filter screen itself is enough
     v.wait = set.waitSound;
     {
         float l = 0.0f, r = 0.0f;
         hal.inputLevels(l, r);
         fmt(v.inputLevels, sizeof(v.inputLevels), "L %d  R %d dB", ampToDb(l), ampToDb(r));
         const int red = hal.monitorReductionDb();
-        if (red < 0) fmt(v.fb, sizeof(v.fb), "FB %d dB", red);
+        if (red < 0) fmt(v.fb, sizeof(v.fb), "Guard %d dB", red);
         else v.fb[0] = 0;
     }
     v.barCount = (uint8_t)session.bars();
@@ -2111,24 +2111,29 @@ void App::fillView()
         }
     }
 
-    if (countingIn) fmt(v.hint, sizeof(v.hint), "Count-in, then the first take starts. Stop cancels.");
+    // The sentence: v.hint is the first line (what is happening), v.hint2 the second (what the next press does)
+    v.hint2[0] = 0;
+    if (countingIn) { fmt(v.hint, sizeof(v.hint), "Count-in, then the first take starts."); fmt(v.hint2, sizeof(v.hint2), "Stop cancels."); }
     else if (mode == FourTrackSession::Mode::RecordingFirst)
     {
-        if (waitingSound && levelCheck) fmt(v.hint, sizeof(v.hint), "Play your loudest, set the line above the buzz, then press Rec.");
-        else if (waitingSound) fmt(v.hint, sizeof(v.hint), "Waiting for your first note: it starts at %d dB. Stop cancels.", (int)set.waitDb);
-        else if (v.lane[session.recordingTrack() < 0 ? 0 : session.recordingTrack()].warn) fmt(v.hint, sizeof(v.hint), "At 20 s the take stops by itself and keeps everything.");
-        else if (autoFrames() > 0) fmt(v.hint, sizeof(v.hint), "Recording the bars from your first sound. Stop ends it early.");
-        else fmt(v.hint, sizeof(v.hint), "B2 or Stop ends the take. Then: How many bars?");
+        if (waitingSound && levelCheck) { fmt(v.hint, sizeof(v.hint), "Testing the level."); fmt(v.hint2, sizeof(v.hint2), "Play your loudest, set the line above the buzz, then press Rec."); }
+        else if (waitingSound) { fmt(v.hint, sizeof(v.hint), "Waiting for your first note: it starts at %d dB.", (int)set.waitDb); fmt(v.hint2, sizeof(v.hint2), "Stop cancels."); }
+        else if (v.lane[session.recordingTrack() < 0 ? 0 : session.recordingTrack()].warn) { fmt(v.hint, sizeof(v.hint), "Recording the first take."); fmt(v.hint2, sizeof(v.hint2), "At 20 s it stops by itself and keeps everything."); }
+        else if (autoFrames() > 0) { fmt(v.hint, sizeof(v.hint), "Recording the bars from your first sound."); fmt(v.hint2, sizeof(v.hint2), "Stop ends it early."); }
+        else { fmt(v.hint, sizeof(v.hint), "Recording the first take."); fmt(v.hint2, sizeof(v.hint2), "B2 or Stop ends it. Then: How many bars?"); }
     }
-    else if (mode == FourTrackSession::Mode::Armed) fmt(v.hint, sizeof(v.hint), "Records one Loop from the loop start, then stops. B1 again disarms.");
-    else if (mode == FourTrackSession::Mode::RecordingPart) fmt(v.hint, sizeof(v.hint), "Stop keeps what was recorded and fills the rest of the Loop with silence.");
-    else if (loop == 0) fmt(v.hint, sizeof(v.hint), "B1 records the first Part. B2: tempo, bars and Wait for sound.");
-    else if (session.playing()) fmt(v.hint, sizeof(v.hint), "B2 stops. Jog or Up/Down select a track. Insert opens actions.");
-    else fmt(v.hint, sizeof(v.hint), "B1 arms Track %d. It records %s from the next loop start.", session.selected() + 1, sourceName(trackSource[session.selected()]));
+    else if (mode == FourTrackSession::Mode::Armed) { fmt(v.hint, sizeof(v.hint), "Armed. Records one Loop from the loop start, then stops."); fmt(v.hint2, sizeof(v.hint2), "B1 again disarms."); }
+    else if (mode == FourTrackSession::Mode::RecordingPart) { fmt(v.hint, sizeof(v.hint), "Recording one Loop."); fmt(v.hint2, sizeof(v.hint2), "Stop keeps what was recorded and fills the rest with silence."); }
+    else if (loop == 0) { fmt(v.hint, sizeof(v.hint), "Stopped. Nothing recorded yet."); fmt(v.hint2, sizeof(v.hint2), "B1 records the first Part. B2: tempo, bars and Wait for sound."); }
+    else if (session.playing()) { fmt(v.hint, sizeof(v.hint), "Playing %s, looping.", v.pos); fmt(v.hint2, sizeof(v.hint2), "B2 stops. Jog or Up/Down select a track. Insert opens actions."); }
+    else { fmt(v.hint, sizeof(v.hint), "Stopped at %s. Track %d, %s, is armed.", v.pos, session.selected() + 1, v.lane[session.selected()].name); fmt(v.hint2, sizeof(v.hint2), "B1 records %s from the next loop start.", sourceName(trackSource[session.selected()])); }
     if (mode == FourTrackSession::Mode::Idle && loop > 0 && session.hasPart(session.selected()))
-        fmt(v.hint, sizeof(v.hint), "Track %d: Insert for actions. Shift+Insert move. Shift+B%d mute.", session.selected() + 1, session.selected() + 5);
-    if (actionMenu) fmt(v.hint, sizeof(v.hint), "Track %d: choose an action. Insert or B8 closes.", session.selected() + 1);
-    if (barsMode) fmt(v.hint, sizeof(v.hint), "The loop is %d bars. Jog or B1 and B2 change it to %d (fewer cuts the end off, more repeats the loop). OK applies it.", session.bars(), barsPending);
+    {
+        fmt(v.hint, sizeof(v.hint), "Stopped at %s. Track %d, %s, is armed.", v.pos, session.selected() + 1, v.lane[session.selected()].name);
+        fmt(v.hint2, sizeof(v.hint2), "Insert for actions. Shift+Insert move. Shift+B%d mute.", session.selected() + 5);
+    }
+    if (actionMenu) { fmt(v.hint, sizeof(v.hint), "Track %d: choosing an action.", session.selected() + 1); fmt(v.hint2, sizeof(v.hint2), "Insert or B8 closes."); }
+    if (barsMode) { fmt(v.hint, sizeof(v.hint), "The loop is %d bars.", session.bars()); fmt(v.hint2, sizeof(v.hint2), "Jog or B1 and B2 change it to %d (fewer cuts the end off, more repeats the loop). OK applies it.", barsPending); }
     else if (moveMode)
     {
         const int32_t L = (int32_t)session.loopFrames();
@@ -2136,11 +2141,13 @@ void App::fillView()
         int32_t p = 0;
         if (L > 0) { p = (int32_t)((noteFrame(tr) < 0 ? 0 : noteFrame(tr)) + alignShift[tr] + userOffset[tr]) % L; if (p < 0) p += L; }
         const uint32_t q = (uint32_t)p / sixteenth();
-        fmt(v.hint, sizeof(v.hint), "First sound at %u.%u.%02u (bar.beat.16th). Jog: next 16th. B5, B6: punch.", (unsigned)(q / 16 + 1), (unsigned)((q % 16) / 4 + 1), (unsigned)(q % 4 + 1));
+        fmt(v.hint, sizeof(v.hint), "First sound at %u.%u.%02u (bar.beat.16th).", (unsigned)(q / 16 + 1), (unsigned)((q % 16) / 4 + 1), (unsigned)(q % 4 + 1));
+        fmt(v.hint2, sizeof(v.hint2), "Jog: next 16th. B5, B6: punch.");
     }
-    if (noteHint[0] != 0) fmt(v.hint, sizeof(v.hint), "%s", noteHint);
+    if (noteHint[0] != 0) { fmt(v.hint, sizeof(v.hint), "%s", noteHint); v.hint2[0] = 0; }
     fmt(v.loopMode, sizeof(v.loopMode), "%s", set.loopOnce ? "Play once" : "Repeat");
     fmt(v.padsMode, sizeof(v.padsMode), "%s", padsChords ? (set.roleFlow ? roleTag((int)selectedRole()) : "CHORD") : padsKeysMode ? "KEYS" : "PAD");
+    fmt(v.gridLabel, sizeof(v.gridLabel), "Grid %s", gridName(set.gridIdx));
 
     static const char* const names[8] = { "Rec", "Stop", "Play", "", "Track 1", "Track 2", "Track 3", "Track 4" };
     for (int b = 0; b < 8; b++)
@@ -2223,8 +2230,10 @@ void App::refresh(bool force)
     sig = hashBytes(sig, v.status, sizeof(v.status));
     sig = hashBytes(sig, v.statusNote, sizeof(v.statusNote));
     sig = hashBytes(sig, v.hint, sizeof(v.hint));
+    sig = hashBytes(sig, v.hint2, sizeof(v.hint2));
     sig = hashBytes(sig, v.loopMode, sizeof(v.loopMode));
     sig = hashBytes(sig, v.padsMode, sizeof(v.padsMode));
+    sig = hashBytes(sig, v.gridLabel, sizeof(v.gridLabel));
     sig = hashBytes(sig, v.btn, sizeof(v.btn));
     sig = hashBytes(sig, &v.btnSelected, sizeof(v.btnSelected));
     sig = hashBytes(sig, &v.statusKind, sizeof(v.statusKind));

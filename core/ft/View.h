@@ -70,7 +70,9 @@ struct View
     uint8_t barCount;
     uint16_t punchA, punchB; // the punch window on the loop in thousandths; equal when off
     uint16_t regionA, regionB; // the loop region in thousandths; equal when the whole loop plays
-    char hint[96];
+    char hint[96];  // the sentence's first line: what is happening
+    char hint2[96]; // the sentence's second line: what the next press does
+    char gridLabel[20]; // the home position strip's move/snap grid readout, for example "Grid 1/16"
     char loopMode[8];
     char padsMode[6];
     char btn[8][10];

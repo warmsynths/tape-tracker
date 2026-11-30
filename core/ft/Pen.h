@@ -122,20 +122,22 @@ class Pen
         if (focus) rect(x + 8, y, w - 16 > 0 ? w - 16 : w, 2, p.text); // the focus line, inset from the rounded corners
     }
 
-    // The top bar every page shares (Bloom): the project name, small status pills, then BPM, bars and position as pills
-    void topBar(const View& v, bool drawPos = true, const char* title = nullptr)
+    // The top bar every page shares (Bloom): the name, then position, bars and tempo as pills, at
+    // most one ink-filled state chip (the caller's, unless the guard or a latched filter pre-empts
+    // it, since those two apply on every screen), then the drum chip.
+    void topBar(const View& v, bool drawPos = true, const char* title = nullptr, const char* chip = nullptr)
     {
-        int x = text(16, 9, title != nullptr ? title : v.project, F17B, p.text);
-        if (v.unsaved && title == nullptr) pill(x + 6, 17, 7, 7, p.marker);
-        const int nameEnd = x + 16;
-        // right side: position, bars, tempo
+        text(16, 9, title != nullptr ? title : v.project, F17B, p.text);
         int xr = 784;
-        auto chip = [&](const char* s, int w) { pill(xr - w, 8, w, 24, p.panel); textMid(xr - w, w, 11, s, F14B, p.text); xr -= w + 8; };
-        if (drawPos) chip(v.pos, 64); else { pill(xr - 64, 8, 64, 24, p.panel); xr -= 72; }
-        chip(v.bars, 70);
+        auto plain = [&](const char* s, int w) { pill(xr - w, 8, w, 24, p.panel); textMid(xr - w, w, 11, s, F14B, p.text); xr -= w + 8; };
+        auto ink = [&](const char* s, int w) { pill(xr - w, 8, w, 24, p.text); textMid(xr - w, w, 11, s, F14B, p.bg); xr -= w + 8; };
+        if (drawPos) plain(v.pos, 64); else { pill(xr - 64, 8, 64, 24, p.panel); xr -= 72; }
+        plain(v.bars, 70);
         char bpm[16];
         { int i = 0; for (const char* q = v.tempo; *q && i < 8; q++) bpm[i++] = *q; const char* s = " BPM"; for (; *s; s++) bpm[i++] = *s; bpm[i] = 0; }
-        chip(bpm, 84);
+        plain(bpm, 84);
+        const char* s = v.fb[0] != 0 ? v.fb : (v.filter ? "Filter latched" : chip);
+        if (s != nullptr && s[0] != 0) ink(s, width(s, F14B) + 22);
         if (v.drums[0] != 0)
         {
             const int w = width(v.drums, F14B) + 36;
@@ -143,26 +145,6 @@ class Pen
             dot(xr - w + 15, 20, 4, p.tD[2]);
             text(xr - w + 26, 11, v.drums, F14B, p.tD[2]);
             xr -= w + 8;
-        }
-        // status tags between the name and the pills, as many as fit
-        int tx = nameEnd < 150 ? 150 : nameEnd;
-        auto tagPill = [&](const char* s, uint32_t fill, uint32_t ink, bool outline) {
-            const int w = width(s, F12) + 18;
-            if (tx + w > xr - 4) return;
-            if (outline) { pill(tx, 10, w, 20, p.dim); pill(tx + 1, 11, w - 2, 18, p.bg); text(tx + 9, 12, s, F12, p.dim); }
-            else { pill(tx, 10, w, 20, fill); text(tx + 9, 12, s, F12, ink); }
-            tx += w + 6;
-        };
-        if (v.fb[0] != 0) tagPill(v.fb, p.warn, p.bg, false);
-        if (v.filter) tagPill("FILTER", p.marker, p.bg, false);
-        if (v.wait) tagPill("WAIT", p.marker, p.bg, false);
-        if (v.click) tagPill("CLICK", p.tD[2], p.bg, false);
-        if (v.monitor) tagPill("MON", p.text, p.bg, false); else tagPill("MON OFF", 0, 0, true);
-        if (tx + 6 < xr)
-        {
-            char in[24];
-            int i = 0; const char* s = "IN "; for (; *s; s++) in[i++] = *s; for (const char* q = v.input; *q && i < 22; q++) in[i++] = *q; in[i] = 0;
-            if (tx + width(in, F12) + 4 <= xr) text(tx + 4, 12, in, F12, p.dim);
         }
     }
     // A play triangle, a record dot or a stop square for the key row

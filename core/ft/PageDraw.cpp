@@ -112,10 +112,10 @@ void App::buildPage()
     }
 }
 
-static void heading(Pen& p, const View& v, const char* name, int y = 40)
+static void heading(Pen& p, const View& v, const char* name, int /*y*/ = 40)
 {
-    p.topBar(v);
-    p.text(14, y, name, F17B, p.p.text);
+    // Bloom: the page's own name takes the top bar's name slot (the project name shows on Home only)
+    p.topBar(v, true, name);
 }
 
 //--------------------------------------------------------------------------------------------

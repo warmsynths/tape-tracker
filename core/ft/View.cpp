@@ -7,14 +7,24 @@ namespace ft
 {
 namespace
 {
-// Screen geometry (design, section 4.1)
-constexpr int kTopBarH = 32;
-constexpr int kRulerY = 32;
-constexpr int kLanesY = 56;
-constexpr int kLaneH = 86;
-constexpr int kHeaderW = 164;  // left column of a lane
-constexpr int kWaveX = 170;    // waveform area
-constexpr int kWaveW = 600;
+// Screen geometry (Bloom, round 7: docs/design/round-7-export/SCREENS.md, H1-H2, the `homeRows`
+// frame in Four-Track Recorder Bloom.dc.html). The four tracks are always full-height rows on one
+// shared timeline; there is no more a single lane opened to focus on this screen.
+constexpr int kTX = 148, kTW = 636, kX0 = kTX + 10, kXW = kTW - 20;
+constexpr int kRulerY = 44, kRulerH = 22;
+constexpr int kRowsY = 74, kRowPitch = 64, kRowH = 58;
+constexpr int kStripY = 336, kStripH = 30;
+constexpr int kSentence1Y = 378, kSentence2Y = 400;
+// The waveform bitmap is a fixed 600 px picture (Mask.h); the row's content area is a little wider
+// (616 px), so it is centred in it rather than stretched - the display chip blits it 1:1.
+constexpr int kMaskDrawW = 600;
+
+// Legacy geometry, kept only for when Settings: Ready screen is off and a lane still opens to focus
+// on this screen (docs/design/screen-requirements.md section 4.1, the pre-Bloom main screen).
+constexpr int kOldLanesY = 56;
+constexpr int kOldLaneH = 86;
+constexpr int kOldWaveX = 170;
+constexpr int kOldWaveW = 600;
 constexpr int kHintY = 400;
 constexpr int kButtonsY = 440;
 
@@ -24,6 +34,9 @@ constexpr int kF17 = 1;
 constexpr int kF14Bold = 2;
 constexpr int kF17Bold = 3;
 constexpr int kF12 = 4;
+
+// A step (0 to bars*16) as an x position across a ruler of width w starting at x0
+int stepX(int x0, int w, int step, int bars) { return x0 + (bars > 0 ? (step * w) / (bars * 16) : 0); }
 } // namespace
 
 namespace
@@ -84,13 +97,18 @@ class Painter
         else g.rect(x, y, w, h);
         if (a != 255) g.alpha(255);
     }
-    void laneGeom(int i, int& y, int& h) const;
-    void columns(const Lane& L, int y, int h, int cols, uint32_t color);
+    void laneGeom(int i, int& y, int& h) const; // legacy (focus/strip) geometry
+    void columns(const Lane& L, int x, int y, int h, int cols, uint32_t color);
     void drawTop();
+    void drawRuler(int x0, int w, int y, int h, int bars);
     void drawLane(int index);
+    void drawLaneRow(int index);    // Bloom: the shared-timeline row
+    void drawLaneLegacy(int index); // the pre-Bloom focus/strip lane
     void drawHint();
     void drawButtons();
     void drawDynamic();
+    void drawDynamicRows();  // Bloom: playhead, position strip
+    void drawDynamicLegacy(); // the pre-Bloom per-lane meters and grid
     void drawPrompt();
     void drawPromptChoices();
 
@@ -110,76 +128,122 @@ int Painter::T(int x, int y, const char* s, int font, uint32_t color)
 
 void Painter::drawTop()
 {
-    const uint32_t dim = pal.dim;
-
-    // ---- Top bar (the shared Bloom one; the position text is drawn by the dynamic layer) ----
+    // ---- Top bar (shared, Bloom): the project name, then position, bars and tempo as pills ----
     { Pen pen(g, pal); pen.topBar(v, false); }
 
-    // ---- Status row and loop ruler ------------------------------------------------------
-    switch (v.statusKind)
+    if (v.focusLane >= 0)
     {
-        case 1: // playing: a small triangle
-            for (int d = -5; d <= 5; d++) rect(14, 43 + d, 12 - (d < 0 ? -d : d) * 2, 1, pal.text);
-            break;
-        case 2: dot(19, 43, 5, pal.rec); break;
-        case 3: dot(19, 43, 5, pal.sel); break; // armed: a dark disc
-        default: rect(14, 38, 10, 10, pal.text); break;
-    }
-    T(32, 36, v.status, kF14, v.statusKind == 2 ? pal.rec : pal.text);
-    if (v.statusNote[0] != 0) T(174, 36, v.statusNote, kF12, dim);
-    if (v.loopFrames > 0)
-    {
-        if (v.regionB > v.regionA)
+        // Legacy: the status row and a simple loop ruler (pre-Bloom, see drawDynamicLegacy)
+        const uint32_t dim = pal.dim;
+        switch (v.statusKind)
         {
-            // a loop region: the part that plays is bright, with a handle at each end
-            rect(kWaveX, 50, kWaveW, 3, mixColor(pal.bg, pal.marker, 30));
-            const int ra = kWaveX + kWaveW * v.regionA / 1000, rb = kWaveX + kWaveW * v.regionB / 1000;
-            rect(ra, 50, rb - ra, 3, pal.marker);
-            rect(ra - 1, 36, 3, 18, pal.text);
-            rect(rb - 1, 36, 3, 18, pal.text);
+            case 1: for (int d = -5; d <= 5; d++) rect(14, 43 + d, 12 - (d < 0 ? -d : d) * 2, 1, pal.text); break;
+            case 2: dot(19, 43, 5, pal.rec); break;
+            case 3: dot(19, 43, 5, pal.sel); break;
+            default: rect(14, 38, 10, 10, pal.text); break;
         }
-        else rect(kWaveX, 50, kWaveW, 3, pal.marker);
-        const int step = (v.barCount <= 8) ? 1 : 4;
-        for (int b = 0; v.barCount > 0 && b < v.barCount; b += step)
+        T(32, 36, v.status, kF14, v.statusKind == 2 ? pal.rec : pal.text);
+        if (v.statusNote[0] != 0) T(174, 36, v.statusNote, kF12, dim);
+        if (v.loopFrames > 0)
         {
-            const int bx = kWaveX + (b * kWaveW) / v.barCount;
-            rect(bx, 34, 1, 14, dim);
+            if (v.regionB > v.regionA)
+            {
+                rect(kOldWaveX, 50, kOldWaveW, 3, mixColor(pal.bg, pal.marker, 30));
+                const int ra = kOldWaveX + kOldWaveW * v.regionA / 1000, rb = kOldWaveX + kOldWaveW * v.regionB / 1000;
+                rect(ra, 50, rb - ra, 3, pal.marker);
+                rect(ra - 1, 36, 3, 18, pal.text);
+                rect(rb - 1, 36, 3, 18, pal.text);
+            }
+            else rect(kOldWaveX, 50, kOldWaveW, 3, pal.marker);
+            const int step = (v.barCount <= 8) ? 1 : 4;
+            for (int b = 0; v.barCount > 0 && b < v.barCount; b += step)
+            {
+                const int bx = kOldWaveX + (b * kOldWaveW) / v.barCount;
+                rect(bx, 34, 1, 14, dim);
+                char n[4];
+                n[0] = (char)('0' + ((b + 1) / 10));
+                n[1] = (char)('0' + ((b + 1) % 10));
+                n[2] = 0;
+                T(bx + 4, 34, (b + 1) >= 10 ? n : n + 1, kF12, dim);
+            }
+        }
+        if (v.punchB > v.punchA) rect(kOldWaveX + kOldWaveW * v.punchA / 1000, 52, kOldWaveW * (v.punchB - v.punchA) / 1000, 4, pal.warn);
+        rect(784, 56, 6, 342, pal.track);
+        return;
+    }
+
+    // ---- Bloom: the ruler card and the grid lines over the lane area, drawn once ----
+    card(kTX, 42, kTW, 26, pal.panel);
+    drawRuler(kX0, kXW, kRulerY, kRulerH, v.barCount > 0 ? v.barCount : 4);
+
+    const int bars = v.barCount > 0 ? v.barCount : 4;
+    for (int st = 4; st < bars * 16; st += 4)
+    {
+        const int bx = stepX(kX0, kXW, st, bars);
+        const bool barLine = (st % 16) == 0;
+        g.color(pal.text);
+        g.alpha(barLine ? 77 : 31); // a path per colour in the design; one alpha-tinted rect each here
+        g.rect(bx, kRowsY, 1, 4 * kRowPitch - 6);
+        g.alpha(255);
+    }
+
+    // the loop's start and end, drawn once across the whole lane area (not per track)
+    rect(kX0 - 1, 66, 3, 260, pal.text);
+    rect(kX0 + kXW - 2, 66, 3, 260, pal.text);
+    {
+        Pen pen(g, pal);
+        pen.pill(kX0 - 1, 68, 30, 16, pal.text);
+        pen.textMid(kX0 - 1, 30, 69, "start", F12, pal.bg);
+        pen.pill(kX0 + kXW - 28, 68, 30, 16, pal.text);
+        pen.textMid(kX0 + kXW - 28, 30, 69, "end", F12, pal.bg);
+    }
+}
+
+// The bar, beat and 16th ruler: beats are tall ticks, 16ths short, bar lines full height with a number
+void Painter::drawRuler(int x0, int w, int y, int h, int bars)
+{
+    for (int st = 1; st < bars * 16; st++)
+    {
+        if (st % 16 == 0) continue;
+        const int bx = stepX(x0, w, st, bars);
+        const bool beat = (st % 4) == 0;
+        rect(bx, y + h - (beat ? 10 : 5), 1, beat ? 10 : 5, beat ? pal.text : mixColor(pal.panel, pal.text, 40));
+    }
+    for (int i = 0; i <= bars; i++)
+    {
+        const int bx = stepX(x0, w, i * 16, bars);
+        rect(bx, y, 1, h, pal.text);
+        if (i < bars)
+        {
             char n[4];
-            n[0] = (char)('0' + ((b + 1) / 10));
-            n[1] = (char)('0' + ((b + 1) % 10));
+            n[0] = (char)('0' + ((i + 1) / 10 % 10));
+            n[1] = (char)('0' + ((i + 1) % 10));
             n[2] = 0;
-            T(bx + 4, 34, (b + 1) >= 10 ? n : n + 1, kF12, dim);
+            T(bx + 4, y + 2, (i + 1) >= 10 ? n : n + 1, kF14Bold, pal.text);
         }
     }
-    if (v.punchB > v.punchA) rect(kWaveX + kWaveW * v.punchA / 1000, 52, kWaveW * (v.punchB - v.punchA) / 1000, 4, pal.warn); // the punch window
-    rect(784, 56, 6, 342, pal.track); // lane scroll bar
 }
 
 void Painter::drawHint()
 {
-    T(16, 411, v.hint, kF14, pal.text);
-    T(566, 413, "Loop", kF12, pal.dim);
-    T(598, 411, v.loopMode, kF14Bold, pal.text);
-    T(676, 413, "Pads", kF12, pal.dim);
-    const int pw = textWidth(v.padsMode, kF12) + 18;
-    g.color(pal.panel);
-    g.roundRect(708, 409, pw, 22, 11);
-    T(717, 413, v.padsMode, kF12, pal.text);
+    // The sentence: what is happening, then what the next press does (Bloom and legacy alike)
+    T(16, kSentence1Y, v.hint, kF14Bold, pal.text);
+    T(16, kSentence2Y, v.hint2, kF12, pal.dim);
 }
 
-// Where a lane sits: the overview has four 84 px lanes; in focus one lane opens to 250 px and the
-// others become 28 px strips, always in track order
+// Where a lane sits in the legacy (focus/strip) layout: the overview has four 84 px lanes; in focus
+// one lane opens to 250 px and the others become 28 px strips, always in track order
 void Painter::laneGeom(int i, int& y, int& h) const
 {
-    if (v.focusLane < 0) { y = kLanesY + i * kLaneH; h = 84; return; }
-    int yy = kLanesY;
+    if (v.focusLane < 0) { y = kOldLanesY + i * kOldLaneH; h = 84; return; }
+    int yy = kOldLanesY;
     for (int k = 0; k < i; k++) yy += (k == v.focusLane) ? 252 : 30;
     y = yy;
     h = (i == v.focusLane) ? 250 : 28;
 }
 
-// The Part's waveform as columns: 60 in the overview, 120 in focus, 30 in a strip (plan A)
-void Painter::columns(const Lane& L, int y, int h, int cols, uint32_t color)
+// The Part's waveform as columns: a fallback for when bitmaps are off (set.waveBitmap)
+void Painter::columns(const Lane& L, int x, int y, int h, int cols, uint32_t color)
 {
     uint8_t heights[120];
     const int group = 120 / cols;
@@ -191,20 +255,70 @@ void Painter::columns(const Lane& L, int y, int h, int cols, uint32_t color)
     }
     const int step = 600 / cols;
     g.color(color);
-    g.bars(kWaveX, y + h / 2, step, step * 4 / 5, heights, cols);
+    g.bars(x, y + h / 2, step, step * 4 / 5, heights, cols);
 }
 
 void Painter::drawLane(int i)
 {
+    if (v.focusLane < 0) drawLaneRow(i); else drawLaneLegacy(i);
+}
+
+void Painter::drawLaneRow(int i)
+{
+    const Lane& L = v.lane[i];
+    Pen pen(g, pal);
+    const uint32_t td = pal.tD[i], tl = pal.tL[i];
+    const int y = kRowsY + i * kRowPitch;
+
+    // the header: track number, name, and either the status text or the Armed pill
+    pen.round(16, y, 124, kRowH, tl, 16);
+    pen.dot(40, y + 20, 12, td);
+    { char n[2] = { (char)('1' + i), 0 }; pen.textMid(28, 24, y + 11, n, F14B, pal.bg); }
+    pen.text(60, y + 10, L.name, F14B, pal.text);
+    if (L.selected)
+    {
+        pen.pill(28, y + 34, 70, 20, mixColor(tl, pal.text, 10));
+        pen.dot(40, y + 44, 4, pal.rec);
+        pen.text(48, y + 35, "Armed", F14B, pal.text);
+    }
+    else
+    {
+        char st[16];
+        if (!L.hasPart) { st[0] = 'E'; st[1] = 'm'; st[2] = 'p'; st[3] = 't'; st[4] = 'y'; st[5] = 0; }
+        else { int n = 0; for (const char* q = L.tag; *q && n < 15; q++) st[n++] = *q; st[n] = 0; }
+        pen.text(28, y + 36, st, F12, pal.text);
+    }
+
+    // the lane: the shared timeline, in the track's light tint; armed gets a deep outline
+    pen.round(kTX, y, kTW, kRowH, tl, 16);
+    if (L.selected) { pen.ring(kTX, y, kTW, kRowH, td); pen.ring(kTX + 1, y + 1, kTW - 2, kRowH - 2, td); }
+
+    if (!L.hasPart)
+    {
+        char msg[64];
+        fmt(msg, sizeof msg, "Nothing here yet \xc2\xb7 hold pad row %d, then Rec", i + 1);
+        pen.textMid(kTX, kTW, y + 20, msg, F14, pal.text);
+        return;
+    }
+    const int wx = kX0 + (kXW - kMaskDrawW) / 2;
+    if (L.bitmap)
+    {
+        g.color(td);
+        g.mask(i * 3, wx, y, kMaskDrawW, kRowH);
+    }
+    else columns(L, wx, y, kRowH, 60, td);
+}
+
+// The pre-Bloom focus/strip lane (kept while Settings: Ready screen is off)
+void Painter::drawLaneLegacy(int i)
+{
     const Lane& L = v.lane[i];
     const uint32_t dim = pal.dim;
-    const uint32_t tc = pal.t[i];
     int y, h;
     laneGeom(i, y, h);
     const bool focus = v.focusLane == i;
     const bool strip = v.focusLane >= 0 && !focus;
 
-    // header and audio area: each a pad washed with its track's colour; the selected one is outlined in the deep tint
     const uint32_t td = pal.tD[i], tl = pal.tL[i];
     card(0, y, 164, h, L.selected ? mixColor(tl, td, 12) : tl);
     card(168, y, 604, h, tl);
@@ -213,9 +327,8 @@ void Painter::drawLane(int i)
         Pen pen(g, pal);
         pen.ring(0, y, 164, h, td); pen.ring(1, y + 1, 162, h - 2, td);
     }
-    if (L.active && v.statusKind == 3) rect(168, y + 8, 3, h - 16, pal.rec); // armed: where recording will begin
+    if (L.active && v.statusKind == 3) rect(168, y + 8, 3, h - 16, pal.rec);
 
-    // number, name and mute box
     char num[2] = { (char)('1' + i), 0 };
     const int by = strip ? y + 4 : y + 9;
     if (strip)
@@ -242,7 +355,6 @@ void Painter::drawLane(int i)
 
     if (!strip)
     {
-        // tags: source, glitch
         int tx = 14;
         if (L.tag[0] != 0)
         {
@@ -258,25 +370,23 @@ void Painter::drawLane(int i)
             T(tx + 5, y + 38, "GLT", kF12, pal.bg);
         }
         if (L.info[0] != 0) T(14, y + 59, L.info, kF12, dim);
-        rect(14, y + h - 8, 140, 3, pal.track); // the filled part is in the dynamic layer
+        rect(14, y + h - 8, 140, 3, pal.track);
     }
 
-    // waveform, or what the lane says
     if (L.hasPart && !L.active && L.waveCount > 0)
     {
         if (L.bitmap)
         {
             g.color(td);
-            g.mask(i * 3 + (strip ? 2 : (focus ? 1 : 0)), kWaveX, y, 600, h);
+            g.mask(i * 3 + (strip ? 2 : (focus ? 1 : 0)), kOldWaveX, y, 600, h);
         }
-        else columns(L, y, h, strip ? 30 : (focus ? 120 : 60), td);
-        if (L.muted) tint(168, y, 604, h, 0x000000, 153); // a muted lane is darker still
+        else columns(L, kOldWaveX, y, h, strip ? 30 : (focus ? 120 : 60), td);
+        if (L.muted) tint(168, y, 604, h, 0x000000, 153);
     }
     else if (focus && L.active)
     {
         if (v.statusKind == 3)
         {
-            // armed or waiting: the input meters stand ready
             T(190, y + 41, L.msg1, kF17Bold, pal.text);
             char b[24];
             fmt(b, sizeof b, "Input - %s", v.inputName);
@@ -332,7 +442,44 @@ int levelX(int db, int width)
 
 void Painter::drawDynamic()
 {
-    // position readout in the top bar
+    if (v.focusLane < 0) drawDynamicRows(); else drawDynamicLegacy();
+}
+
+void Painter::drawDynamicRows()
+{
+    // the position readout hidden behind the top bar's blank pos pill
+    T(720 + (64 - textWidth(v.pos, kF14Bold)) / 2, 11, v.pos, kF14Bold, pal.text);
+
+    // the position strip
+    Pen pen(g, pal);
+    pen.pill(16, kStripY, 768, kStripH, pal.panel);
+    pen.text(28, kStripY + 5, v.pos, F17B, pal.text);
+    const int bars = v.barCount > 0 ? v.barCount : 4;
+    if (v.barCount > 0)
+    {
+        char loopStr[48];
+        fmt(loopStr, sizeof loopStr, "Loop 1.1.1 to %d.1.1 \xc2\xb7 %d bars", bars + 1, bars);
+        pen.text(100, kStripY + 6, loopStr, F14, pal.text);
+    }
+    for (int i = 0; i < 4; i++)
+    {
+        if (v.lane[i].selected && v.lane[i].info[0] != 0) { pen.text(322, kStripY + 6, v.lane[i].info, F14, pal.text); break; }
+    }
+    if (v.gridLabel[0] != 0) pen.textRight(560 + 212, kStripY + 6, v.gridLabel, F14, pal.dim);
+
+    if (v.loopFrames == 0) return;
+    const uint32_t pos = v.posFrames % v.loopFrames;
+    const int px = stepX(kX0, kXW, (int)(((uint64_t)pos * (uint64_t)(bars * 16)) / v.loopFrames), bars);
+
+    if (v.statusKind == 1) // playing: the playhead sweeps the ruler and all four lanes
+    {
+        rect(px, 40, 2, 288, pal.text);
+        rect(px - 3, 40, 8, 4, pal.text);
+    }
+}
+
+void Painter::drawDynamicLegacy()
+{
     T(720 + (64 - textWidth(v.pos, kF14Bold)) / 2, 11, v.pos, kF14Bold, pal.text);
 
     for (int i = 0; i < 4; i++)
@@ -345,13 +492,11 @@ void Painter::drawDynamic()
         {
             if (v.statusKind == 3)
             {
-                // armed: the headline's second line and the live input meters
                 if (L.msg2[0] != 0) T(190, y + 67, L.msg2, kF14, pal.text);
                 rect(190, y + 136, levelX(v.inL, 560), 10, pal.meter);
                 rect(190, y + 150, levelX(v.inR, 560), 10, pal.meter);
                 if (v.waitDb != 0)
                 {
-                    // the line the input has to reach to start the take, with its level written over it
                     const int bx = 190 + 560 * (v.waitDb + 48) / 48;
                     rect(bx - 1, y + 110, 3, 58, pal.marker);
                     char lv[24];
@@ -363,7 +508,6 @@ void Painter::drawDynamic()
                     T(750 - textWidth(now, kF14), y + 108, now, kF14, pal.text);
                     if (v.levelTest)
                     {
-                        // the loudest of the last seconds, and whether it would have started a take
                         const int px = 190 + 560 * (v.waitPeak + 48) / 48;
                         rect(px < 190 ? 190 : (px > 750 ? 750 : px), y + 130, 2, 34, pal.text);
                         char pk[40];
@@ -387,23 +531,21 @@ void Painter::drawDynamic()
             if (v.statusKind == 2 && L.liveBitmap)
             {
                 g.color(pal.rec);
-                g.mask(i * 3 + 1, kWaveX, y, 600, h);
+                g.mask(i * 3 + 1, kOldWaveX, y, 600, h);
             }
             else if (v.statusKind == 2 && L.liveCount > 0)
             {
                 uint8_t heights[120];
                 for (int c = 0; c < L.liveCount; c++) heights[c] = (uint8_t)(2 + (L.live[c] * 118) / 255);
                 g.color(pal.rec);
-                g.bars(kWaveX, y + 134, 5, 4, heights, L.liveCount);
+                g.bars(kOldWaveX, y + 134, 5, 4, heights, L.liveCount);
             }
-            // the circle by the source tag: red while recording, blinking while armed
             const int tw = L.tag[0] != 0 ? textWidth(L.tag, kF12) + 13 + 4 : 0;
             dot(14 + tw + 5, y + 45, 5, (v.statusKind == 2 || v.blink) ? pal.rec : pal.track);
         }
         else if (L.active && L.msg2[0] != 0) T(184, y + 30, L.msg2, kF17Bold, pal.text);
     }
 
-    // level bars in the track colour (red on the lane being recorded)
     for (int i = 0; i < 4; i++)
     {
         int y, h;
@@ -415,7 +557,6 @@ void Painter::drawDynamic()
         g.rect(14, y + h - 8, w, 3);
     }
 
-    // overall level on the right edge, growing from the bottom
     if (v.master > 0)
     {
         const int h = 342 * (v.master > 100 ? 100 : v.master) / 100;
@@ -424,9 +565,8 @@ void Painter::drawDynamic()
 
     if (v.loopFrames == 0) return;
     const uint32_t pos = v.posFrames % v.loopFrames;
-    const int px = kWaveX + (int)(((uint64_t)pos * kWaveW) / v.loopFrames);
+    const int px = kOldWaveX + (int)(((uint64_t)pos * kOldWaveW) / v.loopFrames);
 
-    // the part of each lane the playhead has not reached yet is darker: one see-through rectangle each
     g.color(0x000000);
     g.alpha(148);
     for (int i = 0; i < 4; i++)
@@ -438,35 +578,33 @@ void Painter::drawDynamic()
     }
     g.alpha(255);
 
-    // grid over all four lanes: bar lines, fainter beat lines, fainter still sixteenths
     const int bars = v.barCount;
     if (v.gridMode > 0 && bars > 0)
     {
         const int beats = bars * 4;
         g.color(pal.text);
         g.alpha(56);
-        for (int b = 1; b < bars; b++) g.rect(kWaveX + (1200 * b + bars) / (2 * bars), kLanesY, 1, 342);
+        for (int b = 1; b < bars; b++) g.rect(kOldWaveX + (1200 * b + bars) / (2 * bars), kOldLanesY, 1, 342);
         if (v.gridMode >= 2 && beats <= 48)
         {
             g.alpha(20);
-            for (int b = 1; b < beats; b++) if (b % 4 != 0) g.rect(kWaveX + (1200 * b + beats) / (2 * beats), kLanesY, 1, 342);
+            for (int b = 1; b < beats; b++) if (b % 4 != 0) g.rect(kOldWaveX + (1200 * b + beats) / (2 * beats), kOldLanesY, 1, 342);
             if (v.gridMode >= 3 && bars * 16 <= 32)
             {
                 const int steps = bars * 16;
                 g.alpha(12);
-                for (int b = 1; b < steps; b++) if (b % 4 != 0) g.rect(kWaveX + (1200 * b + steps) / (2 * steps), kLanesY, 1, 342);
+                for (int b = 1; b < steps; b++) if (b % 4 != 0) g.rect(kOldWaveX + (1200 * b + steps) / (2 * steps), kOldLanesY, 1, 342);
             }
         }
         g.alpha(255);
     }
 
-    // the bar the playhead is in, in the bright colour on the ruler
     if (bars > 0)
     {
         const int step = (bars <= 8) ? 1 : 4;
         const int cur = (int)(((uint64_t)pos * bars) / v.loopFrames);
         const int shown = cur - (cur % step);
-        const int bx = kWaveX + (shown * kWaveW) / bars;
+        const int bx = kOldWaveX + (shown * kOldWaveW) / bars;
         char n[4];
         n[0] = (char)('0' + ((shown + 1) / 10));
         n[1] = (char)('0' + ((shown + 1) % 10));
@@ -474,7 +612,6 @@ void Painter::drawDynamic()
         T(bx + 4, 34, (shown + 1) >= 10 ? n : n + 1, kF12, pal.text);
     }
 
-    // playhead across all lanes
     rect(px, 32, 1, 368, pal.text);
     rect(px - 3, 32, 7, 4, pal.text);
 }
@@ -506,7 +643,6 @@ void Painter::drawPrompt()
     }
     T(14, top + 42, P.played, kF14, pal.text);
 
-    // result at the right
     const int ry = top + (big ? 76 : 76);
     const uint32_t bpm = P.bpm10[P.selected];
     char big_[16];
@@ -523,7 +659,6 @@ void Painter::drawPrompt()
 
     T(14, top + 252, "Jog or Left/Right chooses.  B8 OK sets the Loop and tempo.  B7 Cancel discards the take.", kF12, pal.dim);
 
-    // button row: only Cancel and OK do anything
     rect(0, kButtonsY, 800, 40, pal.frame);
     for (int b = 0; b < 8; b++) rect(b * 100 + 1, 441, 97, 39, pal.cell);
     T(601 + (97 - textWidth("Cancel", kF14)) / 2, 451, "Cancel", kF14, pal.text);
