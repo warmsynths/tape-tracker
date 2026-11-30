@@ -1,0 +1,769 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>body{margin:0;background:#e9e3d6;} a{color:#5f4a9a;} a:hover{color:#2a2622;}</style>
+</helmet>
+<section style="padding:64px 80px 24px;display:flex;flex-direction:column;gap:14px;font-family:'Nunito', Helvetica, sans-serif;color:#2a2622;width:2560px;box-sizing:border-box;">
+<div style="font-family:'IBM Plex Mono', monospace;font-size:13px;letter-spacing:0.04em;color:#776d60;">FOUR-TRACK RECORDER · BLOOM DIRECTION · HOME, RECORDING, DRUMS</div>
+<div style="font-size:40px;font-weight:700;line-height:1.15;">Bloom: soft pads, one colour per track, a sentence that explains</div>
+<div style="max-width:1200px;font-size:17px;line-height:1.5;color:#4a443c;text-wrap:pretty;">A reimagining of the recorder taking cues from chord instruments that teach while you play. Same hardware limits as v2: 800 × 480, the five font slots, flat colours (see-through fills allowed), about 7 KB of drawing per frame. Monochrome is not covered in this round.</div>
+<div style="display:grid;grid-template-columns:repeat(4, minmax(0, 1fr));gap:40px;max-width:2400px;margin-top:18px;">
+<div style="display:flex;flex-direction:column;gap:8px;"><div style="font-family:'IBM Plex Mono', monospace;font-size:13px;font-weight:600;color:#5f4a9a;">PADS, NOT CELLS</div><div style="font-size:15px;line-height:1.5;color:#3a352e;text-wrap:pretty;">Everything you act on is a big rounded pad (radius 10 to 18). Tracks are four tall pads you could almost press. Options are two-by-two pads, like chord buttons.</div></div>
+<div style="display:flex;flex-direction:column;gap:8px;"><div style="font-family:'IBM Plex Mono', monospace;font-size:13px;font-weight:600;color:#5f4a9a;">ONE COLOUR PER THING</div><div style="font-size:15px;line-height:1.5;color:#3a352e;text-wrap:pretty;">Each track and each core drum voice owns one hue in three tints: light for its pad, mid for normal hits and meters, deep for accents and waveforms. Red only ever means recording.</div></div>
+<div style="display:flex;flex-direction:column;gap:8px;"><div style="font-family:'IBM Plex Mono', monospace;font-size:13px;font-weight:600;color:#5f4a9a;">THE SENTENCE</div><div style="font-size:15px;line-height:1.5;color:#3a352e;text-wrap:pretty;">Every screen carries one plain line saying what is happening and what the next press does, the way a chord display names the notes it is playing. It replaces most labels and status icons.</div></div>
+<div style="display:flex;flex-direction:column;gap:8px;"><div style="font-family:'IBM Plex Mono', monospace;font-size:13px;font-weight:600;color:#5f4a9a;">CALM</div><div style="font-size:15px;line-height:1.5;color:#3a352e;text-wrap:pretty;">Fewer things on screen, more paper between them. Deep controls move to Shift or a second page. Only the playhead, meters and per-beat readouts move.</div></div>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px;">
+<sc-for list="{{ swatches }}" as="w" hint-placeholder-count="12"><div style="display:flex;flex-direction:column;gap:4px;width:110px;"><div style="height:44px;border-radius:12px;background:{{ w.hex }};border:1px solid #d3cab8;"></div><div style="font-size:13px;font-weight:700;">{{ w.k }}</div><div style="font-family:'IBM Plex Mono', monospace;font-size:11px;color:#776d60;">{{ w.hex }}</div></div></sc-for>
+</div>
+</section>
+<sc-for list="{{ sections }}" as="s" hint-placeholder-count="3">
+<section style="padding:40px 80px 56px;display:flex;flex-direction:column;gap:26px;font-family:'Nunito', Helvetica, sans-serif;color:#2a2622;width:2560px;box-sizing:border-box;border-top:1px solid #cfc5b3;">
+<div style="display:flex;align-items:baseline;gap:14px;"><span style="font-family:'IBM Plex Mono', monospace;font-size:15px;font-weight:600;color:#776d60;">{{ s.n }}</span><span style="font-size:28px;font-weight:700;">{{ s.title }}</span></div>
+<div style="display:flex;flex-wrap:wrap;gap:48px;align-items:flex-start;">
+<sc-for list="{{ s.frames }}" as="f" hint-placeholder-count="3">
+<div id="{{ f.id }}" style="width:800px;display:flex;flex-direction:column;gap:10px;">
+<div style="display:flex;align-items:center;gap:10px;"><span style="font-family:'IBM Plex Mono', monospace;font-size:13px;font-weight:600;background:#2a2622;color:#f1ece2;padding:3px 9px;border-radius:8px;">{{ f.id }}</span><span style="font-size:18px;font-weight:700;">{{ f.title }}</span></div>
+<div style="border-radius:6px;overflow:hidden;box-shadow:0 0 0 1px #cfc5b3;width:800px;height:480px;">{{ f.node }}</div>
+<div style="font-family:'IBM Plex Mono', monospace;font-size:12px;color:#776d60;">{{ f.count }}</div>
+<div style="font-size:15px;line-height:1.5;color:#3a352e;text-wrap:pretty;">{{ f.note }}</div>
+<div style="display:grid;grid-template-columns:130px minmax(0,1fr);border-top:1px solid #2a2622;">
+<sc-for list="{{ f.controls }}" as="r" hint-placeholder-count="4"><div style="font-family:'IBM Plex Mono', monospace;font-size:12px;font-weight:600;padding:6px 0;border-bottom:1px solid #d9cfbd;">{{ r.k }}</div><div style="font-size:14px;line-height:1.45;color:#3a352e;padding:5px 0;border-bottom:1px solid #d9cfbd;text-wrap:pretty;">{{ r.v }}</div></sc-for>
+</div>
+</div>
+</sc-for>
+</div>
+</section>
+</sc-for>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;palette&quot;: {&quot;editor&quot;: &quot;enum&quot;, &quot;options&quot;: [&quot;Dusk&quot;, &quot;Midnight&quot;, &quot;Ember&quot;, &quot;Moss&quot;, &quot;Neon&quot;], &quot;default&quot;: &quot;Dusk&quot;, &quot;tsType&quot;: &quot;string&quot;}}">
+class Component extends DCLogic {
+  renderVals() {
+    if (this._m && this._k === (this.props.palette || 'Dusk')) return this._m;
+    const mix = (p, q, t) => '#' + [1, 3, 5].map(i => Math.round(parseInt(p.substr(i, 2), 16) * (1 - t) + parseInt(q.substr(i, 2), 16) * t).toString(16).padStart(2, '0')).join('');
+    const mk = (bg, panel, ink, dim, rec, h) => { const o = { bg, panel, ink, dim, paper: bg, rec }; ['or', 'li', 'mi', 'sk'].forEach((k, i) => { o[k] = h[i]; o[k + 'D'] = mix(h[i], '#ffffff', 0.4); o[k + 'L'] = mix(bg, h[i], 0.2); }); return o; };
+    const PALS = {
+      Dusk: { bg:'#1d1a22', panel:'#2c2833', ink:'#f1ebe0', dim:'#a39bab', paper:'#1d1a22', rec:'#e8505b', or:'#f29e6b', orD:'#ffc6a2', orL:'#3c2e2a', li:'#e8b04a', liD:'#ffd27a', liL:'#3a3122', mi:'#4fb3a6', miD:'#8fe0d4', miL:'#1f3634', sk:'#8f9cf0', skD:'#c2cbff', skL:'#2a2d45' },
+      Midnight: mk('#12161f', '#1f2533', '#eef1f6', '#98a1b3', '#f0506e', ['#ffb05c', '#b5d64a', '#4cc3d9', '#a78bfa']),
+      Ember: mk('#1a1514', '#2a2220', '#f3e9df', '#a8978b', '#e5484d', ['#f2a541', '#9fb35a', '#5fa8a0', '#c48bc4']),
+      Moss: mk('#141a17', '#222b26', '#eef2ea', '#99a69c', '#e25d4e', ['#f2b880', '#e9d26a', '#6cc4b0', '#b2a4f0']),
+      Neon: mk('#17121f', '#271f32', '#f4eefb', '#a69bb5', '#ff4a3d', ['#f78bff', '#ffd23f', '#3fd6e8', '#b38cff'])
+    };
+    const pal = PALS[this.props.palette] ? this.props.palette : 'Dusk';
+    const c = PALS[pal];
+    const HUE = { or:['or','orD','orL'], li:['li','liD','liL'], mi:['mi','miD','miL'], sk:['sk','skD','skL'] };
+    const F = { R14:[14,400], L17:[17,400], B14:[14,700], B17:[17,700], R12:[12,400] };
+    const A = (x, a) => 'rgba(' + parseInt(x.substr(1,2),16) + ',' + parseInt(x.substr(3,2),16) + ',' + parseInt(x.substr(5,2),16) + ',' + a + ')';
+    let E, P;
+    const el = o => { const e = { x:0, y:0, w:0, h:0, bg:'', bd:'', r:0, t:'', ...o }; E.push(e); return e; };
+    const R = (x, y, w, h, bg, r) => el({ x, y, w, h, bg, r: r || 0 });
+    const C = (x, y, d, bg) => el({ x, y, w: d, h: d, bg, r: '50%' });
+    const B = (x, y, w, h, col, px, r) => el({ x, y, w, h, bd: (px || 1) + 'px solid ' + col, r: r || 10, bc: col });
+    const T = (x, y, t, f, fg, w, al) => el({ x, y, t: String(t), f, fg, w: w || 0, al: al || 'left' });
+    const path = (segs, fill) => { if (segs.length) P.push({ d: segs.join(''), fill, n: segs.length }); };
+    const rng = s => () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+    const wave = (x, cy, w, amp, seed, fill, upto, kind, st) => {
+      st = 1; const cw = 1;
+      const r = rng(seed), segs = [], n = Math.floor(w / st);
+      for (let i = 0; i < n; i++) {
+        const t = i / n * 16, b = t % 1;
+        let v = kind === 'swell' ? Math.min(1, i / n * 3.5) * (i / n > 0.72 ? Math.max(0, (1 - i / n) / 0.28) : 1) * 0.9 : kind === 'pluck' ? 0.2 + 0.75 * Math.exp(-(t % 2) * 1.4) : kind === 'drum' ? Math.max(0.08, 0.95 * Math.exp(-b * 7)) : (b < 0.85 ? 0.75 - 0.3 * b : 0.1);
+        v *= 0.8 + 0.2 * r();
+        if (upto != null && i * st >= upto) break;
+        const hh = Math.max(2, Math.round(v * amp * 2));
+        segs.push('M' + (x + i * st) + ' ' + Math.round(cy - hh / 2) + 'h' + cw + 'v' + hh + 'h-' + cw + 'z');
+      }
+      if (segs.length) P.push({ d: segs.join(''), fill, n: segs.length, bmp: true });
+    };
+    const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    const html = e => {
+      let s = 'position:absolute;left:' + e.x + 'px;top:' + e.y + 'px;box-sizing:border-box;';
+      if (e.t) { const [fs, fw] = F[e.f]; s += 'font-size:' + fs + 'px;font-weight:' + fw + ';line-height:' + (fs + 4) + 'px;color:' + e.fg + ';white-space:nowrap;overflow:hidden;text-align:' + e.al + ';' + (e.w ? 'width:' + e.w + 'px;' : ''); return '<div style="' + s + '">' + esc(e.t) + '</div>'; }
+      s += 'width:' + e.w + 'px;height:' + e.h + 'px;border-radius:' + (typeof e.r === 'number' ? e.r + 'px' : e.r) + ';' + (e.bg ? 'background:' + e.bg + ';' : '') + (e.bd ? 'border:' + e.bd + ';' : '');
+      return '<div style="' + s + '"></div>';
+    };
+    const begin = () => { E = []; P = []; };
+    const end = () => {
+      let b = 0, last = null; const col = x => { if (x !== last) { b += /rgba/.test(x) ? 8 : 4; last = x; } };
+      let nr = 0, nrr = 0, nc = 0, nb = 0, nt = 0;
+      E.forEach(e => {
+        if (e.t) { col(e.fg); b += 16 + 6 * e.t.length; nt++; }
+        else if (e.bd) { col(e.bc); b += 20; nb++; }
+        else { col(e.bg); if (e.r === '50%') { b += 24; nc++; } else { b += 20; if (e.r) nrr++; else nr++; } }
+      });
+      P.forEach(p => { col(p.fill); b += p.bmp ? 40 : 12 + 8 * p.n; });
+      const svg = '<svg width="800" height="480" style="position:absolute;left:0;top:0;pointer-events:none;">' + P.map(p => '<path d="' + p.d + '" fill="' + p.fill + '"></path>').join('') + '</svg>';
+      const node = React.createElement('div', { style: { position:'relative', width:800, height:480, overflow:'hidden', background:c.bg, fontFamily:'Nunito, Helvetica, sans-serif' }, dangerouslySetInnerHTML: { __html: E.map(html).join('') + svg } });
+      const bm = P.filter(p => p.bmp).length;
+      return { node, count: (nr + nrr + nc + nb) + ' shapes (' + nrr + ' rounded, ' + nr + ' square, ' + nc + ' circle, ' + nb + ' outline) · ' + bm + ' waveform bitmap' + (bm === 1 ? '' : 's') + ' · ' + nt + ' texts · ≈ ' + (b / 1000).toFixed(1) + ' KB of 7.0' };
+    };
+    const chip = (xr, y, t, bg, fg, w) => { const ww = w || Math.round(t.length * 7.4 + 22); R(xr - ww, y, ww, 24, bg || c.panel, 12); T(xr - ww, y + 3, t, 'B14', fg || c.ink, ww, 'center'); return xr - ww - 8; };
+    const top = (name, o) => {
+      o = { bpm:'115 BPM', bars:'4 bars', pos:'1.1.1', ...(o || {}) };
+      T(16, 9, name, 'B17', c.ink, 300);
+      let x = chip(784, 8, o.pos, null, null, 64); x = chip(x, 8, o.bars, null, null, 70); x = chip(x, 8, o.bpm, null, null, 84);
+      if (o.drums) { R(x - 140, 8, 140, 24, c.miL, 12); C(x - 130, 16, 8, o.drums.on ? c.miD : A(c.miD, 0.35)); T(x - 116, 11, o.drums.t, 'B14', c.miD, 116); }
+    };
+    const KI = { Chords:['chords', 'li'], Drums:['drums', 'mi'], Mix:['mix', 'sk'], Sound:['sound', 'or'], Loop:['loop', ''], Library:['lib', 'mi'], Harmony:['chords', 'li'] };
+    const icon = (k, x, y, col) => {
+      if (k === 'chords') { R(x, y, 14, 3, col, 1); R(x + 2, y + 5, 10, 3, col, 1); R(x, y + 10, 14, 3, col, 1); }
+      else if (k === 'drums') { R(x, y, 6, 6, col, 2); R(x + 8, y, 6, 6, col, 2); R(x, y + 7, 6, 6, col, 2); R(x + 8, y + 7, 6, 6, col, 2); }
+      else if (k === 'mix') { R(x, y + 6, 3, 7, col, 1); R(x + 5, y, 3, 13, col, 1); R(x + 10, y + 4, 3, 9, col, 1); }
+      else if (k === 'sound') [4, 9, 13, 9, 4].forEach((h, i) => R(x + i * 3, y + Math.round((13 - h) / 2), 2, h, col, 1));
+      else if (k === 'loop') B(x, y + 1, 15, 11, col, 2, 5);
+      else if (k === 'lib') { R(x, y, 14, 3, col, 1); R(x, y + 5, 14, 3, col, 1); R(x, y + 10, 9, 3, col, 1); }
+    };
+    const keys = list => {
+      list.forEach((k, i) => {
+        const o = typeof k === 'string' ? { t: k } : k, x = i * 100 + 4;
+        if (!o.t) { R(x, 442, 92, 34, A(c.ink, 0.04), 12); return; }
+        const ki = KI[o.t] || [], ic = o.icon || ki[0], hue = o.hue || (ki[1] ? c[ki[1]] : null), on = o.on, isRec = o.hue === c.rec, led = hue || c.ink;
+        R(x, 442, 92, 34, on ? (hue && !isRec ? A(hue, 0.28) : A(c.ink, 0.16)) : c.panel, 12);
+        R(x + 30, 445, 32, 3, on ? led : A(led, hue ? 0.55 : 0.2), 2);
+        const fg = o.dimmed ? c.dim : c.ink;
+        if (ic) {
+          const ix = x + 12, iy = 455;
+          if (ic === 'play') T(ix, 452, '▶', 'R14', hue || c.ink, 16);
+          else if (ic === 'rec') C(ix + 1, iy, 12, c.rec);
+          else if (ic === 'stop') R(ix + 1, iy, 12, 12, c.rec, 2);
+          else icon(ic, ix, iy, hue || c.ink);
+          T(x + 31, 453, o.t, 'B14', fg, 60);
+        } else if (o.dot) { C(x + 12, 458, 9, o.dot); T(x + 26, 453, o.t, 'B14', fg, 62); }
+        else T(x, 453, o.t, 'B14', fg, 92, 'center');
+      });
+    };
+    const ctl = rows => rows.map(([k, v]) => ({ k, v }));
+
+    /* HOME */
+    const TR = [
+      { n:1, name:'Guitar', h:'or', kind:'pluck', seed:7, st:'Plays · −4 dB', lvl:0.62 },
+      { n:2, name:'Bass', h:'li', kind:'bass', seed:29, st:'Armed', lvl:0.48, armed:true },
+      { n:3, name:'Drums', h:'mi', kind:'drum', seed:13, st:'Printed · Amen', lvl:0.74 },
+      { n:4, name:'Track 4', h:'sk', empty:true, st:'Empty', lvl:0 }
+    ];
+    const home = playing => {
+      begin();
+      top('Basement 04', { pos: playing ? '3.2.3' : '1.1.1', drums: playing ? { t:'Drums · Amen', on:true } : null });
+      TR.forEach((t, i) => {
+        const [m, d, l] = HUE[t.h].map(k => c[k]), x = 16 + i * 194, y = 44;
+        R(x, y, 182, 268, l, 18);
+        C(x + 14, y + 14, 28, d); T(x + 14, y + 19, t.n, 'B14', c.paper, 28, 'center');
+        T(x + 52, y + 18, t.name, 'B17', c.ink, 118);
+        if (t.empty) {
+          T(x, y + 98, 'Nothing here yet', 'B14', d, 182, 'center');
+          T(x, y + 118, 'Hold 4, then Rec', 'R14', c.ink, 182, 'center');
+        } else {
+          wave(x + 14, y + 116, 154, 48, t.seed, d, null, t.kind);
+          if (playing) R(x + 14 + 96, y + 60, 2, 112, c.ink, 1);
+        }
+        R(x + 14, y + 190, 154, 6, A(c.ink, 0.1), 3);
+        if (t.lvl && playing) R(x + 14, y + 190, Math.round(154 * t.lvl), 6, d, 3);
+        if (t.armed) { R(x + 14, y + 208, 78, 24, A(c.ink, 0.1), 12); C(x + 24, y + 216, 8, c.rec); T(x + 38, y + 211, 'Armed', 'B14', c.ink, 50); }
+        else T(x + 14, y + 211, t.st, 'R14', c.ink, 154);
+        R(x + 14, y + 236, 34, 22, A(c.ink, 0.08), 11); T(x + 14, y + 238, 'M', 'B14', c.ink, 34, 'center');
+        R(x + 54, y + 236, 34, 22, A(c.ink, 0.08), 11); T(x + 54, y + 238, 'S', 'B14', c.ink, 34, 'center');
+      });
+      R(16, 322, 768, 26, c.panel, 10);
+      const hx = ruler(26, 748, 324, 22, 4);
+      if (playing) R(hx(38), 320, 2, 30, c.ink, 1);
+      if (playing) {
+        T(16, 362, 'Playing 3.2.3 of 4 bars, looping. The drum sequencer plays along and is also printed on Track 3.', 'B14', c.ink, 768);
+        T(16, 384, 'Press Rec and Bass starts recording on the next bar 1. Hold a track number to arm a different one.', 'R14', c.dim, 768);
+      } else {
+        T(16, 362, 'Stopped at bar 1. Track 2, Bass, is armed.', 'B14', c.ink, 768);
+        T(16, 384, 'Press Rec to record 4 bars onto Bass. It keeps looping until you stop.', 'R14', c.dim, 768);
+      }
+      keys([{ t:'Play', icon:'play', hue:c.miD, on:playing }, { t:'Rec', icon:'rec', hue:c.rec }, 'Undo', 'Bars', 'Mix', 'Drums', 'Song', 'Menu']);
+      return end();
+    };
+    const ruler = (x0, w, y, h, bars, lab) => {
+      const sx = st => x0 + Math.round(w * st / (bars * 16)), a = [], b = [];
+      for (let st = 1; st < bars * 16; st++) { if (st % 16 === 0) continue; const beat = st % 4 === 0; (beat ? b : a).push('M' + sx(st) + ' ' + (y + h - (beat ? 10 : 5)) + 'h1v' + (beat ? 10 : 5) + 'h-1z'); }
+      path(a, A(c.ink, 0.4)); path(b, c.ink);
+      for (let i = 0; i <= bars; i++) { R(sx(i * 16), y, 1, h, c.ink); if (i < bars) T(sx(i * 16) + 4, y + (lab === 'R12' ? 1 : 2), String(i + 1), lab || 'B14', c.ink, 20); }
+      return sx;
+    };
+    const homeRows = playing => {
+      begin();
+      top('Basement 04', { pos: playing ? '3.2.3' : '1.1.1', drums: playing ? { t:'Drums · Amen', on:true } : null });
+      const TX = 148, TW = 636, X0 = TX + 10, XW = TW - 20;
+      R(TX, 42, TW, 26, c.panel, 10);
+      const sx = ruler(X0, XW, 44, 22, 4);
+      const grid = [], bl = [];
+      for (let st = 4; st < 64; st += 4) (st % 16 ? grid : bl).push('M' + sx(st) + ' 74v250h1v-250z');
+      TR.forEach((t, i) => {
+        const [m, d, l] = HUE[t.h].map(k => c[k]), y = 74 + i * 64;
+        R(16, y, 124, 58, l, 16);
+        C(28, y + 8, 24, d); T(28, y + 11, t.n, 'B14', c.paper, 24, 'center');
+        T(60, y + 10, t.name, 'B14', c.ink, 76);
+        if (t.armed) { R(28, y + 34, 70, 20, A(c.ink, 0.1), 10); C(36, y + 40, 8, c.rec); T(48, y + 35, 'Armed', 'B14', c.ink, 46); }
+        else T(28, y + 36, t.st, 'R12', c.ink, 106);
+        R(TX, y, TW, 58, l, 16);
+        if (t.armed) B(TX, y, TW, 58, d, 2, 16);
+      });
+      path(grid, A(c.ink, 0.12)); path(bl, A(c.ink, 0.3));
+      TR.forEach((t, i) => {
+        const [m, d] = HUE[t.h].map(k => c[k]), y = 74 + i * 64;
+        if (t.empty) { T(TX, y + 20, 'Nothing here yet · hold pad row 4, then Rec', 'R14', c.ink, TW, 'center'); return; }
+        const a = t.n === 2 ? 8 : 0, z = t.n === 2 ? 62 : 64;
+        if (t.n === 2) { R(sx(a), y + 5, sx(z) - sx(a), 48, A(m, 0.22), 8); R(sx(a), y + 5, 2, 48, d, 1); R(sx(z) - 2, y + 5, 2, 48, d, 1); }
+        wave(sx(a) + 3, y + 29, sx(z) - sx(a) - 6, 20, t.seed, d, null, t.kind);
+      });
+      R(X0 - 1, 66, 3, 260, c.ink, 1); R(X0 + XW - 2, 66, 3, 260, c.ink, 1);
+      R(X0 - 1, 68, 30, 16, c.ink, 8); T(X0 - 1, 68, 'start', 'R12', c.paper, 30, 'center');
+      R(X0 + XW - 28, 68, 30, 16, c.ink, 8); T(X0 + XW - 28, 68, 'end', 'R12', c.paper, 30, 'center');
+      if (playing) { const px = sx(38); path(['M' + px + ' 40v288h2v-288z'], c.ink); }
+      R(16, 336, 768, 30, c.panel, 15);
+      T(28, 341, playing ? '3.2.3' : '1.1.1', 'B17', c.ink, 64);
+      T(100, 342, 'Loop 1.1.1 → 5.1.1 · 4 bars', 'R14', c.ink, 210);
+      T(322, 342, 'Bass take 1.3.1 → 4.4.3', 'R14', c.ink, 210);
+      T(560, 342, 'Grid 1/16 · snap', 'R14', c.dim, 212, 'right');
+      if (playing) {
+        T(16, 378, 'Playing bar 3, beat 2, 16th 3, looping. The drum sequencer plays along and is printed on Track 3.', 'B14', c.ink, 768);
+        T(16, 400, 'Press Rec and Bass records from the next bar 1. Shift + Left/Right moves start or end by a 16th.', 'R14', c.dim, 768);
+      } else {
+        T(16, 378, 'Stopped at 1.1.1. Track 2, Bass, is armed; its take runs 1.3.1 to 4.4.3.', 'B14', c.ink, 768);
+        T(16, 400, 'Press Rec to record 4 bars onto Bass. Shift + Left/Right moves the loop start or end by a 16th.', 'R14', c.dim, 768);
+      }
+      keys([{ t:'Play', icon:'play', hue:c.miD, on:playing }, { t:'Rec', icon:'rec', hue:c.rec }, 'Undo', 'Loop', 'Chords', 'Drums', 'Mix', 'Menu']);
+      return end();
+    };
+    const homeCtl = ctl([
+      ['B1 Play', 'Play or stop the loop. Shift: back to bar 1.'],
+      ['B2 Rec', 'Record onto the armed track from the next bar 1 (opens R2).'],
+      ['B5 Chords', 'Opens Chords (C1). Left-hand pads play chords on every screen where the chord track is armed.'], ['B6 Drums', 'Opens the drum sequencer (D1). The drum chip in the top bar shows it running.'],
+      ['Pads 1 to 4', 'Hold to arm that track. Jog changes the level of the held track.'],
+      ['Arrows', 'Left and Right move the focus between track pads; Up and Down jump bars.']
+    ]);
+
+    /* RECORDING */
+    const recFrame = mode => {
+      begin();
+      top('Basement 04', { pos: mode === 'rec' ? '2.3.1' : '1.1.1' });
+      const x = 16, y = 44;
+      R(x, y, 372, 352, c.liL, 18); if (mode === 'rec') B(x, y, 372, 352, c.liD, 2, 18);
+      C(x + 16, y + 16, 28, c.liD); T(x + 16, y + 21, '2', 'B14', c.paper, 28, 'center');
+      T(x + 54, y + 20, 'Bass', 'B17', c.ink, 140);
+      if (mode === 'armed') { R(x + 260, y + 18, 96, 24, A(c.ink, 0.1), 12); C(x + 276, y + 26, 8, c.rec); T(x + 290, y + 21, 'Ready', 'B14', c.ink, 60); }
+      if (mode === 'rec') { R(x + 236, y + 18, 120, 24, A(c.ink, 0.1), 12); C(x + 248, y + 26, 8, c.rec); T(x + 262, y + 21, 'Recording', 'B14', c.ink, 90); }
+      if (mode === 'kept') { R(x + 260, y + 18, 96, 24, c.liD, 12); T(x + 260, y + 21, 'Take 3', 'B14', c.paper, 96, 'center'); }
+      T(x + 16, y + 66, 'Input · Line 1', 'R12', c.dim, 160);
+      const lit = mode === 'kept' ? 0 : mode === 'rec' ? 17 : 13;
+      for (let i = 0; i < 20; i++) R(x + 16 + i * 14, y + 86, 11, 26, i < lit ? (i >= 16 ? c.or : c.liD) : A(c.ink, 0.1), 5);
+      T(x + 300, y + 90, mode === 'kept' ? '—' : mode === 'rec' ? '−4 dB' : '−9 dB', 'B14', c.ink, 56, 'right');
+      R(x + 16, y + 134, 340, 1, A(c.ink, 0.15));
+      if (mode === 'armed') {
+        wave(x + 16, y + 196, 340, 40, 31, A(c.liD, 0.3), null, 'bass');
+        T(x + 16, y + 312, 'Take 2 is here now. Replace records over it.', 'R14', c.ink, 340);
+      } else if (mode === 'rec') {
+        wave(x + 16, y + 196, 340, 40, 41, c.liD, 128, 'bass');
+        R(x + 16 + 128, y + 150, 2, 96, c.ink, 1);
+        R(x + 146, y + 195, 210, 2, A(c.ink, 0.15), 1);
+        T(x + 16, y + 312, 'Bar 2 of 4 · 0:04.2', 'B17', c.ink, 340);
+      } else {
+        wave(x + 16, y + 196, 340, 40, 41, c.liD, null, 'bass');
+        T(x + 16, y + 312, '4 bars · 0:08.3 · peak −4 dB', 'R14', c.ink, 340);
+      }
+      R(x + 16, y + 252, 340, 22, A(c.ink, 0.08), 8); ruler(x + 20, 332, y + 253, 20, 4, 'R12');
+      const rx = 404;
+      const pad = (px, py, w, h, label, sub, on, fill) => {
+        R(px, py, w, h, on ? (fill || c.li) : c.panel, 14);
+        T(px + 14, py + 14, label, 'B14', on ? c.paper : c.ink, w - 28);
+        if (sub) T(px + 14, py + 34, sub, 'R12', on ? c.paper : c.dim, w - 28);
+      };
+      const hear = y => {
+        T(rx, y, 'Hear while recording', 'B14', c.ink, 190); T(rx + 190, y + 1, 'Shift + pad row toggles', 'R12', c.dim, 190, 'right');
+        [['1 Guitar', false, 'or'], ['3 Drums', true, 'mi'], ['Sequencer', true, 'mi'], ['Click', true, null]].forEach(([n, on, h], i) => { const bx = rx + i * 96, d = h ? c[h + 'D'] : c.ink; R(bx, y + 24, 88, 28, on ? d : c.panel, 14); T(bx, y + 29, n, 'B14', on ? c.paper : c.dim, 88, 'center'); });
+      };
+      if (mode === 'armed') {
+        T(rx, 52, 'Recording starts on the next bar 1.', 'B17', c.ink, 380);
+        T(rx, 78, 'Four bars, then the loop comes round and the take is kept.', 'R14', c.dim, 380);
+        pad(rx, 120, 184, 70, 'Replace', 'records over take 2', true);
+        pad(rx + 196, 120, 184, 70, 'Layer', 'adds on top of take 2');
+        pad(rx, 202, 184, 70, 'Count-in · 1 bar', 'clicks before it starts', true);
+        pad(rx + 196, 202, 184, 70, 'Punch · off', 'record all 4 bars');
+        hear(290);
+        T(rx, 362, 'Press Rec to start. Back cancels and keeps track 2 armed.', 'R14', c.ink, 380);
+        keys([{ t:'Rec', icon:'rec', hue:c.rec }, 'Replace', 'Count-in', 'Punch', 'Hear', '', 'Input', 'Back']);
+      } else if (mode === 'rec') {
+        T(rx, 52, 'Recording bar 2 of 4.', 'B17', c.ink, 380);
+        T(rx, 78, 'It stops by itself at the end of bar 4 and plays it back.', 'R14', c.dim, 380);
+        R(rx, 112, 380, 56, c.panel, 14);
+        T(rx + 14, 120, '2.3.1', 'B17', c.ink, 64); T(rx + 84, 122, 'of 4 bars · ends at 5.1.1', 'R14', c.ink, 280);
+        T(rx + 14, 144, 'Stops by itself in 1 bar, 2 beats.', 'R14', c.dim, 350);
+        hear(186);
+        T(rx, 264, 'Rec again: stop at the end of this bar.', 'R14', c.ink, 380);
+        T(rx, 286, 'Undo: throw this take away, take 2 comes back.', 'R14', c.ink, 380);
+        keys([{ t:'Stop', icon:'stop', hue:c.rec, on:true }, 'Undo', '', '', 'Hear', '', '', { t:'Back', dimmed:true }]);
+      } else {
+        T(rx, 52, 'Take 3 kept on Bass.', 'B17', c.ink, 380);
+        T(rx, 78, 'Earlier takes are still here. Pick one to hear it in the loop.', 'R14', c.dim, 380);
+        [['Take 1', '0:08.3'], ['Take 2', '0:08.3'], ['Take 3', 'new']].forEach((tk, i) => pad(rx + i * 128, 120, 120, 70, tk[0], tk[1], i === 2));
+        T(rx, 214, 'Rec records take 4 on the next bar 1.', 'R14', c.ink, 380);
+        T(rx, 236, 'Done goes home with take 3 playing.', 'R14', c.ink, 380);
+        keys([{ t:'Play', icon:'play', hue:c.miD, on:true }, { t:'Rec', icon:'rec', hue:c.rec }, 'Undo', '◀ Take', 'Take ▶', '', '', 'Done']);
+      }
+      return end();
+    };
+
+    /* CHORDS */
+    const FAM = { home:'mi', away:'sk', tension:'or' };
+    const CK = { sev:['Cmaj7', 'Dm7', 'Em7', 'Fmaj7', 'G7', 'Am7', 'Bm7b5', 'Cmaj7'], tri:['C', 'Dm', 'Em', 'F', 'G', 'Am', 'Bdim', 'C'], num:['I', 'ii', 'iii', 'IV', 'V', 'vi', 'vii°', 'I'], fam:['home', 'away', 'home', 'away', 'tension', 'home', 'tension', 'home'] };
+    const NOTES = ['C', 'D', 'E', 'F', 'G', 'A', 'B', 'C'];
+    const RH = [['sus2', 'sus4', '6', '7'], ['maj7', 'add9', '9', 'flip'], ['Block', 'Strum dn', 'Strum up', 'Arp up'], ['Arp dn', 'Oct −', 'Oct +', 'Hold']];
+    const PX = col => 16 + col * 63 + (col >= 8 ? 14 : 0), PW = 57;
+    const padMap = (y0, rh, o) => {
+      o = o || {};
+      for (let r = 0; r < 4; r++) for (let col = 0; col < 12; col++) {
+        const x = PX(col), y = y0 + r * (rh + 6) + (r >= 2 ? 4 : 0), held = o.held && o.held[0] === r && o.held[1] === col, ty = y + Math.round((rh - 18) / 2);
+        if (col < 8 && r < 2) {
+          const h = FAM[CK.fam[col]];
+          R(x, y, PW, rh, held ? c[h] : c[h + 'L'], 12);
+          T(x, ty, (r === 0 ? CK.sev : CK.tri)[col], 'B14', held ? c.paper : c.ink, PW, 'center');
+        } else if (col < 8) {
+          const n = NOTES[col], lab = col === 0 ? 'C' + (r === 2 ? 4 : 3) : col === 7 ? 'C' + (r === 2 ? 5 : 4) : n;
+          const th = o.fam ? FAM[o.fam] : 'mi', tone = o.tones && o.tones.includes(n);
+          R(x, y, PW, rh, held ? c[th] : tone ? c[th + 'L'] : c.panel, 12);
+          T(x, ty, lab, tone || held ? 'B14' : 'R14', held ? c.paper : tone ? c.ink : c.dim, PW, 'center');
+        } else {
+          const lab = RH[r][col - 8], mh = o.mods && o.mods.includes(lab), st = o.style === lab || (lab === 'Hold' && o.hold), long = lab.length > 5;
+          R(x, y, PW, rh, mh ? c.ink : st ? A(c.ink, 0.2) : A(c.ink, 0.06), 12);
+          T(x, long ? ty + 1 : ty, lab, long ? 'R12' : (mh || st ? 'B14' : 'R14'), mh ? c.paper : c.ink, PW, 'center');
+        }
+      }
+    };
+    const kb = (x, y, lit, fam, root) => {
+      const WN = ['C', 'D', 'E', 'F', 'G', 'A', 'B'], h = FAM[fam] || 'mi';
+      for (let i = 0; i < 14; i++) {
+        const n = WN[i % 7], on = lit && lit.includes(n + (i < 7 ? '3' : '4'));
+        R(x + i * 27, y, 26, 64, on ? (n === root ? c[h + 'D'] : c[h]) : A(c.ink, 0.82), 5);
+        if (on) T(x + i * 27, y + 44, n, 'B14', c.paper, 26, 'center');
+      }
+      for (let o = 0; o < 2; o++) [0, 1, 3, 4, 5].forEach(k => R(x + (o * 7 + k + 1) * 27 - 8, y, 15, 38, c.bg, 4));
+    };
+    const chordKeys = on => keys([{ t:'Play', icon:'play', hue:c.miD }, { t:'Rec', icon:'rec', hue:c.rec }, { t:'Harmony', on: on === 'h' }, { t:'Sound', on: on === 's' }, 'Sets', 'Shuffle', '', 'Back']);
+    const chordsFrame = mode => {
+      begin();
+      top('Chords', { pos: mode === 'held' ? '2.1.1' : '1.1.1', bars:'C major' });
+      if (mode === 'held') {
+        T(16, 48, 'G7', 'B17', c.ink, 200);
+        R(16, 74, 84, 22, c.orL, 11); T(16, 76, 'Tension', 'B14', c.ink, 84, 'center');
+        T(110, 77, 'V7 in C major · G B D F', 'R14', c.ink, 280);
+        T(16, 102, 'It wants to go home to C. Am is the surprise.', 'R14', c.dim, 370);
+        kb(404, 46, ['G3', 'B3', 'D4', 'F4'], 'tension', 'G');
+      } else {
+        T(16, 48, 'C major', 'B17', c.ink, 200);
+        T(16, 72, 'Each chord is coloured by its job in the key.', 'R14', c.ink, 380);
+        [['Home · I iii vi', 'mi', 116], ['Away · ii IV', 'sk', 96], ['Tension · V vii°', 'or', 124]].forEach(([t, h, w], i, a) => { const x = 16 + a.slice(0, i).reduce((s, q) => s + q[2] + 6, 0); R(x, 96, w, 22, c[h + 'L'], 11); T(x, 98, t, 'B14', c.ink, w, 'center'); });
+        kb(404, 46, null);
+      }
+      CK.num.forEach((n, col) => T(PX(col), 122, n, 'R12', c[FAM[CK.fam[col]] + 'D'], PW, 'center'));
+      padMap(140, 58, mode === 'held' ? { held:[0, 4], tones:['G', 'B', 'D', 'F'], fam:'tension', style:'Block' } : { style:'Block' });
+      T(16, 412, mode === 'held' ? 'Note rows light the notes of G7. Hold a modifier on the right and every chord name changes to what it will play.' : 'Left hand plays: chords on rows 1 and 2, notes below. Right hand shapes: hold a modifier, tap a play style.', 'R12', c.dim, 768);
+      chordKeys();
+      return end();
+    };
+    const harmony = () => {
+      begin();
+      top('Chords · Harmony', { pos:'1.1.1', bars:'C major' });
+      T(16, 48, 'C major, Lo-fi style, close voicing, octave 3.', 'B17', c.ink, 768);
+      T(16, 72, 'Change the key and every chord moves with it. What you have recorded stays as it is.', 'R14', c.dim, 768);
+      const row = (y, label, list, on, foc, w) => {
+        if (foc) R(8, y - 6, 784, 48, A(c.ink, 0.06), 14);
+        T(16, y + 9, label, 'B14', c.ink, 90);
+        list.forEach((p, i) => { const x = 110 + i * (w + 6); R(x, y, w, 36, i === on ? c.ink : c.panel, 12); T(x, y + 9, p, 'B14', i === on ? c.paper : c.ink, w, 'center'); });
+      };
+      row(108, 'Key', ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'], 0, true, 50);
+      row(164, 'Scale', ['Major', 'Minor', 'Dorian', 'Mixolydian', 'Lydian', 'Phrygian'], 0, false, 106);
+      row(220, 'Style', ['Lo-fi', 'Pop', 'Jazz', 'Gospel', 'Neo-soul', 'Cinema'], 0, false, 106);
+      row(276, 'Voicing', ['Close', 'Open', 'Drop 2', 'Spread'], 0, false, 106);
+      row(332, 'Octave', ['2', '3', '4', '5'], 1, false, 106);
+      T(16, 400, 'Up and Down pick a row, the jog or Left and Right change it. The pads keep playing so you hear each change.', 'R12', c.dim, 768);
+      chordKeys('h');
+      return end();
+    };
+    const soundPage = () => {
+      begin();
+      top('Chords · Sound', { pos:'1.1.1', bars:'C major' });
+      const PS = [['Keys', 'Warm Rhodes'], ['Pad', 'Warm Pad'], ['Pad', 'Glass Pad'], ['Lead', 'Soft Square'], ['Keys', 'Dream Keys'], ['Organ', 'Drawbar'], ['Pluck', 'Kalimba'], ['Strings', 'Tape Strings'], ['Bass', 'Round Bass'], ['Brass', 'Soft Horns'], ['Keys', 'Toy Piano'], ['Pad', 'Choir']];
+      PS.forEach(([k, n], i) => { const x = 16 + (i % 3) * 128, y = 46 + Math.floor(i / 3) * 84, on = i === 1; R(x, y, 122, 78, on ? c.liL : c.panel, 14); if (on) B(x, y, 122, 78, c.liD, 2, 14); T(x + 12, y + 14, k, 'R12', c.dim, 100); T(x + 12, y + 34, n, 'B14', c.ink, 104); });
+      T(412, 48, 'Warm Pad', 'B17', c.ink, 240); T(412, 70, 'Slow swell, soft top, long tail.', 'R14', c.dim, 372);
+      R(412, 96, 372, 92, c.panel, 14); T(424, 102, 'One note', 'R12', c.dim, 100);
+      wave(424, 144, 348, 22, 5, c.liD, null, 'swell');
+      T(424, 168, 'press · hold · release', 'R12', c.dim, 200);
+      [['Bright', 4], ['Attack', 0], ['Release', 2], ['Space', -3], ['Body', 0], ['Motion', 0]].forEach(([n, v], i) => {
+        const y = 206 + i * 30;
+        if (i === 0) R(404, y - 5, 388, 30, A(c.ink, 0.06), 12);
+        T(412, y, n, 'B14', c.ink, 80); R(500, y + 7, 220, 6, A(c.ink, 0.2), 3); R(609, y + 3, 2, 14, c.dim);
+        if (v) R(v > 0 ? 610 : 610 + v * 11, y + 7, Math.abs(v) * 11, 6, c.liD, 3);
+        T(732, y, v > 0 ? '+' + v : v < 0 ? '−' + (-v) : '0', 'B14', v ? c.liD : c.dim, 52, 'right');
+      });
+      T(16, 400, 'Jog picks a patch; it loads as you land on it. Down: knobs.', 'R12', c.dim, 380);
+      T(412, 400, 'Bright, Release and Space are tweaked.', 'R12', c.liD, 372);
+      keys([{ t:'Hear', icon:'play', hue:c.miD }, { t:'Rec', icon:'rec', hue:c.rec }, 'Harmony', { t:'Sound', on:true }, 'Knobs 0', 'Reset', 'Advanced', 'Back']);
+      return end();
+    };
+    const chordRec = () => {
+      begin();
+      top('Chords', { pos:'3.3.1', bars:'4 bars' });
+      const TX = 148, TW = 636, X0 = TX + 10, XW = TW - 20;
+      R(TX, 42, TW, 26, c.panel, 10);
+      const sx = ruler(X0, XW, 44, 22, 4);
+      R(16, 74, 124, 52, c.orL, 14); C(28, 82, 24, c.orD); T(28, 85, '1', 'B14', c.paper, 24, 'center'); T(60, 84, 'Chords', 'B14', c.ink, 76);
+      C(28, 108, 8, c.rec); T(40, 104, 'Recording', 'R12', c.ink, 90);
+      R(TX, 74, TW, 52, c.orL, 14); B(TX, 74, TW, 52, c.orD, 2, 14);
+      [['C', 'home', 0, 16], ['Am', 'home', 16, 32], ['F', 'away', 32, 40]].forEach(([n, f, a, b]) => { R(sx(a) + 2, 80, sx(b) - sx(a) - 4, 40, c[FAM[f]], 10); T(sx(a) + 12, 91, n, 'B14', c.paper, 60); });
+      path(['M' + sx(40) + ' 40v92h2v-92z'], c.ink);
+      T(16, 136, '2 Bass · follows', 'R14', c.ink, 140); T(160, 136, '3 Drums', 'R14', c.ink, 80); T(250, 136, '4 empty', 'R14', c.dim, 80);
+      T(400, 136, 'now F · Away · next bar 4', 'B14', c.ink, 384, 'right');
+      padMap(162, 50, { held:[1, 3], tones:['F', 'A', 'C'], fam:'away', style:'Block' });
+      T(16, 396, 'Recording chords onto Track 1, now F. Each change is stored, so Bass on Track 2 can follow it.', 'R14', c.ink, 768);
+      keys([{ t:'Stop', icon:'stop', hue:c.rec, on:true }, 'Undo', 'Harmony', 'Sound', '', '', 'Hear', { t:'Back', dimmed:true }]);
+      return end();
+    };
+
+    /* DRUMS */
+    const V = [
+      { name:'Kick', h:'or', s:[3,0,2,0,0,0,0,0,0,0,2,2,0,0,0,0], off:[0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0] },
+      { name:'Snare', h:'li', s:[0,0,0,0,3,0,0,1,0,1,0,0,3,0,0,1], off:[0,0,0,0,3,0,0,4,0,2,0,0,3,0,0,4] },
+      { name:'Hat', h:'mi', s:[2,0,2,0,2,0,2,0,2,0,2,0,2,0,2,0], off:[0,0,-3,0,0,0,-3,0,0,0,-3,0,0,0,-3,0] },
+      { name:'Open hat', h:'sk', s:[0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,0], off:[] }
+    ];
+    const GX = 128, GW = 158, SP = 39.5;
+    const lane = (v, y, opts) => {
+      const [m, d, l] = HUE[v.h].map(k => c[k]);
+      R(16, y, 100, 44, l, 14); T(28, y + 13, v.name, 'B14', c.ink, 84);
+      for (let g = 0; g < 4; g++) R(GX + g * (GW + 8), y, GW, 44, c.panel, 14);
+      if (opts && opts.play != null) { const px = GX + Math.floor(opts.play / 4) * (GW + 8) + (opts.play % 4) * SP + 2; R(px, y, 35, 44, A(c.ink, 0.1), 10); }
+      v.s.forEach((s, i) => {
+        if (!s) return;
+        const sx = Math.round(GX + Math.floor(i / 4) * (GW + 8) + (i % 4) * SP + 4 + (opts && opts.human ? (v.off[i] || 0) : 0));
+        if (s === 1) C(sx + 8, y + 14, 16, A(m, 0.6));
+        else if (s === 2) R(sx, y + 7, 31, 30, m, 10);
+        else R(sx, y + 3, 31, 38, d, 10);
+      });
+      if (opts && opts.sel != null) { const sx = GX + Math.floor(opts.sel / 4) * (GW + 8) + (opts.sel % 4) * SP; B(sx, y - 3, 39, 50, c.ink, 2, 12); }
+    };
+    const drumHead = (name, sub, part) => {
+      T(16, 48, name, 'B17', c.ink, 420);
+      T(16, 70, sub, 'R14', c.dim, 440);
+      if (part) ['Intro', 'Main', 'Var', 'Fill'].forEach((p, i) => { const x = 480 + i * 76, on = p === part; R(x, 50, 70, 30, on ? c.ink : c.panel, 15); T(x, 55, p, 'B14', on ? c.paper : c.ink, 70, 'center'); });
+    };
+    const seqMain = () => {
+      begin();
+      top('Drums', { pos:'1.2.2', bpm:'115 BPM', bars:'2 bars' });
+      drumHead('Amen, Brother', 'The Winstons · Breakbeat · swing 58% · Human 40', 'Main');
+      V.forEach((v, i) => lane(v, 102 + i * 50, { play: 5, human: true }));
+      for (let i = 0; i < 16; i++) { const bx = Math.round(GX + Math.floor(i / 4) * (GW + 8) + (i % 4) * SP + 4), beat = i % 4 === 0; T(bx, 300, beat ? String(i / 4 + 1) : ['', 'e', '&', 'a'][i % 4], beat || i === 5 ? 'B14' : 'R12', beat || i === 5 ? c.ink : c.dim, 31, 'center'); }
+      T(16, 324, 'Bar 1 of 2', 'B14', c.ink, 100);
+      R(GX, 329, 512, 8, c.panel, 4); R(GX, 329, 254, 8, A(c.ink, 0.3), 4); R(GX + Math.round(512 * 5 / 32), 325, 2, 16, c.ink, 1);
+      T(652, 325, 'step 6 of 32 · 1.2.2', 'R12', c.dim, 132, 'right');
+      R(16, 350, 768, 34, c.panel, 17);
+      T(32, 358, 'More voices', 'B14', c.ink, 100);
+      T(132, 358, 'Clap  ·  Rim  ·  Tom 1  ·  Tom 2  ·  Conga  ·  Bell  ·  Shaker  ·  Tambourine  ·  alternates', 'R14', c.dim, 540);
+      T(680, 359, 'Down opens', 'R12', c.dim, 90, 'right');
+      T(16, 396, 'Kick on 1 and the and-of-3, snare on 2 and 4 with ghosts around it, hats on every 8th leaning early.', 'R14', c.ink, 768);
+      T(16, 416, 'Fill drops in every 8 bars, next in 5.', 'R12', c.dim, 380);
+      T(404, 416, 'Load 41% · nothing dropped', 'R12', c.dim, 380, 'right');
+      keys([{ t:'Play', icon:'play', hue:c.miD, on:true }, 'Part', 'Fill', 'Human', 'Step', 'Voice', 'Library', 'Back']);
+      return end();
+    };
+    const stepDetail = () => {
+      begin();
+      top('Drums · step', { pos:'1.2.2', bars:'2 bars' });
+      drumHead('Snare · step 13', 'An accent on beat 4, 8 ms late, plays every time.', null);
+      lane(V[1], 104, { sel: 12, human: true });
+      const strengths = [['Rest', 0], ['Ghost', 1], ['Hit', 2], ['Accent', 3]];
+      strengths.forEach(([n, s], i) => {
+        const x = 4 + i * 100, on = s === 3;
+        R(x, 172, 92, 78, on ? c.liL : c.panel, 16);
+        if (on) B(x, 172, 92, 78, c.liD, 2, 16);
+        if (s === 1) C(x + 38, 186, 16, A(c.li, 0.6));
+        else if (s === 2) R(x + 32, 184, 28, 24, c.li, 9);
+        else if (s === 3) R(x + 32, 180, 28, 32, c.liD, 9);
+        else R(x + 32, 196, 28, 2, A(c.ink, 0.25), 1);
+        T(x, 222, n, 'B14', c.ink, 92, 'center');
+      });
+      T(420, 178, 'Velocity', 'R12', c.dim, 120); T(420, 194, '118', 'B17', c.ink, 60);
+      T(420, 220, 'Human adds up to ±6 on top.', 'R14', c.dim, 360);
+      const row = (y, label, val, foc) => { if (foc) R(8, y - 4, 784, 32, A(c.ink, 0.06), 12); T(20, y + 3, label, 'B14', c.ink, 90); T(112, y + 3, val, 'B14', c.ink, 90); };
+      row(268, 'Timing', '8 ms late', true);
+      R(220, 278, 360, 6, A(c.ink, 0.2), 3); R(399, 272, 2, 18, c.dim); C(399 + 30, 273, 16, c.liD);
+      T(592, 272, 'early ◀ ▶ late', 'R12', c.dim, 120);
+      const pills = (y, list, onI) => list.forEach((p, i) => { const x = 220 + i * 92; R(x, y, 84, 24, i === onI ? c.ink : c.panel, 12); T(x, y + 3, p, 'B14', i === onI ? c.paper : c.ink, 84, 'center'); });
+      row(306, 'Chance', 'every time'); pills(306, ['Always', '3 in 4', '1 in 2', '1 in 4'], 0);
+      row(340, 'Ratchet', 'off'); pills(340, ['1×', '2×', '3×', '4×'], 0);
+      row(374, 'Length', 'full'); R(220, 384, 360, 6, A(c.ink, 0.2), 3); R(220, 384, 360, 6, c.li, 3);
+      T(16, 414, 'Shift + Step goes deeper: conditions (1:2, fill only) and locks of tune, decay, tone, level, pan.', 'R12', c.dim, 768);
+      keys([{ t:'Rest', dot:A(c.ink, 0.25) }, { t:'Ghost', dot:c.li }, { t:'Hit', dot:c.li }, { t:'Accent', dot:c.liD, on:true, hue:c.liD }, '◀ Step', 'Step ▶', 'Deeper', 'Back']);
+      return end();
+    };
+    const library = () => {
+      begin();
+      top('Library', { bars:'135 beats', pos:'1.1.1' });
+      const G = ['Breakbeat', 'Hip-Hop', 'Lo-Fi', 'Trap', 'Drum & Bass', 'Jungle', 'Funk', 'More · 16'];
+      G.forEach((g, i) => { const on = i === 0; R(16, 44 + i * 37, 148, 30, on ? c.ink : c.panel, 15); T(30, 49 + i * 37, g, 'B14', on ? c.paper : c.ink, 120); });
+      const L = [['Amen, Brother', 'The Winstons', '136', '●●●'], ['Funky Drummer', 'James Brown', '101', '●●○'], ['Apache', 'Incredible Bongo Band', '118', '●●○'], ['Think', 'Lyn Collins', '112', '●○○'], ['Hot Pants', 'Bobby Byrd', '108', '●●○'], ['Soul Pride', 'James Brown', '98', '●●●'], ['Synthetic Substitution', 'Melvin Bliss', '99', '●○○'], ['Ashley’s Roachclip', 'The Soul Searchers', '104', '●●○']];
+      L.forEach((r, i) => {
+        const y = 44 + i * 37;
+        if (i === 0) R(176, y - 2, 344, 35, c.miL, 12);
+        T(188, y + 1, r[0], 'B14', c.ink, 220); T(188, y + 17, r[1], 'R12', c.dim, 220);
+        T(420, y + 1, r[2], 'B14', c.ink, 34, 'right'); T(460, y + 3, r[3], 'R12', c.miD, 50);
+      });
+      R(536, 44, 248, 290, c.panel, 18);
+      R(552, 58, 96, 24, c.miD, 12); C(562, 66, 8, c.paper); T(576, 61, 'Hearing', 'B14', c.paper, 70);
+      T(552, 92, 'Amen, Brother', 'B17', c.ink, 220); T(552, 114, 'The Winstons · 1969', 'R14', c.dim, 220);
+      V.forEach((v, li) => {
+        const [m, d] = HUE[v.h].map(k => c[k]), y = 146 + li * 18;
+        R(552, y, 216, 14, A(c.ink, 0.07), 7);
+        v.s.forEach((s, i) => { if (s) { const x = 552 + i * 13.5 + 2; s === 1 ? C(x + 2, y + 3, 8, A(m, 0.6)) : R(x, y + 1, 10, 12, s === 3 ? d : m, 4); } });
+      });
+      T(552, 226, 'Kick on 1 and the and-of-3,', 'R14', c.ink, 220);
+      T(552, 244, 'ghost snares around 2 and 4.', 'R14', c.ink, 220);
+      T(552, 270, 'Swung 58% · Advanced', 'B14', c.miD, 220);
+      T(552, 292, 'G. C. Coleman · live kit', 'R12', c.dim, 220);
+      const F2 = [['Any tempo', true], ['Straight', false], ['Swung', true], ['Half-time', false], ['Broken', false]];
+      let fx = 16; F2.forEach(([f, on]) => { const w = Math.round(f.length * 7.6 + 26); R(fx, 350, w, 26, on ? c.ink : c.panel, 13); T(fx, 354, f, 'B14', on ? c.paper : c.ink, w, 'center'); fx += w + 8; });
+      R(536, 350, 248, 26, c.panel, 13); B(536, 350, 248, 26, A(c.ink, 0.3), 1, 13); T(552, 354, 'Search name or artist', 'R14', c.dim, 220);
+      T(16, 398, '22 swung breakbeats. Jog moves down the list and you hear each one at 115 BPM, ready to load.', 'R14', c.ink, 768);
+      keys([{ t:'Hear', icon:'play', hue:c.miD, on:true }, 'Load', 'Info', 'Genre', 'Tempo', 'Feel', 'Search', 'Back']);
+      return end();
+    };
+    const humanise = () => {
+      begin();
+      top('Drums · Human', { pos:'1.2.2', bars:'2 bars' });
+      T(16, 48, 'Human 40', 'B17', c.ink, 300);
+      T(16, 70, 'Hats run a touch ahead, snares sit back, and every hit’s level wanders a little.', 'R14', c.dim, 760);
+      for (let i = 0; i < 20; i++) R(16 + i * 38.5, 100, 34, 36, i < 8 ? c.ink : c.panel, 10);
+      T(16, 142, 'Tight', 'R12', c.dim, 80); T(704, 142, 'Loose', 'R12', c.dim, 80, 'right');
+      T(140, 170, 'Ahead', 'R12', c.dim, 80); T(440, 170, 'Behind', 'R12', c.dim, 80, 'right'); T(664, 170, 'Swing', 'R12', c.dim, 80);
+      const LE = [['Kick', 'or', 0, 'on the grid', '58%'], ['Snare', 'li', 8, '8 ms late', '58%'], ['Hat', 'mi', -6, '6 ms early', '62%'], ['Open hat', 'sk', -2, '2 ms early', '58%']];
+      LE.forEach(([n, h, ms, lab, sw], i) => {
+        const [m, d, l] = HUE[h].map(k => c[k]), y = 188 + i * 36;
+        R(16, y, 100, 28, l, 14); T(28, y + 5, n, 'B14', c.ink, 84);
+        R(140, y + 11, 380, 6, A(c.ink, 0.2), 3); R(329, y + 5, 2, 18, c.dim);
+        C(330 + ms * 6 - 8, y + 6, 16, d);
+        T(536, y + 5, lab, 'R14', c.ink, 120); T(664, y + 5, sw, 'B14', c.ink, 60);
+      });
+      T(16, 340, 'Level spread', 'B14', c.ink, 120); R(140, 346, 380, 6, A(c.ink, 0.2), 3); R(140, 346, 120, 6, c.ink, 3); T(536, 340, '±8%', 'R14', c.ink, 80);
+      T(16, 374, 'Fill every', 'B14', c.ink, 120);
+      ['4 bars', '8 bars', 'Off'].forEach((p, i) => { const x = 140 + i * 86, on = i === 1; R(x, 370, 78, 26, on ? c.ink : c.panel, 13); T(x, 374, p, 'B14', on ? c.paper : c.ink, 78, 'center'); });
+      T(412, 374, 'Fill A, from the beat', 'R14', c.ink, 200);
+      T(16, 414, 'Jog sets Human. Arrows pick a voice; Shift + jog moves its lean.', 'R12', c.dim, 768);
+      keys([{ t:'Human', on:true }, 'Lean', 'Level', 'Swing', 'Fills', '', 'Reset', 'Back']);
+      return end();
+    };
+
+    /* ROLES, MIX, EDIT, PROJECT */
+    const grid48 = (y0, rh, cell, split) => {
+      for (let r = 0; r < 4; r++) for (let col = 0; col < 12; col++) {
+        const x = PX(col), y = y0 + r * (rh + 6) + (r >= split ? 4 : 0), k = cell(r, col);
+        R(x, y, PW, rh, k.bg, 12);
+        if (k.sub) { T(x, y + 5, k.sub, 'R12', k.sf || c.dim, PW, 'center'); T(x, y + rh - 22, k.t, 'B14', k.fg, PW, 'center'); }
+        else T(x, y + Math.round((rh - (k.f === 'R12' ? 16 : 18)) / 2), k.t, k.f || 'B14', k.fg, PW, 'center');
+      }
+    };
+    const rolePick = () => {
+      begin();
+      top('Basement 04', { pos:'1.1.1' });
+      T(16, 48, 'Track 2 is empty. What will you record?', 'B17', c.ink, 768);
+      T(16, 72, 'Pick a role and the pads change to suit it. You can change it later.', 'R14', c.dim, 768);
+      const RO = [['Chords', 'or', 'chords and notes', 'Warm Pad', 'Sets the changes'], ['Bass', 'li', 'follow the chords', 'Round Bass', 'Follows Track 1'], ['Melody', 'sk', 'scale + safe row', 'Soft Square', 'Follows Track 1'], ['Drums', 'mi', 'a kit to play', 'Lo-fi kit', 'Or use the sequencer'], ['Audio', '', 'line or mic in', 'Line 1', 'Records the input']];
+      RO.forEach(([n, h, p, snd, x2], i) => {
+        const x = 16 + i * 155, on = i === 1, L = h ? c[h + 'L'] : A(c.ink, 0.1), D = h ? c[h + 'D'] : c.ink;
+        R(x, 104, 148, 220, on ? L : c.panel, 16); if (on) B(x, 104, 148, 220, D, 2, 16);
+        R(x + 14, 120, 28, 6, h ? c[h] : c.ink, 3);
+        T(x + 14, 134, n, 'B17', c.ink, 120);
+        T(x + 14, 166, 'Pads', 'R12', c.dim, 120); T(x + 14, 182, p, 'B14', c.ink, 124);
+        T(x + 14, 214, 'Sound', 'R12', c.dim, 120); T(x + 14, 230, snd, 'B14', c.ink, 124);
+        T(x + 14, 266, x2, 'R12', on ? c.ink : c.dim, 124);
+        T(x + 14, 294, 'B' + (i + 1), 'B14', D, 40);
+      });
+      T(16, 344, 'Bass reads the chord changes on Track 1, so every lit pad fits the chord at the playhead.', 'R14', c.ink, 768);
+      T(16, 368, 'Shift + Rec skips this and arms with the last role and sound.', 'R12', c.dim, 768);
+      keys(['Chords', { t:'Bass', on:true, hue:c.li }, 'Melody', 'Drums', 'Audio', '', 'Cancel', 'Next']);
+      return end();
+    };
+    const roleRec = role => {
+      const bass = role === 'bass', h = bass ? 'li' : 'sk', tn = bass ? 2 : 4, name = bass ? 'Bass' : 'Lead';
+      begin();
+      top('Basement 04', { pos:'3.3.1', bars:'4 bars' });
+      const TX = 148, TW = 636, X0 = TX + 10, XW = TW - 20;
+      R(TX, 42, TW, 26, c.panel, 10);
+      const sx = ruler(X0, XW, 44, 22, 4);
+      T(16, 76, '1 Chords', 'R12', c.dim, 120);
+      [['C', 'home', 0, 16], ['Am', 'home', 16, 32], ['F', 'away', 32, 48], ['G7', 'tension', 48, 64]].forEach(([n, f, a, b]) => { R(sx(a) + 1, 74, sx(b) - sx(a) - 2, 20, c[FAM[f] + 'L'], 8); T(sx(a) + 8, 75, n, 'R12', c.ink, 50); });
+      R(16, 100, 124, 52, c[h + 'L'], 14); C(28, 108, 24, c[h + 'D']); T(28, 111, String(tn), 'B14', c.paper, 24, 'center'); T(60, 110, name, 'B14', c.ink, 76);
+      C(28, 136, 8, c.rec); T(40, 132, 'Recording', 'R12', c.ink, 90);
+      R(TX, 100, TW, 52, c[h + 'L'], 14); B(TX, 100, TW, 52, c[h + 'D'], 2, 14);
+      wave(X0, 126, sx(40) - X0, 20, bass ? 41 : 57, c[h + 'D'], null, bass ? 'bass' : 'pluck');
+      path(['M' + sx(40) + ' 40v114h2v-114z'], c.ink);
+      T(16, 160, bass ? 'Follows Track 1 · Round Bass' : 'Follows Track 1 · Soft Square', 'R14', c.ink, 360);
+      T(400, 160, 'now F · Away · next G7 in 2 beats', 'B14', c.ink, 384, 'right');
+      const tones = ['F', 'A', 'C'], th = 'sk', SC = ['C', 'D', 'E', 'F', 'G', 'A', 'B', 'C'];
+      const RHB = [[['Root', 'F'], ['5th', 'C'], ['3rd', 'A'], ['Oct', 'F']], [['Walk', 'G'], ['Lead-in', 'F#'], ['Slide', ''], ['Ghost', '']], [['Oct −', ''], ['Oct +', ''], ['Legato', ''], ['Hold', '']], [['Swing', ''], ['Soft', ''], ['Latch', ''], ['Undo', '']]];
+      const RHM = [[['Bend up', ''], ['Bend dn', ''], ['Vibrato', ''], ['Glide', '']], [['Oct −', ''], ['Oct +', ''], ['Legato', ''], ['Hold', '']], [['Soft', ''], ['Accent', ''], ['Rpt 1/8', ''], ['Rpt 1/16', '']], [['Major', ''], ['Pent', ''], ['Blues', ''], ['All', '']]];
+      grid48(186, 46, (r, col) => {
+        if (col < 8) {
+          if (r < 3) { const n = SC[col], root = n === 'F', tone = tones.includes(n); return { t: n, bg: root ? c[th] : tone ? c[th + 'L'] : c.panel, fg: root ? c.paper : tone ? c.ink : c.dim, f: tone ? 'B14' : 'R14' }; }
+          if (bass) { const q = [['C', 'bar 1'], ['Am', 'bar 2'], ['F', 'now'], ['G7', 'bar 4'], ['G', 'next'], ['D', '5th'], ['F#', 'lead-in'], ['B', '3rd']][col]; return { t: q[0], sub: q[1], bg: col === 2 ? A(c.ink, 0.2) : col < 4 ? c.panel : c.orL, fg: c.ink }; }
+          return { t: ['F', 'A', 'C', 'F', 'A', 'C', 'F', 'A'][col], sub: col === 0 ? 'safe' : '', bg: c[th + 'L'], fg: c.ink };
+        }
+        const [lab, note] = (bass ? RHB : RHM)[r][col - 8];
+        const on = bass ? (r === 0 && col === 8) : (r === 3 && col === 8) || (r === 1 && col === 10);
+        if (note) return { t: note, sub: lab, bg: on ? c.ink : A(c.ink, 0.06), fg: on ? c.paper : c.ink, sf: on ? c.paper : c.dim };
+        return { t: lab, f: lab.length > 5 ? 'R12' : 'R14', bg: on ? A(c.ink, 0.2) : A(c.ink, 0.06), fg: c.ink };
+      }, 3);
+      T(16, 402, bass ? 'Recording Bass against the chords. Lit pads are F, A and C, the notes of F at the playhead; Root always plays F.' : 'Recording a lead. The bottom row holds only F, A and C right now, so any pad there fits. It changes with the chords.', 'R14', c.ink, 768);
+      keys([{ t:'Stop', icon:'stop', hue:c.rec, on:true }, 'Undo', { t:'Follow', on:true }, 'Sound', '', '', 'Hear', { t:'Back', dimmed:true }]);
+      return end();
+    };
+    const mixer = () => {
+      begin();
+      top('Mix', { pos:'3.2.3' });
+      T(156, 42, 'Level', 'R12', c.dim, 80); T(470, 42, 'Pan', 'R12', c.dim, 120, 'center'); T(610, 42, 'Reverb', 'R12', c.dim, 70); T(700, 42, 'Delay', 'R12', c.dim, 70);
+      const MX = [[-4, 0.62, 0, 0.3, 0.1, false], [-6, 0, -0.3, 0.1, 0.25, true], [-2, 0.74, 0, 0.05, 0, false], [0, 0, 0.2, 0, 0, false]];
+      const pct = v => Math.round(v * 100) + '%';
+      TR.forEach((t, i) => {
+        const [m, d, l] = HUE[t.h].map(k => c[k]), y = 60 + i * 64, [db, lv, pan, rv, dl, mute] = MX[i];
+        R(16, y, 124, 56, l, 14); C(28, y + 8, 24, d); T(28, y + 11, t.n, 'B14', c.paper, 24, 'center'); T(60, y + 10, t.name, 'B14', mute ? c.dim : c.ink, 76);
+        R(28, y + 34, 26, 18, mute ? c.ink : A(c.ink, 0.1), 9); T(28, y + 34, 'M', 'B14', mute ? c.paper : c.ink, 26, 'center');
+        R(58, y + 34, 26, 18, A(c.ink, 0.1), 9); T(58, y + 34, 'S', 'B14', c.ink, 26, 'center');
+        if (i === 1) R(148, y, 312, 56, A(c.ink, 0.08), 14);
+        R(156, y + 16, 240, 10, A(c.ink, 0.15), 5); R(156, y + 16, Math.round(240 * (1 + db / 24)), 10, mute ? A(d, 0.4) : d, 5);
+        T(400, y + 12, (db < 0 ? '−' + (-db) : db) + ' dB', 'B14', c.ink, 52, 'right');
+        R(156, y + 34, 240, 4, A(c.ink, 0.1), 2); if (lv) R(156, y + 34, Math.round(240 * lv), 4, m, 2);
+        R(470, y + 22, 120, 6, A(c.ink, 0.2), 3); R(529, y + 16, 2, 18, c.dim); C(530 + pan * 60 - 7, y + 18, 14, d);
+        T(470, y + 36, pan ? (pan < 0 ? 'L ' : 'R ') + Math.round(Math.abs(pan) * 100) : 'centre', 'R12', c.dim, 120, 'center');
+        R(610, y + 22, 76, 6, A(c.ink, 0.2), 3); if (rv) R(610, y + 22, Math.round(76 * rv), 6, d, 3); T(610, y + 32, pct(rv), 'R12', c.dim, 76);
+        R(700, y + 22, 76, 6, A(c.ink, 0.2), 3); if (dl) R(700, y + 22, Math.round(76 * dl), 6, d, 3); T(700, y + 32, pct(dl), 'R12', c.dim, 76);
+      });
+      R(16, 322, 768, 46, c.panel, 14); T(28, 336, 'Master', 'B14', c.ink, 100);
+      R(156, 340, 240, 10, A(c.ink, 0.15), 5); R(156, 340, 228, 10, c.ink, 5); T(400, 336, '−1 dB', 'B14', c.ink, 52, 'right');
+      T(470, 336, 'Glue −2 dB', 'R14', c.ink, 120); T(600, 336, 'Lo-fi · Tape 30%', 'R14', c.ink, 170);
+      T(16, 384, 'Bass is muted and in focus. Jog sets its level; Shift + jog moves in 0.1 dB steps.', 'R14', c.ink, 768);
+      T(16, 406, 'Up and Down pick the track, Left and Right the control. Hold a pad row and tap its first pad to mute.', 'R12', c.dim, 768);
+      keys([{ t:'Play', icon:'play', hue:c.miD, on:true }, { t:'Rec', icon:'rec', hue:c.rec }, { t:'Level', on:true }, 'Pan', 'Sends', 'Effects', 'Reset', 'Back']);
+      return end();
+    };
+    const effects = () => {
+      begin();
+      top('Effects', { pos:'3.2.3' });
+      [['Reverb', 'Room · 1.8 s', true], ['Delay', '1/8 dotted · 391 ms', true], ['Filter', 'open', false], ['Lo-fi', 'Tape · 30%', true]].forEach(([n, v, on], i) => {
+        const x = 16 + i * 194, sel = i === 1;
+        R(x, 46, 186, 96, sel ? A(c.ink, 0.14) : c.panel, 16); if (sel) B(x, 46, 186, 96, c.ink, 2, 16);
+        C(x + 14, 60, 10, on ? c.mi : A(c.ink, 0.2)); T(x + 30, 56, on ? 'on' : 'off', 'R12', on ? c.ink : c.dim, 40);
+        T(x + 14, 80, n, 'B17', c.ink, 160); T(x + 14, 108, v, 'R14', on ? c.ink : c.dim, 164);
+      });
+      T(16, 160, 'Delay', 'B17', c.ink, 70); T(90, 162, 'Echoes on the dotted 8th and follows the tempo.', 'R14', c.dim, 600);
+      T(16, 202, 'Time', 'B14', c.ink, 90);
+      ['1/4', '1/8', '1/8 dot', '1/16', '1/8 trip'].forEach((p, i) => { const x = 110 + i * 102, on = i === 2; R(x, 194, 96, 34, on ? c.ink : c.panel, 12); T(x, 202, p, 'B14', on ? c.paper : c.ink, 96, 'center'); });
+      const bar = (y, label, v, val, foc) => { if (foc) R(8, y - 6, 784, 32, A(c.ink, 0.06), 12); T(16, y, label, 'B14', c.ink, 90); R(110, y + 6, 360, 6, A(c.ink, 0.2), 3); R(110, y + 6, Math.round(360 * v), 6, c.ink, 3); T(484, y, val, 'B14', c.ink, 120); };
+      bar(246, 'Feedback', 0.45, '45%', true); bar(280, 'Tone', 0.35, 'darker');
+      T(16, 318, 'Sends', 'B14', c.ink, 90);
+      TR.forEach((t, i) => { const x = 110 + i * 170, v = [0.1, 0.25, 0, 0][i], d = c[HUE[t.h][1]]; T(x, 316, t.n + ' ' + t.name, 'R12', c.dim, 120); R(x, 336, 120, 6, A(c.ink, 0.2), 3); if (v) R(x, 336, Math.round(120 * v), 6, d, 3); T(x + 126, 330, Math.round(v * 100) + '%', 'R12', c.ink, 40); });
+      T(16, 380, 'Delay is on, Filter is off. Jog changes the focused row; press a tile key twice to switch it on or off.', 'R14', c.ink, 768);
+      T(16, 402, 'Shift + Delay taps a free time. Bypass plays the dry mix while held.', 'R12', c.dim, 768);
+      keys(['Bypass', 'Reverb', { t:'Delay', on:true }, 'Filter', 'Lo-fi', '', 'Reset', 'Back']);
+      return end();
+    };
+    const partEditor = () => {
+      begin();
+      top('Edit · Track 2 Bass', { pos:'1.3.1' });
+      const X0 = 26, XW = 748;
+      R(16, 42, 768, 26, c.panel, 10);
+      const sx = ruler(X0, XW, 44, 22, 4);
+      R(16, 74, 768, 150, c.liL, 16);
+      wave(X0, 149, XW, 58, 41, c.liD, null, 'bass');
+      const a = sx(8), b = sx(63);
+      path(['M' + X0 + ' 80h' + (a - X0) + 'v138h-' + (a - X0) + 'z', 'M' + b + ' 80h' + (X0 + XW - b) + 'v138h-' + (X0 + XW - b) + 'z'], A(c.bg, 0.7));
+      R(a, 80, sx(9) - a, 6, c.li, 3); R(sx(61), 80, b - sx(61), 6, c.li, 3);
+      path(['M' + a + ' 66v160h3v-160z', 'M' + (b - 3) + ' 66v160h3v-160z'], c.ink);
+      R(a, 230, 46, 18, c.ink, 9); T(a, 230, 'start', 'R12', c.paper, 46, 'center');
+      R(b - 40, 230, 40, 18, c.ink, 9); T(b - 40, 230, 'end', 'R12', c.paper, 40, 'center');
+      [['Start', '1.3.1'], ['End', '4.4.3'], ['Fade in', '1/16'], ['Fade out', '1/8'], ['Offset', '0'], ['Mode', 'Repeat']].forEach(([l, v], i) => {
+        const x = 16 + i * 129, f = i === 0;
+        R(x, 260, 122, 58, f ? A(c.ink, 0.14) : c.panel, 14); if (f) B(x, 260, 122, 58, c.ink, 2, 14);
+        T(x + 12, 268, l, 'R12', c.dim, 100); T(x + 12, 286, v, 'B17', c.ink, 100);
+      });
+      T(16, 336, 'The take plays from 1.3.1 to 4.4.3 and repeats with the loop. Greyed audio is kept, just not played.', 'R14', c.ink, 768);
+      T(16, 358, 'Jog moves Start by a 16th, Shift + jog by 1 ms. Left and Right pick the next setting.', 'R12', c.dim, 768);
+      keys([{ t:'Hear', icon:'play', hue:c.miD, on:true }, { t:'Start', on:true }, 'End', 'Fades', 'Offset', 'Mode', 'Snap 1/16', 'Back']);
+      return end();
+    };
+    const projectPage = () => {
+      begin();
+      top('Projects', { pos:'1.1.1' });
+      [['Basement 04', 'today 14:20', '4 bars · 115 BPM'], ['Night Drive', 'yesterday', '8 bars · 92 BPM'], ['Amen Sketch', '2 Nov', '2 bars · 136 BPM'], ['Kitchen Loop', '28 Oct', '4 bars · 101 BPM'], ['Slow Song', '12 Oct', '16 bars · 70 BPM'], ['Untitled 7', '9 Oct', '4 bars · 120 BPM']].forEach(([n, d, m], i) => {
+        const y = 46 + i * 48;
+        if (i === 0) R(16, y, 400, 42, A(c.ink, 0.1), 14);
+        T(30, y + 4, n, 'B14', c.ink, 200); T(30, y + 22, m, 'R12', c.dim, 200); T(300, y + 12, d, 'R12', c.dim, 104, 'right');
+      });
+      R(432, 46, 352, 282, c.panel, 18);
+      T(448, 60, 'Basement 04', 'B17', c.ink, 260); C(566, 68, 8, c.li);
+      T(448, 84, 'Unsaved changes since 14:20', 'R14', c.ink, 320);
+      TR.forEach((t, i) => { const y = 116 + i * 34; R(448, y, 320, 28, c[HUE[t.h][2]], 10); T(460, y + 5, t.n + '  ' + t.name, 'B14', c.ink, 200); T(660, y + 6, t.empty ? 'empty' : '0:08.3', 'R12', t.empty ? c.dim : c.ink, 96, 'right'); });
+      T(448, 262, '4 bars · 115 BPM · 31 MB free', 'R14', c.ink, 320);
+      T(448, 284, 'Export writes a WAV of the loop, 1 to 16 repeats.', 'R12', c.dim, 320);
+      T(16, 350, 'Basement 04 is open with unsaved changes. Save keeps it; Open or New asks first.', 'R14', c.ink, 768);
+      keys(['New', 'Open', { t:'Save', on:true }, 'Save as', 'Rename', 'Export', '', 'Back']);
+      return end();
+    };
+    const fr = (id, title, r, note, controls) => ({ id, title, node: r.node, count: r.count, note, controls: controls || [] });
+    const sections = [
+      { n:'01', title:'Home', frames:[
+        fr('H1', 'Home · stopped, track 2 armed', homeRows(false), 'Each track is a row in its own colour, level with its pad row on the hardware. Four rows on one 4-bar timeline with a 16th ruler: tall ticks on beats, short on 16ths, bar numbers on bar lines. Loop start and end are drawn as marked lines through all tracks, and each take shows its own start and end edges (Bass here runs 1.3.1 to 4.4.3). The strip under the tracks gives every position exactly.', ctl([['Pad rows 1 to 4', 'Hold any pad in a row to arm that track. The 12 pads of the row light in the track colour.'], ['B2 Rec', 'Record onto the armed track from the next bar 1.'], ['Up, Down', 'Move the focus between tracks; jog sets its level.'], ['Left, Right', 'Jump bars.']])),
+        fr('H2', 'Home · playing', homeRows(true), 'One ink playhead sweeps all four tracks and the ruler, with the exact position (bar.beat.16th) in the strip. Each waveform is a bitmap rendered once per take and drawn as one command (about 40 bytes), so it can be dense at any width.', homeCtl)
+      ]},
+      { n:'02', title:'Recording', frames:[
+        fr('R1', 'Armed, ready to record', recFrame('armed'), 'Recording choices are four big pads. The faint waveform is the take you would replace. Hear while recording picks what plays in your ears: here the bass is recorded against the drums, sequencer and click with the guitar muted.', ctl([['B1 Rec', 'Start on the next bar 1.'], ['B2 to B4', 'Toggle replace or layer, count-in, punch. Same as pressing the pads with the arrows and jog.'], ['B5 Hear', 'Focus the Hear row; Left/Right and press to toggle. Shift + a pad row toggles that track from anywhere.'], ['B7 Input', 'Choose the input and set its gain with the jog.'], ['B8 Back', 'Home, track stays armed.']])),
+        fr('R2', 'Recording', recFrame('rec'), 'The pad takes a deep outline and the waveform grows behind the playhead over a 16th ruler. The readout gives the exact position and when it stops. The Hear row stays live, so you can drop the guitar back in mid-take.', ctl([['B1 Stop', 'Stop at the end of the current bar.'], ['B2 Undo', 'Throw the take away and restore take 2.'], ['B8 Back', 'Disabled while recording.']])),
+        fr('R3', 'Take kept', recFrame('kept'), 'Takes are pads, too. The new take is selected; older takes stay one press away and play in the loop when picked.', ctl([['B4, B5', 'Previous and next take. Jog does the same.'], ['B2 Rec', 'Record take 4 on the next bar 1.'], ['B8 Done', 'Home with the selected take.']]))
+      ]},
+      { n:'03', title:'Chords', frames:[
+        fr('C1', 'Chords · first open', chordsFrame('idle'), 'The pad map on screen is the 48 pads as they sit under your hands. Left hand, columns 1 to 8: sevenths on row 1, triads on row 2, two octaves of the scale below. Right hand, columns 9 to 12: modifiers on top, play styles below. Chords take the colour of their job in the key, and the keyboard is ready to show what sounds.', ctl([['Left-hand pads', 'Play chords (rows 1 and 2) and scale notes (rows 3 and 4).'], ['Right-hand pads', 'Hold a modifier to change every chord while held, double-tap to latch. Tap a play style. Hold latches the chord.'], ['B3 Harmony', 'Key, scale, style, voicing, octave (C3).'], ['B4 Sound', 'The patch and its knobs (C4).'], ['B6 Shuffle', 'New picks for the style\u2019s colour chords.']])),
+        fr('C2', 'Chords · G7 held', chordsFrame('held'), 'Holding a chord explains it: its name, its job (Tension), its notes, where it wants to go, and the notes lit on a two-octave keyboard with the root in the deep shade. The note rows below light the same notes so the right melody notes are easy to find.', ctl([['Release', 'The explanation stays on the last chord played until the next one.'], ['Shift + chord pad', 'Assign a different chord to that pad.']])),
+        fr('C3', 'Harmony', harmony(), 'Settings as rows of big pads instead of a list of fields. The sentence at the top reads the whole setup back to you.', ctl([['Up, Down', 'Pick the row.'], ['Jog, Left, Right', 'Change it.'], ['B7 Reset', 'Not shown here; Shift + B3 resets harmony to C major.']])),
+        fr('C4', 'Sound', soundPage(), 'Patches as tiles. The chosen one shows a single note drawn as a waveform bitmap (swell, hold, release) and six knobs as centred bars that grow left or right of zero.', ctl([['Jog', 'Patch, or the knob in focus.'], ['B1 Hear', 'Hold to hear a sustained chord.'], ['B5 Knobs 0', 'All six knobs back to zero.'], ['B7 Advanced', 'Full synth page (from v2, 6.4c).']])),
+        fr('C5', 'Recording chords onto a track', chordRec(), 'The chord track records as coloured chord blocks on the 16th ruler, so you can read the progression back. The pad map shrinks but keeps every pad. The line above it says what is sounding now.', ctl([['B1 Stop', 'Stop at the end of the bar.'], ['B2 Undo', 'Throw the take away.'], ['B7 Hear', 'Which other tracks you hear while recording, as R1.'], ['Pads', 'Play as in C1 throughout the take.']]))
+      ]},
+      { n:'04', title:'Drums', frames:[
+        fr('D1', 'Sequencer main · playing', seqMain(), 'Steps sit in four soft groups of four, one per beat, counted 1 e & a underneath. The strip below shows which bar of the 2-bar pattern is on screen and where the playhead is in the whole pattern. Strength reads by shape: nothing, a small dot, a block, a tall deep block. Humanised hits sit slightly off their slot (snare late, hats early). The sentence under the grid describes the beat in words.', ctl([['B2 Part', 'Intro, Main, Var, Fill. Jog to pick, takes effect on the next bar.'], ['B3 Fill', 'One fill on the next bar.'], ['B4 Human', 'Opens D4. Jog on this screen with B4 held sets Human directly.'], ['B5 Step', 'Opens D2 for the step under the cursor.'], ['Down', 'Opens the More voices row in place of Open hat.']])),
+        fr('D2', 'Step detail', stepDetail(), 'The four strengths are the first four buttons, drawn above them as big pads with the same shapes used in the grid. Timing, chance, ratchet and length are rows; the jog changes the highlighted one.', ctl([['B1 to B4', 'Set the strength.'], ['B5, B6', 'Previous and next step.'], ['B7 Deeper', 'Conditions and locks, same as Shift + Step.'], ['Up, Down', 'Move between Timing, Chance, Ratchet, Length.']])),
+        fr('D3', 'Library', library(), 'Genres are a column of pills, the list is text only, and only the selected beat is drawn in small. The preview card explains the beat in a sentence.', ctl([['B1 Hear', 'On by default: moving through the list plays each beat.'], ['B2 Load', 'Loads at the project tempo, on the next bar.'], ['B4 to B7', 'Jump to genre, tempo, feel or search.']])),
+        fr('D4', 'Humanise', humanise(), 'One Human amount as a row of 20 lit pads, then each voice’s lean drawn as a dot left or right of the grid line. Fills live here as well.', ctl([['Jog', 'Human amount.'], ['Arrows + Shift jog', 'Pick a voice and move its lean.'], ['B5 Fills', 'Fill every 4 or 8 bars, or off.'], ['B7 Reset', 'Back to the beat’s own feel.']]))
+      ]},
+      { n:'05', title:'Tracks and roles', frames:[
+        fr('T1', 'Rec on an empty track · choose a role', rolePick(), 'Five role cards sit over B1 to B5. Each says what the pads become and which sound loads, so the choice explains itself.', ctl([['B1 to B5', 'Chords, Bass, Melody, Drums, Audio.'], ['B8 Next', 'Choose the sound, then arm.'], ['Shift + Rec', 'Skip this and arm with the last role.']])),
+        fr('T2', 'Recording Bass · following the chords', roleRec('bass'), 'The chord track runs as a thin strip above the lane being recorded. Left hand: three octaves of the scale with the chord tones lit (root in the full colour), then a row that is the chord track itself: the four bars and the next chord\u2019s notes. Right hand plays by job: Root, 5th, 3rd, Octave each show the note they will play now.', ctl([['Left-hand pads', 'Play notes; lit ones fit the chord at the playhead.'], ['Right-hand row 1', 'Root, 5th, 3rd, Octave of the current chord.'], ['Walk, Lead-in', 'Step to the next root, or the semitone below it.'], ['B3 Follow', 'Follow on or off. Off turns the pads into a plain scale.']])),
+        fr('T3', 'Recording a lead · the safe row', roleRec('melody'), 'Same frame as T2. The bottom row only ever holds the current chord\u2019s notes, so any pad there fits. Right hand shapes the line: bends, octave, repeats, and which note set the upper rows use.', ctl([['Bottom row', 'Chord tones only, updated at each chord change.'], ['Right-hand row 4', 'Note set for rows 1 to 3: Major, Pentatonic, Blues, All.']]))
+      ]},
+      { n:'06', title:'Mix and effects', frames:[
+        fr('M1', 'Mixer', mixer(), 'Tracks stay as rows in their colours, the same as Home. Level is the big bar with a live meter under it; pan is a dot either side of centre; sends are short bars. Master sits on its own strip.', ctl([['Up, Down', 'Pick a track.'], ['Left, Right', 'Pick Level, Pan, Reverb or Delay.'], ['Jog', 'Change it. Shift + jog for fine steps.'], ['B6 Effects', 'Opens M2.']])),
+        fr('M2', 'Effects', effects(), 'Four effect tiles like pedals on a board, each with its on light and its main setting. The chosen one opens below with its settings and the send from each track.', ctl([['B1 Bypass', 'Hold for the dry mix.'], ['B2 to B5', 'Pick an effect; press again to switch it on or off.'], ['Up, Down, Jog', 'Choose and change a setting.']]))
+      ]},
+      { n:'07', title:'Edit a take', frames:[
+        fr('E1', 'Part editor · Start in focus', partEditor(), 'The take fills the width on the 16th ruler. Start and End are ink lines with tabs; the audio outside them is dimmed, not deleted. Fades are short bars along the top edge. Every setting is a tile with an exact value.', ctl([['B1 Hear', 'Plays the take on its own, looped.'], ['B2 to B6', 'Jump to a setting.'], ['Jog', 'Move it by the snap; Shift + jog by 1 ms.'], ['B7 Snap', 'Snap: 1/4, 1/8, 1/16, off.']]))
+      ]},
+      { n:'08', title:'Project', frames:[
+        fr('P1', 'Projects', projectPage(), 'The list on the left, the open project on the right with its four tracks in their colours. The small dot after the name is the unsaved mark.', ctl([['Jog', 'Move through the list.'], ['B1 to B6', 'New, Open, Save, Save as, Rename, Export.'], ['B8 Back', 'Home.']]))
+      ]}
+    ];
+    const swatches = [['Ground', c.bg], ['Pad', c.panel], ['Ink', c.ink], ['Dim', c.dim], ['Record', c.rec], ['Track 1', c.or], ['Track 1 deep', c.orD], ['Track 1 light', c.orL], ['Track 2', c.li], ['Track 2 deep', c.liD], ['Track 2 light', c.liL], ['Track 3', c.mi], ['Track 3 deep', c.miD], ['Track 3 light', c.miL], ['Track 4', c.sk], ['Track 4 deep', c.skD], ['Track 4 light', c.skL]].map(([k, hex]) => ({ k, hex }));
+    this._k = this.props.palette || 'Dusk'; this._m = { sections, swatches };
+    return this._m;
+  }
+}
+</script>
+</body>
+</html>
