@@ -194,7 +194,7 @@ void App::drawSeqVoice(Pen& p)
     const Palette& c = pal;
     seq::Pattern* P = seqPat();
     if (P == nullptr) return;
-    p.topBar(model);
+    p.topBar(model, true, "Drums");
     const int cur = seqLaneVoice(sq.lane);
     int idx = 0;
     for (int i = 0; i < kVoices; i++) if (kUiOrder[i] == cur) idx = i;
@@ -341,11 +341,7 @@ void App::drawSeqHuman(Pen& p)
     const Palette& c = pal;
     seq::Pattern* P = seqPat();
     if (P == nullptr) return;
-    p.topBar(model);
-    p.text(14, 36, "Human", F17B, c.text);
-    char t[100], f2[100];
-    fmt(t, sizeof t, "%s - one amount drives every control on this page", P->name[0] ? P->name : "Pattern");
-    p.text(14, 58, fit(p, t, F12, 370, f2, sizeof f2), F12, c.dim);
+    p.topBar(model, true, "Drums - Human");
     // the feel: whichever preset matches every voice
     int feel = 4;
     for (int fi = 0; fi < 4; fi++)
@@ -355,54 +351,77 @@ void App::drawSeqHuman(Pen& p)
             for (int r = 0; r < 6 && same; r++) if (voiceInRow(v, r) && (P->voice[v].push != kFeels[fi].push[r] || P->voice[v].loose != kFeels[fi].loose[r])) same = false;
         if (same) { feel = fi; break; }
     }
-    F l1[3];
-    l1[0].cap = "Human"; fmt(l1[0].v, 28, "%d", (int)P->human); l1[0].w = 180; l1[0].bar = P->human;
-    l1[1].cap = "Velocity spread"; fmt(l1[1].v, 28, "+-%d%%", (int)P->velSpread); l1[1].w = 180; l1[1].bar = P->velSpread * 100 / 40;
-    l1[2].cap = "Swing"; fmt(l1[2].v, 28, "%d%%", (int)P->swing); l1[2].w = 180; l1[2].bar = (P->swing - 50) * 4;
-    for (int i = 0; i < 3; i++) drawF(p, c, &l1[i], 1, 84 + i * 52, sq.humanRow == i ? 0 : -1, 14);
-    F l2[3];
-    l2[0].cap = "Feel"; fmt(l2[0].v, 28, "%s", kFeelName[feel]); l2[0].w = 180;
-    l2[1].cap = "Ghost level"; fmt(l2[1].v, 28, "From beat"); l2[1].w = 180; l2[1].dim = true;
-    l2[2].cap = "Accent level"; fmt(l2[2].v, 28, "From beat"); l2[2].w = 180; l2[2].dim = true;
-    for (int i = 0; i < 3; i++) drawF(p, c, &l2[i], 1, 84 + i * 52, -1, 200);
-    p.text(14, 246, "FILLS AND VARIATION", F12, c.dim);
-    F l3[2];
-    l3[0].cap = "Fill every"; if (P->fillEvery) fmt(l3[0].v, 28, "%d bars", (int)P->fillEvery); else fmt(l3[0].v, 28, "Off"); l3[0].w = 120; l3[0].dim = P->fillEvery == 0;
-    l3[1].cap = "Fill"; fmt(l3[1].v, 28, "From beat"); l3[1].w = 120; l3[1].dim = true;
-    drawF(p, c, &l3[0], 1, 264, sq.humanRow == 9 ? 0 : -1, 14);
-    drawF(p, c, &l3[1], 1, 264, -1, 138);
-    F l4[2];
-    l4[0].cap = "Var every"; if (P->varEvery) fmt(l4[0].v, 28, "%d bars", (int)P->varEvery); else fmt(l4[0].v, 28, "Off"); l4[0].w = 120; l4[0].dim = P->varEvery == 0;
-    l4[1].cap = "Var"; fmt(l4[1].v, 28, "From beat"); l4[1].w = 120; l4[1].dim = true;
-    drawF(p, c, &l4[0], 1, 316, sq.humanRow == 10 ? 0 : -1, 14);
-    drawF(p, c, &l4[1], 1, 316, -1, 138);
-    p.text(266, 274, "B2 on main: fill now", F12, c.dim);
-    p.text(266, 326, "Off: B3 by hand", F12, c.dim);
-    // timing per voice
-    p.text(400, 84, "TIMING PER VOICE", F12, c.dim);
-    p.text(490, 84, "ahead", F12, c.dim);
-    p.textMid(560, 70, 84, "grid", F12, c.dim);
-    p.textRight(700, 84, "late", F12, c.dim);
+    char t[40], s2[140], f2[140];
+    fmt(t, sizeof t, "Human %d", (int)P->human);
+    p.text(16, 48, t, F17B, c.text);
+    fmt(s2, sizeof s2, "%s feel. Every hit's level wanders by up to %d%%, and the timing moves with the amount.", kFeelName[feel], (int)P->velSpread);
+    p.text(16, 70, fit(p, s2, F14, 768, f2, sizeof f2), F14, c.dim);
+    // the amount: twenty pads, lit up to the value
+    const int lit = ((int)P->human + 2) / 5;
+    for (int i = 0; i < 20; i++) p.round(16 + i * 385 / 10, 100, 34, 36, i < lit ? c.text : c.panel, 10);
+    if (sq.humanRow == 0) { p.ring(12, 96, 776, 44, c.text); p.ring(13, 97, 774, 42, c.text); }
+    p.text(16, 142, "Tight", F12, c.dim);
+    p.textRight(784, 142, "Loose", F12, c.dim);
+    // each voice's lean
+    p.text(140, 160, "Ahead", F12, c.dim);
+    p.textMid(140, 380, 160, "On the grid", F12, c.dim);
+    p.textRight(520, 160, "Behind", F12, c.dim);
     for (int r = 0; r < 6; r++)
     {
-        const int y = 106 + r * 40;
+        const int y = 176 + r * 30;
         const bool sel = sq.humanRow == 3 + r;
-        if (sel) p.card(394, y - 4, 392, 34, c.sel);
-        p.text(404, y + 4, kRowName[r], sel ? F14B : F14, c.text);
-        // the first voice of the row stands for it
+        const int hue = r < 4 ? r : -1;
+        p.card(16, y, 110, 26, hue >= 0 ? c.tL[hue] : c.panel);
+        p.text(28, y + 4, kRowName[r], F14B, c.text);
         int off = 0, sp = 0;
         for (int v = 0; v < kVoices; v++) if (voiceInRow(v, r)) { off = P->voice[v].push; sp = P->voice[v].loose; break; }
-        p.rect(490, y + 12, 210, 2, c.track);
-        const int cx = 595, s = 5;
-        p.rect(cx, y + 4, 1, 18, c.dim);
-        p.g.alpha(64); p.rect(cx + (off - sp) * s, y + 8, sp * 2 * s + 1, 10, c.text); p.g.alpha(255);
-        p.rect(cx + off * s - 1, y + 3, 3, 20, c.text);
-        char b[28];
-        fmt(b, sizeof b, "%+d ms +-%d", off, sp);
-        p.textRight(780, y + 5, b, F12, c.text);
+        p.round(140, y + 10, 380, 6, mixColor(c.bg, c.text, 20), 3);
+        p.rect(329, y + 4, 2, 18, c.dim);
+        p.g.alpha(70); p.round(330 + (off - sp) * 6, y + 7, sp * 12 + 2, 12, hue >= 0 ? c.t[hue] : c.dim, 6); p.g.alpha(255);
+        p.dot(330 + off * 6, y + 13, 8, hue >= 0 ? c.tD[hue] : c.text);
+        char b[40];
+        if (off == 0) fmt(b, sizeof b, "on the grid"); else fmt(b, sizeof b, "%d ms %s", off < 0 ? -off : off, off > 0 ? "late" : "early");
+        p.text(536, y + 5, b, F14, c.text);
+        if (sp) { fmt(b, sizeof b, "+-%d", sp); p.textRight(784, y + 6, b, F12, c.dim); }
+        if (sel) { p.ring(12, y - 2, 776, 30, c.text); p.ring(13, y - 1, 774, 28, c.text); }
     }
-    p.text(400, 352, "Bar: average push or drag. Band: how loose each hit is. Shift + jog sets the band.", F12, c.dim);
-    foot(p, c, "Human scales these. 0 plays the grid exactly; 100 doubles every value shown.");
+    // level spread and swing
+    {
+        char b[24];
+        const int y = 364;
+        p.text(16, y, "Level spread", F14B, c.text);
+        p.round(130, y + 6, 150, 6, mixColor(c.bg, c.text, 20), 3);
+        p.round(130, y + 6, 150 * P->velSpread / 40 > 6 ? 150 * P->velSpread / 40 : 6, 6, c.text, 3);
+        fmt(b, sizeof b, "+-%d%%", (int)P->velSpread);
+        p.text(290, y, b, F14, c.text);
+        p.text(380, y, "Swing", F14B, c.text);
+        p.round(440, y + 6, 150, 6, mixColor(c.bg, c.text, 20), 3);
+        p.round(440, y + 6, 150 * (P->swing - 50) / 25 > 6 ? 150 * (P->swing - 50) / 25 : 6, 6, c.text, 3);
+        fmt(b, sizeof b, "%d%%", (int)P->swing);
+        p.text(600, y, b, F14, c.text);
+        if (sq.humanRow == 1) { p.ring(12, y - 4, 366, 28, c.text); p.ring(13, y - 3, 364, 26, c.text); }
+        if (sq.humanRow == 2) { p.ring(376, y - 4, 280, 28, c.text); p.ring(377, y - 3, 278, 26, c.text); }
+    }
+    // fills and variations
+    {
+        static const uint8_t ch[5] = { 0, 2, 4, 8, 16 };
+        static const char* const cn[5] = { "Off", "2", "4", "8", "16" };
+        for (int row = 0; row < 2; row++)
+        {
+            const int y = 394 + row * 0;
+            const int x0 = row == 0 ? 16 : 408;
+            const uint8_t cur = row == 0 ? P->fillEvery : P->varEvery;
+            p.text(x0, y + 3, row == 0 ? "Fill every" : "Var every", F14B, c.text);
+            for (int i = 0; i < 5; i++)
+            {
+                const int x = x0 + 96 + i * 54;
+                const bool on = ch[i] == cur;
+                p.pill(x, y, 48, 24, on ? c.text : c.panel);
+                p.textMid(x, 48, y + 3, cn[i], F14B, on ? c.bg : c.text);
+            }
+            if (sq.humanRow == 9 + row) { p.ring(x0 - 4, y - 4, 366, 32, c.text); p.ring(x0 - 3, y - 3, 364, 30, c.text); }
+        }
+    }
     const char* lb[8] = { "Laid back", "Pushed", "Tight", "Loose", "", "", "Reset", "Done" };
     p.buttons(lb, (uint8_t)(feel < 4 ? (1u << feel) : 0));
 }
@@ -510,7 +529,7 @@ void App::seqMidiJog(int delta)
 void App::drawSeqMidi(Pen& p)
 {
     const Palette& c = pal;
-    p.topBar(model);
+    p.topBar(model, true, "Drums");
     p.text(14, 36, "MIDI pads", F17B, c.text);
     char t[96], nn[20];
     noteText(sq.midiLast, nn, sizeof nn);
@@ -683,7 +702,7 @@ void App::seqPatJog(int delta)
 void App::drawSeqPat(Pen& p)
 {
     const Palette& c = pal;
-    p.topBar(model);
+    p.topBar(model, true, "Drums");
     p.text(14, 36, "Patterns", F17B, c.text);
     char t[100];
     const char* const kSlotName[8] = { "A", "B", "C", "D", "E", "F", "G", "H" };
@@ -762,7 +781,7 @@ void App::seqChainJog(int delta)
 void App::drawSeqChain(Pen& p)
 {
     const Palette& c = pal;
-    p.topBar(model);
+    p.topBar(model, true, "Drums");
     p.text(14, 36, "Chain", F17B, c.text);
     char t[100];
     fmt(t, sizeof t, "Plays left to right - %d entr%s%s", sq.chainLen, sq.chainLen == 1 ? "y" : "ies", sq.chainLen ? "" : " - B1 adds the first");
@@ -851,7 +870,7 @@ void App::drawSeqPrint(Pen& p)
 {
     const Palette& c = pal;
     seq::Pattern* P = seqPat();
-    p.topBar(model);
+    p.topBar(model, true, "Drums");
     p.text(14, 36, "Print drums to a track", F17B, c.text);
     char t[140], ft2[140];
     fmt(t, sizeof t, "%s - recorded as audio on the normal Rec path", P != nullptr && P->name[0] ? P->name : "Pattern");

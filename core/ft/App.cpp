@@ -1821,7 +1821,7 @@ void App::fillView()
     {
         const uint32_t tempo = loopTempoTenths(loop, rate, session.bars());
         fmt(v.tempo, sizeof(v.tempo), "%u.%u", (unsigned)(tempo / 10), (unsigned)(tempo % 10));
-        fmt(v.bars, sizeof(v.bars), "%d", session.bars());
+        fmt(v.bars, sizeof(v.bars), "%d bars", session.bars());
     }
     else if (set.tempoTenths > 0)
     {
@@ -2170,6 +2170,16 @@ void App::fillView()
         fmt(v.btn[3], sizeof(v.btn[3]), "All %s", moveAll ? "on" : "off");
         v.btnSelected = -1;
         v.btnMask = 0;
+    }
+    if (current >= Screen::Seq && current <= Screen::SeqPrint)
+    {
+        // on the drum pages the pills say what the drums are doing: the pattern's bars and where it is
+        seq::Pattern* sp = seqPat();
+        const int pb = sp != nullptr && sp->part[seqv.running ? (seqv.part & 3) : sq.viewPart].bars > 0 ? sp->part[seqv.running ? (seqv.part & 3) : sq.viewPart].bars : 1;
+        fmt(v.bars, sizeof(v.bars), "%d bar%s", pb, pb == 1 ? "" : "s");
+        if (sp != nullptr) fmt(v.tempo, sizeof(v.tempo), "%d", (int)sp->bpm);
+        const int stp = seqv.running ? seqv.step : 0;
+        fmt(v.pos, sizeof(v.pos), "%u.%u.%u", (unsigned)((seqv.running ? seqv.bar : 0) + 1), (unsigned)(stp / 4 + 1), (unsigned)(stp % 4 + 1));
     }
 }
 

@@ -53,7 +53,7 @@ struct View
     char project[20];
     bool unsaved;
     char tempo[10];
-    char bars[6];
+    char bars[10];
     char pos[10];
     char input[12];
     char inputLevels[20];

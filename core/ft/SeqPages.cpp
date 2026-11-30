@@ -76,8 +76,66 @@ void drawFields(Pen& p, const Palette& pal, const Field* f, int n, int y, int fo
 
 void drawFooter(Pen& p, const Palette& pal, const char* s)
 {
-    p.rect(0, 396, 800, 1, pal.frame);
-    p.text(14, 407, s, F14, pal.text);
+    p.text(16, 410, s, F14, pal.text);
+}
+
+// "1", "the e-of-2", "the and-of-3", "the a-of-4": where a 16th sits in the bar, in words
+void stepWords(int i, char* out, int size)
+{
+    const int beat = i / 4 + 1, sub = i % 4;
+    if (sub == 0) fmt(out, size, "%d", beat);
+    else fmt(out, size, "the %s-of-%d", sub == 1 ? "e" : (sub == 2 ? "and" : "a"), beat);
+}
+
+// "1 and the and-of-3" for the steps of a voice in the first bar that are at least `min` strong; empty when none.
+// `st(voice, step)` gives the strength 0..3 of a step.
+template <class S>
+void listSteps(S st, int voice, int min, char* out, int size)
+{
+    int idx[16], n = 0;
+    for (int i = 0; i < 16; i++) if (st(voice, i) >= min) idx[n++] = i;
+    out[0] = 0;
+    if (n == 0) return;
+    if (n > 3) { fmt(out, size, "%d hits", n); return; }
+    char a[24], b[24], c[24];
+    stepWords(idx[0], a, sizeof a);
+    if (n == 1) { fmt(out, size, "%s", a); return; }
+    stepWords(idx[1], b, sizeof b);
+    if (n == 2) { fmt(out, size, "%s and %s", a, b); return; }
+    stepWords(idx[2], c, sizeof c);
+    fmt(out, size, "%s, %s and %s", a, b, c);
+}
+
+// One plain sentence about the beat on screen
+template <class S>
+void describeBeat(S st, char* out, int size)
+{
+    char k[48], sn[48], line[160];
+    line[0] = 0;
+    int n = 0;
+    auto add = [&](const char* s) { for (int i = 0; s[i] && n < (int)sizeof line - 1; i++) line[n++] = s[i]; line[n] = 0; };
+    listSteps(st, Kick, 2, k, sizeof k);
+    if (k[0]) { add("Kick on "); add(k); }
+    listSteps(st, Snare, 2, sn, sizeof sn);
+    if (sn[0])
+    {
+        if (n) add(", ");
+        add("snare on "); add(sn);
+        int ghosts = 0;
+        for (int i = 0; i < 16; i++) if (st(Snare, i) == 1) ghosts++;
+        if (ghosts) add(" with ghosts around it");
+    }
+    int hats = 0, even = 0;
+    for (int i = 0; i < 16; i++) if (st(Hat, i) > 0) { hats++; if (i % 2 == 0) even++; }
+    if (hats)
+    {
+        if (n) add(", ");
+        if (hats == 16) add("hats on every 16th");
+        else if (hats == 8 && even == 8) add("hats on every 8th");
+        else { char t[24]; fmt(t, sizeof t, "hats on %d steps", hats); add(t); }
+    }
+    if (n) add(".");
+    fmt(out, size, "%s", n ? line : "Nothing in the first bar yet.");
 }
 } // namespace
 
@@ -248,6 +306,7 @@ void App::seqKey(int k)
         if (sq.ff >= 0) { sq.ff = clampv(sq.ff + (k == kRight ? 1 : -1), 0, 6); refresh(true); return; }
         const int d = (k == kRight ? 1 : -1) * (shift ? 16 : 1);
         sq.step = ((sq.step + d) % steps + steps) % steps;
+        if (!seqv.running && steps > 16) sq.latchedBar = sq.step / 16; // the bar being edited stays on screen
         refresh(true);
         return;
     }
@@ -481,21 +540,10 @@ void App::drawSeqStep(Pen& p) { drawSeqImpl(p, 1); }
 
 void App::drawSeqImpl(Pen& p, int mode)
 {
-    p.topBar(model);
+    p.topBar(model, true, mode == 1 ? "Drums - step" : "Drums");
     const Palette& c = pal;
     seq::Pattern* P = seqPat();
     if (P == nullptr) return;
-    // the load meter, right end of the top bar
-    if (seqv.running && !model.filter && model.fb[0] == 0)
-    {
-        p.rect(682, 8, 1, 16, c.frame);
-        p.rect(690, 15, 36, 4, c.track);
-        const int load = clampv(synthNow, 0, 100);
-        if (load > 0) p.rect(690, 15, 36 * load / 100, 4, seqv.shed ? c.warn : c.meter);
-        char b[24];
-        fmt(b, sizeof b, "%s %u", seqv.shed ? "shed" : "drop", (unsigned)seqv.dropped);
-        p.textRight(790, 9, b, F12, seqv.shed || seqv.dropped ? c.warn : c.dim);
-    }
     const int part = seqv.running ? seqv.part : sq.viewPart;
     const PartData& pd = P->part[part];
     const bool empty = P->beat == 255 && pd.bars == 0;
@@ -507,180 +555,195 @@ void App::drawSeqImpl(Pen& p, int mode)
     const bool lib = P->beat < kBeatCount;
     {
         char nm[40];
-        p.text(14, 36, fitText(p, empty ? "No beat yet" : (P->name[0] ? P->name : "Pattern"), F17B, 440, nm, sizeof nm), F17B, empty ? c.dim : c.text);
+        p.text(16, 48, fitText(p, empty ? "No beat yet" : (P->name[0] ? P->name : "Pattern"), F17B, 440, nm, sizeof nm), F17B, empty ? c.dim : c.text);
     }
     if (empty) fmt(b, sizeof b, "Pick one of 135 beats, or tap steps on the left pads");
-    else if (lib) fmt(b, sizeof b, "%s - %s - %d bar%s - %d BPM", kBeats[P->beat].artist, kGenreNames[kBeats[P->beat].genre], P->part[Main].bars, P->part[Main].bars == 1 ? "" : "s", (int)P->bpm);
-    else fmt(b, sizeof b, "Own pattern - %d bar%s", P->part[Main].bars, P->part[Main].bars == 1 ? "" : "s");
+    else if (lib) fmt(b, sizeof b, "%s - %s - swing %d%% - Human %d", kBeats[P->beat].artist, kGenreNames[kBeats[P->beat].genre], (int)P->swing, (int)P->human);
+    else fmt(b, sizeof b, "Own pattern - %d bar%s - swing %d%% - Human %d", P->part[Main].bars, P->part[Main].bars == 1 ? "" : "s", (int)P->swing, (int)P->human);
     char fitted[120];
-    p.text(14, 58, fitText(p, b, F12, 440, fitted, sizeof fitted), F12, c.dim);
-    // the parts
+    p.text(16, 70, fitText(p, b, F14, 440, fitted, sizeof fitted), F14, c.dim);
+    // the parts, as pills
     for (int i = 0; i < kParts; i++)
     {
-        const int x = 470 + i * 80;
+        const int x = 480 + i * 76;
         const bool on = i == part, none = P->part[i].bars == 0;
-        if (on) p.card(x, 36, 76, 24, c.text); else if (!none) p.card(x, 36, 76, 24, c.panel);
-        if (seqv.queued == i)
-        {
-            p.ring(x, 36, 76, 24, c.marker);
-            p.ring(x + 1, 37, 74, 22, c.marker);
-        }
-        p.textMid(x, 76, 40, kPartName[i], F14, on ? c.bg : none ? c.dim : c.text);
+        p.pill(x, 50, 70, 30, on ? c.text : c.panel);
+        if (seqv.queued == i) { p.ring(x, 50, 70, 30, c.marker); p.ring(x + 1, 51, 68, 28, c.marker); }
+        p.textMid(x, 70, 55, kPartName[i], F14B, on ? c.bg : none ? c.dim : c.text);
     }
     {
-        char nx[60] = "";
+        char nx[90] = "";
         if (seqv.running)
         {
             if (seqv.queued == Fill) fmt(nx, sizeof nx, "Fill next bar");
             else if (seqv.barsToFill >= 0 && seqv.barsToFill < 8) fmt(nx, sizeof nx, "Fill in %d bar%s", seqv.barsToFill + 1, seqv.barsToFill == 0 ? "" : "s");
             else fmt(nx, sizeof nx, "Fill %s", P->fillEvery ? "later" : "off");
-            if (P->varEvery) { char t[24]; fmt(t, sizeof t, " - Var every %d", (int)P->varEvery); int n = 0; while (nx[n]) n++; fmt(nx + n, (int)sizeof nx - n, "%s", t); }
+            char t[40];
+            fmt(t, sizeof t, " - load %d%% - %s", clampv(synthNow, 0, 100), seqv.dropped ? "some hits dropped" : "nothing dropped");
+            int n = 0; while (nx[n]) n++;
+            fmt(nx + n, (int)sizeof nx - n, "%s", t);
         }
         else fmt(nx, sizeof nx, "Stopped - Play starts on the next bar line of the loop");
-        p.text(470, 62, nx, F12, c.dim);
+        p.textRight(784, 84, nx, F12, seqv.shed ? c.warn : c.dim);
     }
 
-    // the grid
-    const int n = bars == 1 ? 16 : 32;
-    int from = 0;
-    if (bars > 2)
-    {
-        const int refBar = sq.latchedBar >= 0 ? sq.latchedBar : (seqv.running && seqv.part == part ? seqv.bar : sq.step / 16);
-        from = (refBar / 2) * 32;
-    }
+    // the grid: one bar at a time, four beats of four steps
+    const int barShown = sq.latchedBar >= 0 && sq.latchedBar < bars ? sq.latchedBar : (seqv.running && seqv.part == part ? seqv.bar : 0);
+    const int from = barShown * 16;
+    const int n = 16;
     const int ph = (seqv.running && seqv.part == part) ? seqv.bar * 16 + seqv.step : -1;
-    const int y0 = 96, pitch100 = 60800 / n;
-    auto xs = [&](int i) { return 160 + (i * pitch100 + 50) / 100; };
-    const int cw = (pitch100 + 50) / 100 - 2;
-    const int laneCount = 4;
-    const int gridH = laneCount * 34 - 4;
     const bool phIn = ph >= from && ph < from + n;
-    if (phIn) p.card(xs(ph - from), y0 - 16, cw + 1, 13, c.sel);
-    for (int i = 0; i < n; i += 4)
-    {
-        const int k = from + i;
-        char lab[12] = "";
-        if (n == 16) fmt(lab, sizeof lab, "%d", (k % 16) + 1);
-        else if (k % 16 == 0) fmt(lab, sizeof lab, "Bar %d", k / 16 + 1);
-        const bool now4 = phIn && (ph - from) / 4 == i / 4;
-        if (lab[0]) p.text(xs(i) + 3, y0 - 18, lab, F12, now4 ? c.text : c.dim);
-    }
-    for (int i = 1; i < n; i++) if (i % 4) p.rect(xs(i), y0 - 5, 1, 2, c.dim);
-    if (bars > 1)
-    {
-        p.text(14, y0 - 18, "Bars", F12, c.dim);
-        for (int bb = 0; bb < bars; bb++)
-        {
-            const bool on = bb >= from / 16 && bb < (from + n) / 16;
-            if (on) tint(p, 52 + bb * 24, y0 - 14, 20, 8, c.text, 128); else p.rect(52 + bb * 24, y0 - 14, 20, 8, c.track);
-            if (seqv.running && seqv.bar == bb && seqv.part == part) p.rect(52 + bb * 24, y0 - 6, 20, 2, c.marker);
-        }
-    }
+    constexpr int GX = 128, GW = 158, GAP = 8;
+    auto stepX = [&](int i) { return GX + (i / 4) * (GW + GAP) + (i % 4) * 395 / 10; };
+    auto hues = [&](int voice, uint32_t& mid, uint32_t& deep, uint32_t& light) {
+        int idx = -1;
+        for (int i = 0; i < 4; i++) if (kPinned[i] == voice) idx = i;
+        if (idx >= 0) { mid = c.t[idx]; deep = c.tD[idx]; light = c.tL[idx]; }
+        else { mid = c.dim; deep = c.text; light = c.panel; }
+    };
     auto laneRow = [&](int voice, int y, int lh, bool sel) {
-        const bool muted = (sq.muteMask >> voice) & 1;
-        p.card(14, y, 142, lh, sel ? c.sel : c.panel);
-        if (sel) p.round(18, y + 6, 3, lh - 12, c.text, 2);
+        const bool muted = (sq.muteMask >> voice) & 1, solo = (sq.soloMask >> voice) & 1;
+        uint32_t mid, deep, light;
+        hues(voice, mid, deep, light);
+        p.card(16, y, 100, lh, light);
         const int ty = y + (lh - 18) / 2;
-        p.text(26, ty, kVoiceName[voice], sel ? F14B : F14, muted ? c.dim : c.text);
-        if (lh >= 28)
-        {
-            if (muted) { p.card(112, ty, 18, 18, c.marker); p.textMid(112, 18, ty + 1, "M", F12, c.bg); } else p.textMid(112, 18, ty + 1, "M", F12, c.dim);
-            const bool solo = (sq.soloMask >> voice) & 1;
-            if (solo) { p.card(134, ty, 18, 18, c.text); p.textMid(134, 18, ty + 1, "S", F12, c.bg); } else p.textMid(134, 18, ty + 1, "S", F12, c.dim);
-        }
-        p.card(160, y, 608, lh, c.waveBg);
-        const int hs3[4] = { 0, 8, 18, 26 }, hs2[4] = { 0, 6, 12, 18 };
-        const int* hs = lh >= 28 ? hs3 : hs2;
+        char nm[16];
+        p.text(22, ty, fitText(p, kVoiceName[voice], F14B, muted || solo ? 66 : 80, nm, sizeof nm), F14B, muted ? c.dim : c.text);
+        if (muted) p.text(98, ty + 2, "M", F12, c.marker);
+        else if (solo) p.text(98, ty + 2, "S", F12, c.text);
+        for (int g = 0; g < 4; g++) p.card(GX + g * (GW + GAP), y, GW, lh, c.panel);
+        if (phIn) { p.g.alpha(30); p.round(stepX(ph - from) - 2, y, 35, lh, c.text, 10); p.g.alpha(255); }
         const int vlen = P->voice[voice].length;
+        const int cy = y + lh / 2;
+        const int hitH = lh - 14, accH = lh - 6;
         // three passes (ghost, hit, accent) so each opacity is set once
         for (int level = 1; level <= 3; level++)
         {
-            p.g.alpha(level == 3 ? 255 : (level == 2 ? 153 : 90));
+            if (level == 1) p.g.alpha(153);
             for (int i = 0; i < n; i++)
             {
-                const int k = from + i;
-                const seq::Step& st = pd.steps[voice][k];
+                const seq::Step& st = pd.steps[voice][from + i];
                 if ((int)st.strength() != level) continue;
-                if (vlen && (k % 16 + (k / 16) * 16) >= vlen && false) continue;
-                const int h = hs[level];
-                int x = xs(i) + 1 + (st.micro * pitch100 / 10000);
-                if (x < 161) x = 161;
-                if (x > 767 - cw) x = 767 - cw;
-                const uint32_t col = muted ? c.waveOff : c.text;
-                p.round(x, y + lh - 2 - h, cw, h, col, 6);
+                int sx = stepX(i) + 2 + st.micro * 395 / 10000;
+                if (sx < GX + 2) sx = GX + 2;
+                if (level == 1) p.dot(sx + 15, cy, 8, muted ? c.waveOff : mid);
+                else if (level == 2) p.round(sx, cy - hitH / 2, 31, hitH, muted ? c.waveOff : mid, 10);
+                else p.round(sx, cy - accH / 2, 31, accH, muted ? c.waveOff : deep, 10);
             }
-            p.g.alpha(255);
+            if (level == 1) p.g.alpha(255);
         }
-        // a small orange corner on a step that has more than on/off and strength
+        // a small mark on a step that has more than on/off and strength
         for (int i = 0; i < n; i++)
         {
             const seq::Step& st = pd.steps[voice][from + i];
-            if (st.strength() != seq::Rest && !st.plain()) p.rect(xs(i) + cw - 4, y + 2, 4, 4, c.marker);
+            if (st.strength() != seq::Rest && !st.plain()) p.dot(stepX(i) + 31, y + 6, 2, c.marker);
         }
         if (vlen)
         {
             char lb[8]; fmt(lb, sizeof lb, "%d", vlen);
-            p.round(140, y - 8, 20, 14, c.marker, 3);
-            p.textMid(140, 20, y - 8, lb, F12, c.bg);
+            p.round(94, y - 6, 22, 14, c.marker, 4);
+            p.textMid(94, 22, y - 6, lb, F12, c.bg);
+        }
+        // the focused step
+        if (sel && sq.ff < 0 && sq.step >= from && sq.step < from + n)
+        {
+            const int x = stepX(sq.step - from) - 1, yy = y - 3;
+            p.ring(x, yy, 39, lh + 6, c.text);
+            p.ring(x + 1, yy + 1, 37, lh + 4, c.text);
         }
     };
-    for (int i = 0; i < laneCount; i++) laneRow(kPinned[i], y0 + i * 34, 30, sq.lane == i && sq.ff < 0);
-    // beat lines
-    for (int i = 4; i < n; i += 4) if (i % 16) tint(p, xs(i), y0, 1, gridH, c.text, 30);
-    if (n > 16) tint(p, xs(16), y0 - 18, 1, gridH + 18, c.text, 100);
-    if (phIn) tint(p, xs(ph - from), y0, cw + 1, gridH, c.text, 26);
-    // the focused step
-    if (sq.ff < 0 && sq.lane < 4 && sq.step >= from && sq.step < from + n)
+    if (mode == 1)
     {
-        const int x = xs(sq.step - from) - 1, y = y0 + sq.lane * 34 - 2;
-        p.ring(x, y, cw + 4, 34, c.text);
-        p.ring(x + 1, y + 1, cw + 2, 32, c.text);
+        // step detail: just the voice being edited, then the panel
+        laneRow(seqLaneVoice(sq.lane), 104, 44, true);
+        drawSeqStepPanel(p);
+        return;
     }
-    if (mode == 1) { drawSeqStepPanel(p); return; }
-    // the extra voices
     if (sq.extras)
     {
-        p.text(14, 236, "EXTRA VOICES", F12, c.dim);
-        char s[80];
-        fmt(s, sizeof s, "12 voices - Up/Down scrolls, Up past the first closes");
-        p.text(104, 236, s, F12, c.dim);
+        // the extra voices stand in for the first-bar words below the grid
+        for (int lane = 0; lane < 4; lane++) laneRow(kPinned[lane], 102 + lane * 50, 44, sq.lane == lane);
+        p.text(16, 306, "More voices", F14B, c.text);
+        p.text(110, 308, "Up and Down scroll, Up past the first closes", F12, c.dim);
         for (int i = 0; i < 3; i++)
         {
             const int voice = kExtraOrder[clampv(sq.exTop + i, 0, 11)];
-            laneRow(voice, 256 + i * 26, 22, sq.lane == 4 + i && sq.ff < 0);
-        }
-        if (phIn) tint(p, xs(ph - from), 256, cw + 1, 3 * 26 - 4, c.text, 26);
-        if (sq.lane >= 4 && sq.step >= from && sq.step < from + n)
-        {
-            const int x = xs(sq.step - from) - 1, y = 256 + (sq.lane - 4) * 26 - 2;
-            p.ring(x, y, cw + 4, 26, c.text);
-        }
-    }
-    else if (blank)
-    {
-        // the first run: nothing in the pattern yet (design 7.10b)
-        static const char* const t1[2] = { "Choose a beat", "Tap your own" };
-        static const char* const t2[2] = { "B4 Library - hear before you load", "Pads 1-16 write steps for the chosen voice" };
-        for (int i = 0; i < 2; i++)
-        {
-            const int x = 14 + i * 390;
-            p.card(x, 246, 382, 90, i == 0 ? c.sel : c.panel);
-            if (i == 0) p.rect(x, 246, 382, 2, c.text);
-            p.text(x + 16, 262, t1[i], F17B, c.text);
-            p.text(x + 16, 288, t2[i], F14, c.dim);
+            laneRow(voice, 328 + i * 34, 30, sq.lane == 4 + i);
         }
     }
     else
     {
-        char sw[12], hu[12], fe[16], ve[16], kt[24], ln[16];
-        fmt(sw, sizeof sw, "%d%%", (int)P->swing);
-        fmt(hu, sizeof hu, "%d", (int)P->human);
-        if (P->fillEvery) fmt(fe, sizeof fe, "%d bars", (int)P->fillEvery); else fmt(fe, sizeof fe, "Off");
-        if (P->varEvery) fmt(ve, sizeof ve, "%d bars", (int)P->varEvery); else fmt(ve, sizeof ve, "Off");
-        fmt(kt, sizeof kt, "%s", DrumKit::kitName(P->kit));
-        fmt(ln, sizeof ln, "%d bar%s", P->part[Main].bars > 0 ? P->part[Main].bars : 1, P->part[Main].bars > 1 ? "s" : "");
-        Field f[7] = { { "Length", ln, 96 }, { "Swing", sw, 96 }, { "Human", hu, 110, (int)P->human }, { "Fill every", fe, 110, -1, P->fillEvery == 0 }, { "Var every", ve, 110, -1, P->varEvery == 0 }, { "Kit", kt, 120 }, { "Chain", "Off", 106, -1, true } };
-        drawFields(p, c, f, 7, 338, sq.ff);
+        for (int lane = 0; lane < 4; lane++) laneRow(kPinned[lane], 102 + lane * 50, 44, sq.lane == lane && sq.ff < 0);
+        // counting under the grid: 1 e & a
+        for (int i = 0; i < n; i++)
+        {
+            const bool beat = i % 4 == 0;
+            char t[4];
+            if (beat) fmt(t, sizeof t, "%d", i / 4 + 1); else { t[0] = "e&a"[i % 4 - 1]; t[1] = 0; }
+            const bool now = phIn && i == ph - from;
+            p.textMid(stepX(i), 31, 301, t, beat || now ? F14B : F12, beat || now ? c.text : c.dim);
+        }
+        // where this bar sits in the pattern
+        char bl[32];
+        fmt(bl, sizeof bl, "Bar %d of %d", barShown + 1, bars);
+        p.text(16, 324, bl, F14B, c.text);
+        p.round(GX, 329, 512, 8, c.panel, 4);
+        const int total = bars * 16;
+        const int shownStep = ph >= 0 ? ph : sq.step;
+        p.g.alpha(77);
+        p.round(GX, 329, 512 * (barShown * 16 + 16) / total > 8 ? 512 * (barShown * 16 + 16) / total : 8, 8, c.text, 4);
+        p.g.alpha(255);
+        if (ph >= 0) p.rect(GX + 512 * ph / total, 325, 2, 16, c.text);
+        char sp[40];
+        fmt(sp, sizeof sp, "step %d of %d", shownStep % total + 1, total);
+        p.textRight(784, 325, sp, F12, c.dim);
+        if (sq.ff >= 0)
+        {
+            char sw[12], hu[12], fe[16], ve[16], kt[24], ln[16];
+            fmt(sw, sizeof sw, "%d%%", (int)P->swing);
+            fmt(hu, sizeof hu, "%d", (int)P->human);
+            if (P->fillEvery) fmt(fe, sizeof fe, "%d bars", (int)P->fillEvery); else fmt(fe, sizeof fe, "Off");
+            if (P->varEvery) fmt(ve, sizeof ve, "%d bars", (int)P->varEvery); else fmt(ve, sizeof ve, "Off");
+            fmt(kt, sizeof kt, "%s", DrumKit::kitName(P->kit));
+            fmt(ln, sizeof ln, "%d bar%s", P->part[Main].bars > 0 ? P->part[Main].bars : 1, P->part[Main].bars > 1 ? "s" : "");
+            Field f[7] = { { "Length", ln, 96 }, { "Swing", sw, 96 }, { "Human", hu, 110, (int)P->human }, { "Fill every", fe, 110, -1, P->fillEvery == 0 }, { "Var every", ve, 110, -1, P->varEvery == 0 }, { "Kit", kt, 120 }, { "Chain", "Off", 106, -1, true } };
+            drawFields(p, c, f, 7, 346, sq.ff, 16);
+        }
+        else if (blank)
+        {
+            // the first run: nothing in the pattern yet
+            static const char* const t1[2] = { "Choose a beat", "Tap your own" };
+            static const char* const t2[2] = { "B4 Library - hear before you load", "Pads 1-16 write steps" };
+            for (int i = 0; i < 2; i++)
+            {
+                const int x = 16 + i * 388;
+                p.card(x, 350, 380, 34, i == 0 ? c.tL[2] : c.panel);
+                p.text(x + 16, 353, t1[i], F14B, c.text);
+                p.text(x + 150, 355, t2[i], F12, c.dim);
+            }
+        }
+        else
+        {
+            // more voices, as one calm row
+            p.card(16, 350, 768, 34, c.panel);
+            p.text(32, 358, "More voices", F14B, c.text);
+            char names[160];
+            int nn = 0;
+            for (int i = 0; i < 12 && nn < 150; i++)
+            {
+                const char* v = kVoiceName[kExtraOrder[i]];
+                if (i) { names[nn++] = ' '; names[nn++] = '-'; names[nn++] = ' '; }
+                for (int q = 0; v[q] && nn < 156; q++) names[nn++] = v[q];
+            }
+            names[nn] = 0;
+            char fit[160];
+            p.text(132, 359, fitText(p, names, F12, 540, fit, sizeof fit), F12, c.dim);
+            p.textRight(768, 360, "Down opens", F12, c.dim);
+        }
+        // the beat in words
+        char words[160], wf[160];
+        describeBeat([&](int v, int i) { return (int)pd.steps[v][i].strength(); }, words, sizeof words);
+        p.text(16, 392, fitText(p, words, F14, 768, wf, sizeof wf), F14, c.text);
     }
     // the held modifiers and the hint
     char hint[120];
@@ -794,14 +857,25 @@ void App::drawSeqStepPanel(Pen& p)
     if (P == nullptr) return;
     const int part = seqv.running ? seqv.part : sq.viewPart;
     const int voice = seqLaneVoice(sq.lane);
+    uint32_t td = c.text, tl = c.sel;
+    for (int q = 0; q < 4; q++) if (kPinned[q] == voice) { td = c.tD[q]; tl = c.tL[q]; }
     const seq::Step& st = P->part[part].steps[voice][clampv(sq.step, 0, seq::kMaxSteps - 1)];
-    p.card(8, 236, 784, 156, c.panel);
-    p.ring(8, 236, 784, 156, c.frame);
+    p.card(8, 196, 784, 196, c.panel);
+    {
+        // the step in a sentence
+        static const char* const sn[4] = { "A rest", "A ghost", "A hit", "An accent" };
+        char at[32], tm[32], ch[32], line[140], fitted[140];
+        stepWords(sq.step % 16, at, sizeof at);
+        if (st.micro == 0) fmt(tm, sizeof tm, "on the grid"); else fmt(tm, sizeof tm, "%d%% %s", st.micro < 0 ? -(int)st.micro : (int)st.micro, st.micro > 0 ? "late" : "early");
+        fmt(ch, sizeof ch, "%s", st.chance() == 0 ? "plays every time" : kChanceName[st.chance()]);
+        fmt(line, sizeof line, "%s on %s, %s, %s.", sn[st.strength()], at, tm, ch);
+        p.text(16, 160, fitText(p, line, F14, 768, fitted, sizeof fitted), F14, c.text);
+    }
     char title[60], sub[48];
     fmt(title, sizeof title, "%s - step %d - bar %d", kVoiceName[voice], sq.step % 16 + 1, sq.step / 16 + 1);
     fmt(sub, sizeof sub, "Layer %d of 2 - %s", sq.stepLayer + 1, sq.stepLayer == 0 ? "B6 More" : "B7 back to layer 1");
-    p.text(22, 244, title, F14B, c.text);
-    p.textRight(778, 245, sub, F12, c.dim);
+    p.text(22, 206, title, F14B, c.text);
+    p.textRight(778, 207, sub, F12, c.dim);
     struct Col { const char* cap; char v[24]; bool dim; bool ch; const char* sub; int vis; int arg; };
     Col cols[6];
     int n2 = 0;
@@ -841,44 +915,44 @@ void App::drawSeqStepPanel(Pen& p)
     {
         const int x = 22 + i * (w + 6);
         const bool on = i == sq.stepCol;
-        if (on) { p.card(x, 266, w, 118, c.sel); p.rect(x, 266, w, 2, c.text); }
-        p.text(x + 10, 273, cols[i].cap, F12, c.dim);
-        p.text(x + 10, 289, cols[i].v, F17B, cols[i].dim ? c.dim : (cols[i].ch ? c.marker : c.text));
-        if (cols[i].sub[0]) p.text(x + 10, 362, cols[i].sub, F12, c.dim);
-        const int vx = x + 10, vw = w - 20, arg = cols[i].arg;
+        if (on) { p.card(x, 228, w, 156, tl); p.ring(x, 228, w, 156, td); p.ring(x + 1, 229, w - 2, 154, td); }
+        p.text(x + 12, 237, cols[i].cap, F12, c.dim);
+        p.text(x + 12, 253, cols[i].v, F17B, cols[i].dim ? c.dim : (cols[i].ch ? c.marker : c.text));
+        if (cols[i].sub[0]) p.text(x + 12, 358, cols[i].sub, F12, c.dim);
+        const int vx = x + 12, vw = w - 24, arg = cols[i].arg;
         switch (cols[i].vis)
         {
             case 1: // strength: four bars
                 for (int j = 0; j < 4; j++)
                 {
                     const int h = j == 0 ? 2 : (j == 1 ? 8 : (j == 2 ? 18 : 26));
-                    if (j == arg) p.rect(vx + j * 26, 354 - h, 20, h, c.text); else tint(p, vx + j * 26, 354 - h, 20, h, c.text, 64);
+                    if (j == arg) p.round(vx + j * 26, 340 - h, 20, h, td, 6); else { p.g.alpha(64); p.round(vx + j * 26, 340 - h, 20, h, td, 6); p.g.alpha(255); }
                 }
                 break;
             case 2: // timing: a slider round the grid
-                p.rect(vx, 344, vw, 4, c.track);
-                p.rect(vx + vw / 2, 336, 1, 20, c.dim);
-                p.rect(vx + vw / 2 + arg * vw / 100 - 2, 334, 4, 24, c.text);
+                p.round(vx, 322, vw, 6, mixColor(c.panel, c.text, 20), 3);
+                p.rect(vx + vw / 2, 314, 2, 22, c.dim);
+                p.dot(vx + vw / 2 + arg * vw / 100, 325, 8, td);
                 break;
             case 3: // chance: four squares
             {
                 static const int filled[kChanceCount] = { 4, 3, 2, 1, 1 };
                 for (int j = 0; j < 4; j++)
-                    if (j < filled[clampv(arg, 0, kChanceCount - 1)]) p.card(vx + j * 24, 330, 18, 18, c.text); else p.ring(vx + j * 24, 330, 18, 18, c.dim);
+                    if (j < filled[clampv(arg, 0, kChanceCount - 1)]) p.round(vx + j * 26, 306, 20, 20, td, 8); else p.ring(vx + j * 26, 306, 20, 20, c.dim);
                 break;
             }
             case 4: // ratchet: repeats climbing or level
                 for (int j = 0; j < 4; j++)
                 {
                     const int h = j < arg ? (st.ramp() ? 8 + j * 6 : 18) : 2;
-                    if (j < arg) p.rect(vx + j * 18, 354 - h, 12, h, c.text); else tint(p, vx + j * 18, 354 - h, 12, h, c.text, 64);
+                    if (j < arg) p.round(vx + j * 18, 340 - h, 12, h, td, 4); else { p.g.alpha(64); p.round(vx + j * 18, 340 - h, 12, h, td, 4); p.g.alpha(255); }
                 }
                 break;
             case 5: // length
             {
                 static const int num[kLenCount] = { 100, 75, 50, 25, 50 };
-                p.rect(vx, 342, vw, 6, c.track);
-                p.rect(vx, 342, vw * num[clampv(arg, 0, kLenCount - 1)] / 100, 6, arg == 4 ? c.marker : c.text);
+                p.round(vx, 320, vw, 8, mixColor(c.panel, c.text, 20), 4);
+                p.round(vx, 320, vw * num[clampv(arg, 0, kLenCount - 1)] / 100, 8, arg == 4 ? c.marker : td, 4);
                 break;
             }
             default: break;
@@ -1081,49 +1155,124 @@ void miniLanes(Pen& p, const Palette& c, int beat, int bar, int y, const char* c
 void App::drawSeqLib(Pen& p)
 {
     const Palette& c = pal;
-    p.topBar(model);
-    p.text(14, 36, "Library", F17B, c.text);
-    char t[80];
-    fmt(t, sizeof t, "%d beats - A to Z", sq.rowCount);
-    p.textRight(786, 39, t, F12, c.dim);
-    int x = 104;
-    char g[40], tp[24], fl[24], lv[24];
-    static const char* const tempoName[5] = { "Any", "under 90", "90 to 110", "110 to 130", "130 and up" };
-    static const char* const feelName[3] = { "Any", "Straight", "Swung" };
-    fmt(g, sizeof g, "Genre: %s", sq.libGenre < 0 ? "All" : kGenreNames[sq.libGenre]);
-    fmt(tp, sizeof tp, "Tempo: %s", tempoName[sq.libTempo]);
-    fmt(fl, sizeof fl, "Feel: %s", feelName[sq.libFeel]);
-    fmt(lv, sizeof lv, "Level: %s", sq.libLevel < 0 ? "Any" : kLevelName[sq.libLevel]);
-    char sr[40];
-    if (sq.search[0]) fmt(sr, sizeof sr, "Search: %s", sq.search); else fmt(sr, sizeof sr, "Search: none");
-    const char* pills[5] = { g, tp, fl, lv, sr };
-    for (int i = 0; i < 5; i++) x += p.tag(x, 37, pills[i], i == 0 && sq.genrePanel, c.text, c.bg) + 6;
+    char cnt[24];
+    fmt(cnt, sizeof cnt, "%d beats", sq.rowCount);
+    p.topBar(model, true, "Library");
+    // genres: a column of pills, the chosen one filled
+    {
+        const int total = kGenres + 1; // "All" and each genre
+        int start = sq.libGenre + 1 - 3;
+        if (start > total - 8) start = total - 8;
+        if (start < 0) start = 0;
+        for (int i = 0; i < 8 && start + i < total; i++)
+        {
+            const int idx = start + i - 1;
+            const bool on = idx == sq.libGenre;
+            const int y = 44 + i * 37;
+            p.pill(16, y, 148, 30, on ? c.text : c.panel);
+            p.text(30, y + 6, idx < 0 ? "All beats" : kGenreNames[idx], F14B, on ? c.bg : c.text);
+        }
+    }
+    // the list: text only, the chosen beat on a wash of the drums colour
     for (int i = 0; i < 8; i++)
     {
         const int r = sq.libTop + i;
         if (r >= sq.rowCount) break;
         const BeatInfo& b = kBeats[sq.rows[r]];
-        const int y = 66 + i * 28;
+        const int y = 44 + i * 37;
         const bool sel = r == sq.libFocus;
-        if (sel) p.card(14, y, 772, 26, c.sel);
+        if (sel) p.card(176, y - 2, 344, 35, c.tL[2]);
         char fa[64], fb[64];
-        p.text(24, y + 4, fitText(p, b.name, sel ? F14B : F14, 210, fa, sizeof fa), sel ? F14B : F14, c.text);
-        p.text(244, y + 4, fitText(p, b.artist, F14, 190, fb, sizeof fb), F14, c.dim);
-        p.text(444, y + 5, kGenreNames[b.genre], F12, c.text);
+        p.text(188, y + 1, fitText(p, b.name, F14B, 230, fa, sizeof fa), F14B, c.text);
+        p.text(188, y + 17, fitText(p, b.artist, F12, 230, fb, sizeof fb), F12, c.dim);
         char bp[8]; fmt(bp, sizeof bp, "%d", (int)b.bpm);
-        p.textRight(588, y + 4, bp, F14, c.text);
-        p.text(604, y + 5, b.swing >= 54 ? "Swung" : "Straight", F12, c.dim);
-        p.rect(700, y + 11, 30, 4, c.track);
-        p.rect(700, y + 11, (b.level + 1) * 10, 4, c.text);
-        if (sel && sq.libHear && sq.libHeard == sq.rows[r]) p.tag(742, y + 4, "HEAR", true, c.meter, c.bg);
+        p.textRight(454, y + 1, bp, F14B, c.text);
+        for (int d = 0; d < 3; d++) p.dot(472 + d * 12, y + 11, 3, d <= b.level ? c.tD[2] : mixColor(c.bg, c.text, 20));
     }
+    // the chosen beat, drawn small and described
+    p.card(536, 44, 248, 290, c.panel);
     if (sq.rowCount > 0)
     {
-        const BeatInfo& b = kBeats[sq.rows[sq.libFocus]];
-        char cap[120];
-        fmt(cap, sizeof cap, "%s - %s - %s - %d bar%s", b.name, sq.libHeard == sq.rows[sq.libFocus] ? "hearing" : "not playing", b.gear, b.bars[Main], b.bars[Main] == 1 ? "" : "s");
-        char fc[120];
-        miniLanes(p, c, sq.rows[sq.libFocus], 0, 316, fitText(p, cap, F12, 772, fc, sizeof fc));
+        const int beat = sq.rows[sq.libFocus];
+        const BeatInfo& b = kBeats[beat];
+        const bool hearing = sq.libHeard == beat;
+        p.pill(552, 58, hearing ? 96 : 110, 24, hearing ? c.tD[2] : c.sel);
+        if (hearing) { p.dot(564, 70, 4, c.bg); p.text(576, 61, "Hearing", F14B, c.bg); }
+        else p.text(568, 61, "Not playing", F14B, c.dim);
+        char fa[64];
+        p.text(552, 92, fitText(p, b.name, F17B, 220, fa, sizeof fa), F17B, c.text);
+        char sub[80];
+        fmt(sub, sizeof sub, "%s - %s", b.artist, kGenreNames[b.genre]);
+        p.text(552, 114, fitText(p, sub, F14, 220, fa, sizeof fa), F14, c.dim);
+        static const int lanes[4] = { 0, 1, 2, 3 };
+        for (int li = 0; li < 4; li++)
+        {
+            const int y = 146 + li * 18;
+            p.g.alpha(18);
+            p.pill(552, y, 216, 14, c.text);
+            p.g.alpha(255);
+            for (int level = 1; level <= 3; level++)
+            {
+                if (level == 1) p.g.alpha(153);
+                for (int st = 0; st < 16; st++)
+                    if ((int)beatStep(beat, Main, 0, lanes[li], st) == level)
+                    {
+                        const int x = 552 + st * 135 / 10 + 2;
+                        if (level == 1) p.dot(x + 5, y + 7, 4, c.t[li]);
+                        else p.round(x, y + 1, 10, 12, level == 3 ? c.tD[li] : c.t[li], 4);
+                    }
+                if (level == 1) p.g.alpha(255);
+            }
+        }
+        char words[160], wl[160], w1[96], w2[96];
+        describeBeat([&](int v, int i) { const int lane = v == Kick ? 0 : v == Snare ? 1 : v == Hat ? 2 : v == Open ? 3 : -1; return lane < 0 ? 0 : (int)beatStep(beat, Main, 0, lane, i); }, words, sizeof words);
+        // two lines of the sentence
+        {
+            const int cut = 24;
+            int len = 0; while (words[len]) len++;
+            int split = len;
+            if (len > cut) { split = cut; while (split > 0 && words[split] != ' ') split--; if (split == 0) split = cut; }
+            int q = 0;
+            for (; q < split && q < 95; q++) w1[q] = words[q];
+            w1[q] = 0;
+            int r = split; while (words[r] == ' ') r++;
+            q = 0;
+            for (; words[r] && q < 95; r++) w2[q++] = words[r];
+            w2[q] = 0;
+            (void)wl;
+            p.text(552, 226, fitText(p, w1, F14, 220, fa, sizeof fa), F14, c.text);
+            p.text(552, 244, fitText(p, w2, F14, 220, fa, sizeof fa), F14, c.text);
+        }
+        char fl[48];
+        fmt(fl, sizeof fl, "%s %d%% - %s", b.swing >= 54 ? "Swung" : "Straight", (int)b.swing, kLevelName[b.level]);
+        p.text(552, 270, fl, F14B, c.tD[2]);
+        char gear[80];
+        fmt(gear, sizeof gear, "%s - %d bar%s", b.gear, b.bars[Main], b.bars[Main] == 1 ? "" : "s");
+        p.text(552, 292, fitText(p, gear, F12, 220, fa, sizeof fa), F12, c.dim);
+    }
+    // the filters, as pills, and the search field
+    {
+        char tp[32], fl[24], lv[24];
+        static const char* const tempoName[5] = { "Any tempo", "Under 90", "90 to 110", "110 to 130", "130 and up" };
+        static const char* const feelName[3] = { "Any feel", "Straight", "Swung" };
+        fmt(tp, sizeof tp, "%s", tempoName[sq.libTempo]);
+        fmt(fl, sizeof fl, "%s", feelName[sq.libFeel]);
+        fmt(lv, sizeof lv, "%s", sq.libLevel < 0 ? "Any level" : kLevelName[sq.libLevel]);
+        const char* f[3] = { tp, fl, lv };
+        const bool on[3] = { sq.libTempo != 0, sq.libFeel != 0, sq.libLevel >= 0 };
+        int fx = 16;
+        for (int i = 0; i < 3; i++)
+        {
+            const int w = p.width(f[i], F14B) + 26;
+            p.pill(fx, 350, w, 26, on[i] ? c.text : c.panel);
+            p.textMid(fx, w, 354, f[i], F14B, on[i] ? c.bg : c.text);
+            fx += w + 8;
+        }
+        p.text(fx + 6, 356, cnt, F12, c.dim);
+        p.pill(536, 350, 248, 26, c.panel);
+        char sr[40], sf[48];
+        if (sq.search[0]) fmt(sr, sizeof sr, "%s", sq.search); else fmt(sr, sizeof sr, "Search name or artist");
+        p.text(552, 354, fitText(p, sr, F14, 216, sf, sizeof sf), F14, sq.search[0] ? c.text : c.dim);
     }
     if (sq.genrePanel)
     {
@@ -1140,11 +1289,11 @@ void App::drawSeqLib(Pen& p)
             if (idx == -2) continue;
             const int gx = 118 + (i % 4) * 142, gy = 94 + (i / 4) * 38;
             const bool on = idx == sq.libGenre;
-            p.card(gx, gy, 136, 32, on ? c.text : c.cell);
-            p.textMid(gx, 136, gy + 7, idx < 0 ? "All" : kGenreNames[idx], F14, on ? c.bg : c.text);
+            p.pill(gx, gy, 136, 32, on ? c.text : c.cell);
+            p.textMid(gx, 136, gy + 7, idx < 0 ? "All" : kGenreNames[idx], F14B, on ? c.bg : c.text);
         }
     }
-    drawFooter(p, c, sq.genrePanel ? "Jog moves the genre. B8 applies it; the list keeps your other filters." : (sq.libHear ? "Jog scrolls and hears the focused beat. B8 loads it into the slot that plays." : "Hear is off. Jog scrolls; B8 loads the focused beat."));
+    drawFooter(p, c, sq.genrePanel ? "Jog moves the genre. B8 applies it; the list keeps your other filters." : (sq.libHear ? "Jog scrolls and hears each beat. B8 loads the one in focus." : "Hear is off. Jog scrolls; B8 loads the focused beat."));
     const char* l[8] = { "Hear", "Genre", "Tempo", "Feel", "Level", "Search", "Info", sq.genrePanel ? "Apply" : "Load" };
     p.buttons(l, (uint8_t)((sq.libHear && !sq.genrePanel ? 1 : 0) | (sq.genrePanel ? 2 : 0)));
 }
@@ -1165,7 +1314,7 @@ void App::seqInfoKey(int k)
 void App::drawSeqInfo(Pen& p)
 {
     const Palette& c = pal;
-    p.topBar(model);
+    p.topBar(model, true, "Drums");
     if (sq.infoBeat < 0 || sq.infoBeat >= kBeatCount) return;
     const BeatInfo& b = kBeats[sq.infoBeat];
     p.text(14, 36, b.name, F17B, c.text);

@@ -123,10 +123,10 @@ class Pen
     }
 
     // The top bar every page shares (Bloom): the project name, small status pills, then BPM, bars and position as pills
-    void topBar(const View& v, bool drawPos = true)
+    void topBar(const View& v, bool drawPos = true, const char* title = nullptr)
     {
-        int x = text(16, 9, v.project, F17B, p.text);
-        if (v.unsaved) pill(x + 6, 17, 7, 7, p.marker);
+        int x = text(16, 9, title != nullptr ? title : v.project, F17B, p.text);
+        if (v.unsaved && title == nullptr) pill(x + 6, 17, 7, 7, p.marker);
         const int nameEnd = x + 16;
         // right side: position, bars, tempo
         int xr = 784;
