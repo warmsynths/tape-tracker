@@ -74,9 +74,12 @@ void drawFields(Pen& p, const Palette& pal, const Field* f, int n, int y, int fo
     }
 }
 
+const char* fitText(Pen& p, const char* s, int font, int maxW, char* out, int cap);
+
 void drawFooter(Pen& p, const Palette& pal, const char* s)
 {
-    p.text(16, 410, s, F14, pal.text);
+    char buf[160];
+    p.text(16, 410, fitText(p, s, F14, 768, buf, sizeof buf), F14, pal.text);
 }
 
 // "1", "the e-of-2", "the and-of-3", "the a-of-4": where a 16th sits in the bar, in words

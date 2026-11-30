@@ -1334,6 +1334,20 @@ int main()
         app.setShift(true); app.key(kPattern); app.setShift(false);
         CHECK(app.screen() == Screen::Seq, "Shift + Pattern opens the sequencer from home");
     }
+    {   // themes: the choice is kept on the card and applied at the next start
+        auto halp = std::make_unique<FakeHal>();
+        FakeHal& hal = *halp;
+        hal.setDefaults = true;
+        auto appp = std::make_unique<App>(hal, themePalette(0));
+        appp->enter();
+        appp->setTheme(3);
+        CHECK(appp->theme() == 3, "the theme is chosen");
+        CHECK(hal.files.count("theme.cfg") == 1, "the choice is written to the card");
+        auto app2 = std::make_unique<App>(hal, themePalette(0));
+        app2->enter();
+        CHECK(app2->theme() == 3, "the next start brings it back");
+        CHECK(themePalette(1).bg != themePalette(0).bg && themePalette(2).tD[0] != themePalette(2).t[0], "the themes differ and have deep tints");
+    }
     sequencerPagesTest();
     {   // roles: Shift + Rec skips the question; Audio leaves the pads alone
         FakeHal hal;

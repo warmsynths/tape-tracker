@@ -1629,7 +1629,7 @@ void App::resampleJog(int delta)
 
 int App::deviceRowCount(int g) const
 {
-    static const int n[9] = { 3, 1, 1, 1, 3, 9, 7, 2, 3 };
+    static const int n[9] = { 3, 1, 1, 1, 4, 9, 7, 2, 3 };
     if (g == 7) return 1 + (fwCount > 0 ? fwCount : 1);
     return n[g < 0 || g > 8 ? 0 : g];
 }
@@ -1685,6 +1685,11 @@ void App::deviceRow(int g, int r, char* name, char* value, char* help, int size)
             {
                 n = "Waveforms"; fmt(value, size, "%s", set.waveBitmap ? "Bitmaps" : "Columns");
                 h = "Bitmaps draw each waveform once in the screen chip and are lighter and finer. Columns are the fallback.";
+            }
+            else if (r == 3)
+            {
+                n = "Theme"; fmt(value, size, "%s", themeName(set.theme));
+                h = "The colours of every screen: Dusk, Midnight, Ember, Moss, Neon, or the Tracker's own. Kept on the card.";
             }
             else
             {
@@ -1789,6 +1794,7 @@ void App::deviceChange(int g, int r, int delta)
         case 4:
             if (r == 0) step(Dev::Brightness, 0, 2, 1);
             else if (r == 2) { set.waveBitmap = !set.waveBitmap; for (int t = 0; t < 4; t++) waveDirty[t] = true; padWaveFor = -1; editWaveDirty = true; refresh(true); }
+            else if (r == 3) setTheme(clampi(set.theme + d, 0, kThemeCount - 1));
             else set.homeGrid = (uint8_t)clampi(set.homeGrid + d, 0, 3); break;
         case 5:
             if (r == 0) set.windowIdx = (uint8_t)clampi(set.windowIdx + d, 0, 4);

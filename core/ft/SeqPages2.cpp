@@ -54,10 +54,12 @@ void drawF(Pen& p, const Palette& pal, const F* f, int n, int y, int focus, int 
     }
 }
 
+const char* fit(Pen& p, const char* s, int font, int maxW, char* out, int cap);
+
 void foot(Pen& p, const Palette& pal, const char* s)
 {
-    p.rect(0, 396, 800, 1, pal.frame);
-    p.text(14, 407, s, F14, pal.text);
+    char buf[160];
+    p.text(16, 410, fit(p, s, F14, 768, buf, sizeof buf), F14, pal.text);
 }
 
 const char* fit(Pen& p, const char* s, int font, int maxW, char* out, int cap)
