@@ -42,6 +42,11 @@ void App::readyReset(int t, bool withSeq)
     rd.hear = m;
 }
 
+void App::trackLabel(int t, char* out, int size) const
+{
+    if (set.roleFlow && roleChosen[t & 3]) fmt(out, size, "%s", roleName((int)trackRole[t & 3])); else fmt(out, size, "Track %d", (t & 3) + 1);
+}
+
 void App::readyOpen()
 {
     readyReset(session.selected(), true);
@@ -267,7 +272,7 @@ void App::drawReady(Pen& p)
     p.dot(x + 30, y + 30, 14, td);
     { char n[2] = { (char)('1' + t), 0 }; p.textMid(x + 16, 28, y + 21, n, F14B, c.bg); }
     char name[24];
-    if (set.roleFlow) fmt(name, sizeof name, "%s", roleName((int)trackRole[t])); else fmt(name, sizeof name, "Track %d", t + 1);
+    trackLabel(t, name, sizeof name);
     p.text(x + 54, y + 20, name, F17B, c.text);
     {
         const char* chip = kept ? "Take kept" : (busy ? (countingIn ? "Count-in" : "Recording") : "Ready");
@@ -436,7 +441,7 @@ void App::drawReady(Pen& p)
             if (i < 4) fill = c.tD[i]; else if (i == 4) fill = c.tD[2];
             p.pill(bx, by, 88, 28, on ? fill : c.panel);
             char lb[16], fb[16];
-            if (i < 4) fmt(lb, sizeof lb, "%d %s", i + 1, set.roleFlow ? roleName((int)trackRole[i]) : "Track"); else if (i == 4) fmt(lb, sizeof lb, "Sequencer"); else fmt(lb, sizeof lb, "Click");
+            if (i < 4) { char tl2[16]; trackLabel(i, tl2, sizeof tl2); fmt(lb, sizeof lb, "%d %s", i + 1, tl2); } else if (i == 4) fmt(lb, sizeof lb, "Sequencer"); else fmt(lb, sizeof lb, "Click");
             p.textMid(bx, 88, by + 5, fitr(p, lb, F14B, 80, fb, sizeof fb), F14B, on ? c.bg : c.dim);
             if (rd.hearFocus && rd.hearIdx == i) { p.ring(bx - 2, by - 2, 92, 32, c.text); p.ring(bx - 1, by - 1, 90, 30, c.text); }
             slot++;
@@ -558,6 +563,16 @@ void App::drawLoopEdit(Pen& p)
     const int ax = L ? X0 + (int)((uint64_t)W * loopA / L) : X0, bx2 = L ? X0 + (int)((uint64_t)W * loopB / L) : X0 + W;
     const uint32_t tint = c.tD[session.selected()];
     p.g.alpha(60); p.round(ax, Y + 44, bx2 - ax, 90, tint, 12); p.g.alpha(255);
+    {
+        const Lane& wl = model.lane[session.selected()];
+        if (wl.waveCount > 0)
+        {
+            uint8_t hh[120];
+            for (int i = 0; i < wl.waveCount; i++) hh[i] = (uint8_t)(2 + (wl.wave[i] * 80) / 255);
+            p.g.color(tint);
+            p.g.bars(X0, Y + 89, W / wl.waveCount, W / wl.waveCount - 1 > 1 ? W / wl.waveCount - 1 : 1, hh, wl.waveCount);
+        }
+    }
     // the dimmed parts outside
     p.g.alpha(110); if (ax > X0) p.round(X0, Y + 44, ax - X0, 90, c.bg, 12); if (bx2 < X0 + W) p.round(bx2, Y + 44, X0 + W - bx2, 90, c.bg, 12); p.g.alpha(255);
     // handles

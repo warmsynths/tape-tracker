@@ -1,5 +1,6 @@
 // FX1: reverb and delay sends (C6). FX2: the live filter (C7).
 #include "App.h"
+#include "Roles.h"
 #include "Pen.h"
 #include "MiniFmt.h"
 
@@ -31,13 +32,24 @@ void App::fxKey(int k)
     switch (k)
     {
         case kB1:
-            c.reverbOn = !c.reverbOn;
-            if (c.reverbOn) hal.bank().fx.init(hal.fxMemory());
+            // a first press picks the effect, a second one switches it on or off
+            if (fxBlock != 0) { fxBlock = 0; fxRow = 0; }
+            else { c.reverbOn = !c.reverbOn; if (c.reverbOn) hal.bank().fx.init(hal.fxMemory()); }
             break;
         case kB2:
-            c.delayOn = !c.delayOn;
-            if (c.delayOn) hal.bank().fx.init(hal.fxMemory());
+            if (fxBlock != 1) { fxBlock = 1; fxRow = 0; }
+            else { c.delayOn = !c.delayOn; if (c.delayOn) hal.bank().fx.init(hal.fxMemory()); }
             break;
+        case kB3: open(Screen::Filter); return;
+        case kB4: mRow = 0; open(Screen::Master); return;
+        case kB7:
+        {
+            // put the chosen effect's settings and its sends back
+            SendFxCfg d;
+            if (fxBlock == 0) { c.reverbSize = d.reverbSize; c.reverbDamp = d.reverbDamp; c.reverbReturn = d.reverbReturn; for (int t = 0; t < 4; t++) hal.bank().cfg[t].sendReverb = 0; }
+            else { c.delayDiv = d.delayDiv; c.delayFeedback = d.delayFeedback; c.delayTone = d.delayTone; c.delayReturn = d.delayReturn; for (int t = 0; t < 4; t++) hal.bank().cfg[t].sendDelay = 0; }
+            break;
+        }
         case kLeft: fxBlock = 0; fxRow = clampv(fxRow, 0, 3 + 3); break;
         case kRight: fxBlock = 1; break;
         case kUp: fxRow = clampv(fxRow - 1, 0, settings + 3); break;
@@ -80,66 +92,102 @@ void App::fxJog(int delta)
 
 void App::drawFx(Pen& p)
 {
-    p.topBar(model);
-    const SendFxCfg& c = hal.bank().fx.cfg;
-    for (int b = 0; b < 2; b++)
+    const Palette& pc = pal;
+    p.topBar(model, true, "Effects");
+    SendFxCfg& c = hal.bank().fx.cfg;
+    LiveFilterCfg& lf = liveFilter();
+    const LofiCfg& lo = hal.lofi().cfg;
+    const uint32_t rate = hal.sampleRate() ? hal.sampleRate() : 44100;
+    const int ms = (int)((uint64_t)c.delayFrames * 1000 / rate);
+    // the four effects, like pedals on a board
+    for (int i = 0; i < 4; i++)
     {
-        const bool on = b == 0 ? c.reverbOn : c.delayOn;
-        const int x = 14 + b * 392, w = 380;
-        const uint32_t ink = on ? pal.text : pal.dim;
-        p.text(x + 4, 42, b == 0 ? "Reverb" : "Delay", F17B, ink);
-        if (on) { p.card(x + 100, 44, 34, 20, pal.meter); p.text(x + 109, 47, "ON", F12, pal.bg); }
-        else { p.frame(x + 100, 44, 34, 20, pal.dim); p.text(x + 107, 47, "OFF", F12, pal.dim); }
-        const int settings = b == 0 ? 3 : 4;
-        for (int r = 0; r < settings; r++)
-        {
-            const int y = 72 + r * 42;
-            const bool focus = fxBlock == b && fxRow == r;
-            p.cell(x, y, w, 38, focus, pal.panel);
-            static const char* const rn[2][4] = { { "Size", "Damp", "Return", "" }, { "Time", "Feedback", "Tone", "Return" } };
-            p.text(x + 12, y + 6, rn[b][r], F14, ink);
-            char v[32];
-            int frac = 0;
-            if (b == 0)
-            {
-                frac = r == 0 ? c.reverbSize : r == 1 ? c.reverbDamp : c.reverbReturn;
-                fmt(v, sizeof v, "%d%%", frac);
-            }
-            else if (r == 0)
-            {
-                const int ms = (int)((uint64_t)c.delayFrames * 1000 / (hal.sampleRate() ? hal.sampleRate() : 44100));
-                fmt(v, sizeof v, "%s  %d ms", delayDivName(c.delayDiv), ms);
-                frac = c.delayDiv * 100 / (kDelayDivs - 1);
-            }
-            else
-            {
-                frac = r == 1 ? c.delayFeedback : r == 2 ? c.delayTone : c.delayReturn;
-                fmt(v, sizeof v, "%d%%", frac);
-            }
-            p.textRight(x + w - 12, y + 4, v, F17B, ink);
-            p.rect(x + 12, y + 31, w - 24, 3, pal.track);
-            p.rect(x + 12, y + 31, (w - 24) * frac / 100, 3, on ? pal.text : pal.waveOff);
-        }
-        p.text(x + 4, 252, "Sends", F12, pal.dim);
-        for (int t = 0; t < 4; t++)
-        {
-            const int y = 270 + t * 30;
-            const bool focus = fxBlock == b && fxRow == settings + t;
-            const int v = b == 0 ? hal.bank().cfg[t].sendReverb : hal.bank().cfg[t].sendDelay;
-            p.cell(x, y, w, 27, focus, pal.panel);
-            char n[16];
-            fmt(n, sizeof n, "Track %d", t + 1);
-            p.text(x + 12, y + 5, n, F14, ink);
-            char vv[8];
-            fmt(vv, sizeof vv, "%d%%", v);
-            p.textRight(x + w - 12, y + 5, vv, F14B, ink);
-            p.rect(x + 100, y + 21, 200, 3, pal.track);
-            p.rect(x + 100, y + 21, 2 * v, 3, on ? pal.text : pal.waveOff);
-        }
+        const int x = 16 + i * 194;
+        const bool on = i == 0 ? c.reverbOn : i == 1 ? c.delayOn : i == 2 ? lf.active() : (lo.glueOn || lo.satOn || lo.wowOn || lo.crushOn);
+        const bool sel = i == fxBlock;
+        p.card(x, 46, 186, 96, sel ? mixColor(pc.panel, pc.text, 12) : pc.panel);
+        if (sel) { p.ring(x, 46, 186, 96, pc.text); p.ring(x + 1, 47, 184, 94, pc.text); }
+        p.dot(x + 19, 65, 5, on ? pc.meter : mixColor(pc.panel, pc.text, 25));
+        p.text(x + 30, 57, on ? "on" : "off", F12, on ? pc.text : pc.dim);
+        static const char* const nm[4] = { "Reverb", "Delay", "Filter", "Lo-fi" };
+        p.text(x + 14, 80, nm[i], F17B, pc.text);
+        char v[40], vf[40];
+        if (i == 0) fmt(v, sizeof v, "Size %d%%", (int)c.reverbSize);
+        else if (i == 1) fmt(v, sizeof v, "%s - %d ms", delayDivName(c.delayDiv), ms);
+        else if (i == 2) fmt(v, sizeof v, "%s", lf.active() ? "sweeping" : "open");
+        else fmt(v, sizeof v, "%s", on ? "master on" : "master off");
+        int n = 0; while (v[n] && n < 38) { vf[n] = v[n]; n++; } vf[n] = 0;
+        while (n > 0 && p.width(vf, F14) > 160) vf[--n] = 0;
+        p.text(x + 14, 108, vf, F14, on ? pc.text : pc.dim);
     }
-    p.text(14, 412, "Left and Right: Reverb or Delay. Up and Down: the settings, then each track's send. Jog changes it.", F14, pal.text);
-    const char* l[8] = { "Reverb", "Delay", "", "", "", "", "", "Back" };
-    p.buttons(l, (uint8_t)((c.reverbOn ? 1 : 0) | (c.delayOn ? 2 : 0)));
+    // the chosen effect
+    const int b = fxBlock;
+    const bool on = b == 0 ? c.reverbOn : c.delayOn;
+    const int settings = b == 0 ? 3 : 4;
+    p.text(16, 160, b == 0 ? "Reverb" : "Delay", F17B, pc.text);
+    p.text(b == 0 ? 96 : 84, 162, b == 0 ? "A room around the sends. Size and damping shape the tail." : "Echoes that follow the tempo. Feedback sets how long they ring.", F14, pc.dim);
+    int y = 194;
+    auto bar = [&](int row, const char* label, int frac, const char* val) {
+        const bool foc = fxRow == row;
+        if (foc) p.card(8, y - 6, 784, 32, mixColor(pc.bg, pc.text, 8));
+        p.text(16, y, label, F14B, pc.text);
+        p.round(110, y + 6, 360, 6, mixColor(pc.bg, pc.text, 22), 3);
+        if (frac > 0) p.round(110, y + 6, 360 * frac / 100 > 6 ? 360 * frac / 100 : 6, 6, on ? pc.text : pc.waveOff, 3);
+        p.text(484, y, val, F14B, on ? pc.text : pc.dim);
+        if (foc) { p.ring(8, y - 6, 784, 32, pc.text); }
+        y += 34;
+    };
+    char v[32];
+    if (b == 0)
+    {
+        fmt(v, sizeof v, "%d%%", (int)c.reverbSize); bar(0, "Size", c.reverbSize, v);
+        fmt(v, sizeof v, "%d%%", (int)c.reverbDamp); bar(1, "Damp", c.reverbDamp, v);
+        fmt(v, sizeof v, "%d%%", (int)c.reverbReturn); bar(2, "Return", c.reverbReturn, v);
+    }
+    else
+    {
+        // time: five divisions round the chosen one
+        p.text(16, y + 8, "Time", F14B, pc.text);
+        int first = c.delayDiv - 2;
+        if (first < 0) first = 0;
+        if (first > kDelayDivs - 5) first = kDelayDivs - 5;
+        for (int i = 0; i < 5; i++)
+        {
+            const int x = 110 + i * 102, idx = first + i;
+            const bool sel = idx == c.delayDiv;
+            p.pill(x, y, 96, 34, sel ? pc.text : pc.panel);
+            p.textMid(x, 96, y + 8, delayDivName(idx), F14B, sel ? pc.bg : pc.text);
+        }
+        if (fxRow == 0) { p.ring(8, y - 4, 784, 42, pc.text); }
+        y += 42;
+        fmt(v, sizeof v, "%d%%", (int)c.delayFeedback); bar(1, "Feedback", c.delayFeedback * 100 / 95, v);
+        fmt(v, sizeof v, "%d%%", (int)c.delayTone); bar(2, "Tone", c.delayTone, v);
+        fmt(v, sizeof v, "%d%%", (int)c.delayReturn); bar(3, "Return", c.delayReturn, v);
+    }
+    // the sends of each track
+    const int sy = b == 0 ? 318 : 346;
+    p.text(16, sy, "Sends", F14B, pc.text);
+    for (int t = 0; t < 4; t++)
+    {
+        const int x = 110 + t * 170;
+        const int val = b == 0 ? hal.bank().cfg[t].sendReverb : hal.bank().cfg[t].sendDelay;
+        const bool foc = fxRow == settings + t;
+        char n[24];
+        { char tl2[16]; trackLabel(t, tl2, sizeof tl2); fmt(n, sizeof n, "%d %s", t + 1, tl2); }
+        p.text(x, sy - 2, n, F12, pc.dim);
+        p.round(x, sy + 20, 120, 6, mixColor(pc.bg, pc.text, 22), 3);
+        if (val > 0) p.round(x, sy + 20, 120 * val / 100 > 6 ? 120 * val / 100 : 6, 6, pc.tD[t], 3);
+        char vv[8]; fmt(vv, sizeof vv, "%d%%", val);
+        p.text(x + 126, sy + 14, vv, F12, pc.text);
+        if (foc) { p.ring(x - 6, sy - 6, 168, 40, pc.text); }
+    }
+    char s1[120], s2[120];
+    fmt(s1, sizeof s1, "%s is %s%s. Jog changes the focused row.", b == 0 ? "Reverb" : "Delay", on ? "on" : "off", lf.active() ? ", Filter is sweeping" : "");
+    fmt(s2, sizeof s2, "Press an effect key twice to switch it on or off. Filter and Lo-fi open their own pages.");
+    p.text(16, 384 + 8, s1, F14, pc.text);
+    p.text(16, 406 + 4, s2, F12, pc.dim);
+    const char* l[8] = { "Reverb", "Delay", "Filter", "Lo-fi", "", "", "Reset", "Back" };
+    p.buttons(l, (uint8_t)((b == 0 ? 1 : 2) | (c.reverbOn && b != 0 ? 0 : 0)));
 }
 
 //--------------------------------------------------------------------------------------------

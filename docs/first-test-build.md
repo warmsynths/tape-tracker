@@ -514,3 +514,13 @@ Build: FLASH 67.39%, RAM 80.06%, external RAM 92.79%.
 - **While recording and after:** the same screen shows the take growing, Stop and Undo, then "Take kept" with Rec again, Undo and Done.
 - **Loop region:** Shift + Insert (the action menu), B4 Loop. Four keys move the start and end handles by a 16th, Start here and End here use the playhead, Whole loop clears it. The player plays only that part. Recording always uses the whole loop. Not yet saved with the project.
 - Not verified on the device: the player region (new code in the audio node), the whole-chain load readout from FT81, all of the above on real audio. The firmware has not been built since FT80.
+
+## FT84: Bloom on mixer, effects, roles, editor, projects, chords, sound (emulator only so far)
+
+- **Mixer:** one row per track (level with a live meter, pan, reverb and delay sends), the master on its own strip. Up/Down pick the track, Left/Right the control, B3 Level, B4 Pan, B5 switches the right-hand controls between sends and tone/EQ, B6 Effects, B7 Reset.
+- **Effects:** four pedal tiles (Reverb, Delay, Filter, Lo-fi). B1 and B2 pick Reverb or Delay and press again to switch on or off. B3 opens the Filter page, B4 the Lo-fi master page. Delay time is a row of pills.
+- **Roles:** coloured role cards, Track N is empty sentence. The pad maps of Bass, Melody and Drums use the track hue (root in the full colour).
+- **Part editor, Projects:** Bloom tiles, start and end pills on the waveform, the open project's four tracks on the right.
+- **Chords:** a keyboard shows the sounding notes (root deep), the chord's job and where it wants to go; B5 opens Harmony (key, scale, style, voicing, octave, humanise as rows of pads). Sound shows the knobs as bars.
+- **Themes:** Device settings, Display, Theme.
+- Not redone (Bloom has no design for them): Device settings, Tempo, Input, Glitch, Master, Filter, Load samples, Pad sample, Resample, Pads, Memory, Export, Sets, Calibrate, Sound advanced, name entry, popups, and my drum pages Voice, MIDI, Patterns, Chain, Print, Info.

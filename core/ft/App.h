@@ -48,7 +48,7 @@ enum Key
 
 enum class Screen : uint8_t
 {
-    Main, Tempo, Editor, Glitch, Master, Input, Project, NameEntry, Settings, Export, Pads, Memory, Mixer, PadSample, Load, Resample, Device, Chords, Sound, SoundAdv, Calibrate, Sets, Play, Fx, Filter, Role, RoleSound, ArmLevel, Seq, SeqStep, SeqLib, SeqInfo, SeqVoice, SeqHuman, SeqMidi, SeqPat, SeqChain, SeqPrint, RecReady, LoopEdit
+    Main, Tempo, Editor, Glitch, Master, Input, Project, NameEntry, Settings, Export, Pads, Memory, Mixer, PadSample, Load, Resample, Device, Chords, Sound, SoundAdv, Calibrate, Sets, Play, Fx, Filter, Role, RoleSound, ArmLevel, Seq, SeqStep, SeqLib, SeqInfo, SeqVoice, SeqHuman, SeqMidi, SeqPat, SeqChain, SeqPrint, RecReady, LoopEdit, Harmony
 };
 
 enum class Popup : uint8_t
@@ -423,6 +423,11 @@ class App
     bool hearSeqWait = false, hearSeqOn = false;
     uint32_t loopA = 0, loopB = 0; // the loop region in frames; equal: the whole loop
     int8_t loopHandle = 0;
+    int harmRow = 0;
+    void harmonyKey(int k);
+    void harmonyJog(int delta);
+    void drawHarmony(class Pen& p);
+    void trackLabel(int t, char* out, int size) const; // the role's name once chosen, else Track N
     void readyReset(int t, bool withSeq);
     void readyOpen();
     bool readyHearAvailable(int idx) const;
@@ -602,6 +607,7 @@ class App
     int fwCount = 0, fwSel = 0;
     bool fwUpdating = false, fwInstalled = false, fwSavedFirst = false;
     uint32_t fwStartMs = 0;
+    int mxView = 0;               // mixer: 0 level, pan and the sends; 1 level, tone and the two shelves
     int mxTrack = 0, mxField = 0; // mixer: the column and the control in focus (0 level, 1 pan, 2 tone)
     void drawPopup(class Pen& p);
     void showPopup(Popup kind, int arg = 0);

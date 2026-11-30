@@ -132,43 +132,62 @@ void App::roleSoundKey(int k)
 
 void App::drawRole(Pen& p)
 {
-    p.topBar(model);
-    p.text(14, 42, "What do you want to record?", F17B, pal.text);
-    p.text(14, 70, "The pads change to fit. Each role starts with a sound you can change next.", F14, pal.dim);
+    const Palette& c = pal;
+    p.topBar(model, true, "Record");
+    char h1[60];
+    fmt(h1, sizeof h1, "Track %d is empty. What will you record?", session.selected() + 1);
+    p.text(16, 48, h1, F17B, c.text);
+    p.text(16, 72, "Pick a role and the pads change to suit it. You can change it later.", F14, c.dim);
+    // the role's colour: chords, bass, melody and drums take track colours; audio is plain
+    static const int hue[kRoleCount] = { 0, 1, 3, 2, -1 };
     for (int i = 0; i < kRoleCount; i++)
     {
-        const int x = 14 + i * 154, y = 110, w = 146, h = 210;
-        const bool last = i == (int)lastRole;
-        p.card(x, y, w, h, last ? pal.sel : pal.panel);
-        if (last) p.rect(x + 8, y, w - 16, 2, pal.text);
-        p.text(x + 12, y + 14, roleName(i), F17B, pal.text);
-        p.text(x + 12, y + 44, roleTag(i), F12, pal.dim);
-        // what the pads become: the blurb in short lines
+        const int x = 16 + i * 155, y = 104;
+        const bool on = i == (int)lastRole;
+        const int hh = hue[i];
+        const uint32_t light = hh >= 0 ? c.tL[hh] : mixColor(c.bg, c.text, 10);
+        const uint32_t deep = hh >= 0 ? c.tD[hh] : c.text;
+        const uint32_t mid = hh >= 0 ? c.t[hh] : c.text;
+        p.card(x, y, 148, 220, on ? light : c.panel);
+        if (on) { p.ring(x, y, 148, 220, deep); p.ring(x + 1, y + 1, 146, 218, deep); }
+        p.round(x + 14, y + 16, 28, 6, mid, 3);
+        p.text(x + 14, y + 30, roleName(i), F17B, c.text);
+        p.text(x + 14, y + 62, "Pads", F12, c.dim);
+        char f1[40];
+        const char* tag = roleTag(i);
+        p.text(x + 14, y + 78, tag, F14B, c.text);
+        // what the pads become, in short lines
         {
-            const char* b = roleBlurb(i);
+            const char* bl = roleBlurb(i);
             char line[24];
-            int n = 0, ly = y + 70;
-            for (const char* c = b;; c++)
+            int n = 0, ly = y + 100;
+            for (const char* q = bl;; q++)
             {
-                const bool end = *c == 0;
-                if ((end || *c == ' ') && n >= 12) { line[n] = 0; p.text(x + 12, ly, line, F12, pal.text); ly += 16; n = 0; if (end) break; continue; }
-                if (end) { if (n > 0) { line[n] = 0; p.text(x + 12, ly, line, F12, pal.text); } break; }
-                if (n < 22) line[n++] = *c;
+                const bool end = *q == 0;
+                if ((end || *q == ' ') && n >= 12) { line[n] = 0; p.text(x + 14, ly, line, F12, c.dim); ly += 15; n = 0; if (end) break; continue; }
+                if (end) { if (n > 0) { line[n] = 0; p.text(x + 14, ly, line, F12, c.dim); } break; }
+                if (n < 22) line[n++] = *q;
             }
         }
+        p.text(x + 14, y + 166, "Sound", F12, c.dim);
         char snd[40];
-        if (i == (int)TrackRole::Audio) fmt(snd, sizeof snd, "Input setup: Shift + B4");
+        if (i == (int)TrackRole::Audio) fmt(snd, sizeof snd, "Input");
         else fmt(snd, sizeof snd, "%s", roleSoundName((TrackRole)i, roleSound[i]));
-        p.text(x + 12, y + h - 28, snd, F12, pal.dim);
+        int sn = 0; while (snd[sn] && sn < 38) { f1[sn] = snd[sn]; sn++; } f1[sn] = 0;
+        while (sn > 0 && p.width(f1, F14B) > 120) f1[--sn] = 0;
+        p.text(x + 14, y + 182, f1, F14B, c.text);
+        char kb[6]; fmt(kb, sizeof kb, "B%d", i + 1);
+        p.text(x + 14, y + 196, kb, F14B, deep);
     }
-    p.text(14, 412, "Choose a role. Shift + Rec skips this and records with the last one.", F14, pal.text);
+    p.text(16, 344, "The pads change to fit the role, and the sound loads with it. Drums open the sequencer.", F14, c.text);
+    p.text(16, 368, "Shift + Rec skips this and arms with the last role and sound.", F12, c.dim);
     const char* l[8] = { "Chords", "Bass", "Melody", "Drums", "Audio", "", "", "Cancel" };
     p.buttons(l, (uint8_t)(1u << (int)lastRole));
 }
 
 void App::drawRoleSound(Pen& p)
 {
-    p.topBar(model);
+    p.topBar(model, true, "Record");
     const TrackRole r = selectedRole();
     char t[40];
     fmt(t, sizeof t, "%s: choose the sound", roleName((int)r));
@@ -183,8 +202,7 @@ void App::drawRoleSound(Pen& p)
         const int idx = first + i, id = roleSoundId(r, idx);
         const int y = 76 + i * 26;
         const bool focus = idx == roleList;
-        p.rect(14, y, 360, 24, focus ? pal.sel : pal.panel);
-        if (focus) p.rect(14, y, 360, 2, pal.text);
+        p.card(14, y, 360, 24, focus ? pal.sel : pal.panel);
         p.text(26, y + 4, roleSoundName(r, id), focus ? F14B : F14, pal.text);
         p.textRight(362, y + 6, r == TrackRole::Drums ? DrumKit::kitStyle(id) : synthPreset(id).kind, F12, pal.dim);
     }
@@ -480,6 +498,7 @@ void App::drawRolePad(Pen& p, int pad, int px, int py, int pw, int ph)
     int font = F14;
     bool stroke = false, chosen = false;
     char caption[12] = "";
+    const int hue = r == TrackRole::Bass ? 1 : r == TrackRole::Melody ? 3 : r == TrackRole::Drums ? 2 : 0;
     uint8_t chord[kMaxChordNotes];
     const int count = roleCurrentChord(chord);
     switch (rp.kind)
@@ -494,8 +513,9 @@ void App::drawRolePad(Pen& p, int pad, int px, int py, int pw, int ph)
             for (int i = 0; i < count; i++) if (chord[i] % 12 == note % 12) tone = true;
             font = tone ? F17B : F17;
             ink = tone ? pal.text : pal.dim;
-            stroke = tone;
-            if (held) { fill = pal.text; ink = pal.bg; stroke = false; }
+            if (tone) fill = pal.tL[hue];
+            if (count > 0 && chord[0] % 12 == note % 12) { fill = pal.t[hue]; ink = pal.bg; }
+            if (held) { fill = pal.tD[hue]; ink = pal.bg; }
             break;
         }
         case RoleKind::Kit:
@@ -503,7 +523,7 @@ void App::drawRolePad(Pen& p, int pad, int px, int py, int pw, int ph)
             chosen = rp.index == roleSound[(int)TrackRole::Drums];
             font = chosen ? F14B : F14;
             ink = chosen ? pal.marker : pal.dim;
-            if (chosen) fill = pal.sel;
+            if (chosen) fill = pal.tL[hue];
             break;
         case RoleKind::Rate:
         {
@@ -511,7 +531,7 @@ void App::drawRolePad(Pen& p, int pad, int px, int py, int pw, int ph)
             fmt(name, sizeof name, "%s", rn[rp.index & 3]);
             chosen = drumRate == rp.index || drumRateHeld == rp.index;
             font = chosen ? F14B : F14;
-            if (chosen) { fill = pal.sel; ink = pal.marker; }
+            if (chosen) { fill = pal.tL[hue]; ink = pal.text; }
             else ink = pal.dim;
             break;
         }
@@ -519,7 +539,8 @@ void App::drawRolePad(Pen& p, int pad, int px, int py, int pw, int ph)
             fmt(name, sizeof name, "%s", DrumKit::voiceName(rp.index));
             for (int i = 0; name[i] != 0; i++) if (name[i] == ' ' && name[i + 1] == 'a') { name[i] = 0; fmt(caption, sizeof caption, "alt"); break; } // "Kick alt": the word, and alt under it
             font = F14B;
-            if (held) { fill = pal.text; ink = pal.bg; }
+            fill = held ? pal.t[hue] : pal.tL[hue];
+            ink = held ? pal.bg : pal.text;
             break;
         case RoleKind::Func:
         {
@@ -551,7 +572,8 @@ void App::drawRolePad(Pen& p, int pad, int px, int py, int pw, int ph)
                 if (n >= 0) { char nm[8]; noteLabel(n, nm, sizeof nm); static const char* const pcs[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }; fmt(caption, sizeof caption, "%s", pcs[n % 12]); (void)nm; }
             }
             font = on || held ? F14B : F14;
-            if (on || held) { fill = pal.sel; ink = (on && !held) ? pal.marker : pal.text; }
+            fill = mixColor(pal.bg, pal.text, 7);
+            if (on || held) { fill = on ? pal.text : mixColor(pal.bg, pal.text, 22); ink = on ? pal.bg : pal.text; }
             break;
         }
         default: break;
@@ -562,6 +584,5 @@ void App::drawRolePad(Pen& p, int pad, int px, int py, int pw, int ph)
     p.textMid(px, pw, ty, name, font, ink);
     if ((usedPads[session.selected() & 3] >> pad) & 1) p.rect(px + pw - 9, py + 4, 5, 5, held ? pal.bg : pal.marker);
     if (caption[0] != 0) p.textMid(px, pw, py + ph - 18, caption, F12, pal.dim);
-    else if (stroke) p.rect(px + pw / 2 - 11, py + ph - 12, 22, 4, lastFamily >= 0 ? pal.t[lastFamily] : pal.dim);
 }
 } // namespace ft

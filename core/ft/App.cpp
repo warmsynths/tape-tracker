@@ -183,7 +183,7 @@ void App::key(int k)
         // Play and Stop work on the pages that sit beside the recorder
         const bool transport = current == Screen::Glitch || current == Screen::Master || current == Screen::Editor ||
                                current == Screen::Input || current == Screen::Pads || current == Screen::Memory || current == Screen::Mixer || current == Screen::PadSample || current == Screen::Load || current == Screen::Resample ||
-                               current == Screen::Settings || current == Screen::Chords || current == Screen::Sound || current == Screen::SoundAdv || current == Screen::Sets || current == Screen::Fx || current == Screen::Filter;
+                               current == Screen::Settings || current == Screen::Chords || current == Screen::Harmony || current == Screen::Sound || current == Screen::SoundAdv || current == Screen::Sets || current == Screen::Fx || current == Screen::Filter;
         if (transport && k == kPlay) { togglePlay(); refresh(true); return; }
         if (transport && k == kStop) { pressStop(); refresh(true); return; }
         keyScreen(k);

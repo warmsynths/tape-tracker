@@ -1,6 +1,7 @@
 // Drawing of the pages (every screen except the main one) into a Canvas, laid out exactly as
 // in the design (docs/design, frames 4.2 to 4.13). Coordinates are the design's.
 #include "App.h"
+#include "Roles.h"
 #include "Pen.h"
 #include "loop_fill.h"
 #include "BuildId.h"
@@ -94,6 +95,7 @@ void App::buildPage()
         case Screen::SeqPrint: drawSeqPrint(p); break;
         case Screen::RecReady: drawReady(p); break;
         case Screen::LoopEdit: drawLoopEdit(p); break;
+        case Screen::Harmony: drawHarmony(p); break;
         case Screen::Calibrate: drawCalibrate(p); break;
         case Screen::Sets: drawSets(p); break;
         case Screen::SoundAdv: drawSoundAdv(p); break;
@@ -168,7 +170,8 @@ void App::drawTempo(Pen& p)
 // 4.4 Part Editor
 void App::drawEditor(Pen& p)
 {
-    heading(p, model, "Part Editor");
+    p.topBar(model, true, "Edit");
+    const uint32_t td = pal.tD[editTrack & 3], tl = pal.tL[editTrack & 3];
     const TrackCfg& c = hal.bank().cfg[editTrack];
     const uint32_t rate = hal.sampleRate();
     const uint32_t loop = session.loopFrames();
@@ -184,8 +187,8 @@ void App::drawEditor(Pen& p)
 
     // waveform, zoomed around the field being edited
     if (editWaveDirty) const_cast<App*>(this)->computeEditWave();
-    p.rect(20, 64, 760, 200, pal.waveBg);
-    p.g.color(pal.wave);
+    p.card(20, 64, 760, 200, tl);
+    p.g.color(td);
     if (set.waveBitmap) p.g.mask(kPageMaskSlot, 20, 64, kPageMaskW, kPageMaskH);
     else
     {
@@ -213,25 +216,40 @@ void App::drawEditor(Pen& p)
         }
         const uint32_t end = c.trimEnd > loop ? loop : c.trimEnd;
         const int x0 = xOf(c.trimStart), x1 = xOf(end);
+        p.g.alpha(170);
         p.rect(20, 64, x0 - 20 > 0 ? x0 - 20 : 0, 200, pal.bg);
         p.rect(x1, 64, 780 - x1 > 0 ? 780 - x1 : 0, 200, pal.bg);
-        if (c.trimStart >= ws && c.trimStart <= ws + span) p.rect(x0, 64, 2, 200, pal.marker);
-        if (end >= ws && end <= ws + span) p.rect(x1 - 2, 64, 2, 200, pal.marker);
-        if (c.fadeIn > 0 && c.trimStart + c.fadeIn <= ws + span && c.trimStart + c.fadeIn >= ws) p.rect(xOf(c.trimStart + c.fadeIn), 64, 1, 200, pal.marker);
-        if (c.fadeOut > 0 && end > c.fadeOut && end - c.fadeOut >= ws && end - c.fadeOut <= ws + span) p.rect(xOf(end - c.fadeOut), 64, 1, 200, pal.marker);
+        p.g.alpha(255);
+        if (c.trimStart >= ws && c.trimStart <= ws + span) { p.rect(x0, 60, 3, 208, pal.text); p.pill(x0, 268, 46, 18, pal.text); p.textMid(x0, 46, 270, "start", F12, pal.bg); }
+        if (end >= ws && end <= ws + span) { p.rect(x1 - 3, 60, 3, 208, pal.text); p.pill(x1 - 40, 268, 40, 18, pal.text); p.textMid(x1 - 40, 40, 270, "end", F12, pal.bg); }
+        if (c.fadeIn > 0 && c.trimStart + c.fadeIn <= ws + span && c.trimStart + c.fadeIn >= ws) p.rect(xOf(c.trimStart + c.fadeIn), 64, 2, 24, td);
+        if (c.fadeOut > 0 && end > c.fadeOut && end - c.fadeOut >= ws && end - c.fadeOut <= ws + span) p.rect(xOf(end - c.fadeOut), 64, 2, 24, td);
     }
-    p.text(30, 247, "Loop start", F12, pal.dim);
-    p.textRight(774, 247, "Loop end", F12, pal.dim);
 
     const int32_t off = userOffset[editTrack];
     const int offMs = (int)((off < 0 ? -(int64_t)off : (int64_t)off) * 1000 / (int)rate);
     if (set.loopOnce) fmt(b, sizeof b, "Offset %s%d ms. In Play once, anything past the Loop end is cut off.", off < 0 ? "-" : "+", offMs);
     else fmt(b, sizeof b, "Offset %s%d ms. In Repeat, the end of the Part wraps to the start.", off < 0 ? "-" : "+", offMs);
-    p.text(14, 272, b, F14, pal.text);
+    p.text(16, 290, b, F14, pal.text);
     fmt(b, sizeof b, "Undo steps: %d", editHist);
-    p.textRight(786, 274, b, F12, pal.dim);
+    p.textRight(784, 292, b, F12, pal.dim);
 
-    const char* names[6] = { "Trim start", "Trim end", "Fade in", "Fade out", "Normalize", "Offset" };
+    char nameN[28], nameO[28];
+    {
+        const int16_t* dd = partData[editTrack];
+        const uint16_t pk = (dd != nullptr && loop > 0) ? loopPeakBlock(dd, loop, 0, (int)loop) : 0;
+        fmt(nameN, sizeof nameN, "Normalize - peak %d dB", pk > 0 ? ampToDb((float)pk * c.gain / 32768.0f) : -60);
+        nameO[0] = 0;
+        if (loop > 0 && session.bars() > 0)
+        {
+            const int32_t beat16 = (int32_t)(loop / ((uint32_t)session.bars() * 16));
+            const int64_t thou = beat16 > 0 ? ((int64_t)off * 1000) / ((int64_t)beat16 * 16) : 0;
+            const int64_t aa = thou < 0 ? -thou : thou;
+            fmt(nameO, sizeof nameO, "Offset - %s%d.%03d bars", thou < 0 ? "-" : "+", (int)(aa / 1000), (int)(aa % 1000));
+        }
+        else fmt(nameO, sizeof nameO, "Offset");
+    }
+    const char* names[6] = { "Trim start", "Trim end", "Fade in", "Fade out", nameN, nameO };
     char v[6][24];
     ms(v[0], 24, c.trimStart, rate);
     ms(v[1], 24, (c.trimEnd > loop ? loop : c.trimEnd), rate);
@@ -241,26 +259,11 @@ void App::drawEditor(Pen& p)
     fmt(v[5], 24, "%s%d ms", off < 0 ? "-" : "+", offMs);
     for (int i = 0; i < 6; i++)
     {
-        const int x = 14 + (i % 3) * 258, y = 296 + (i / 3) * 72;
-        p.cell(x, y, 254, 68, i == editFieldIdx, pal.panel);
-        p.text(x + 12, y + 10, names[i], F12, pal.dim);
-        p.text(x + 12, y + 28, v[i], F17B, pal.text);
-    }
-    // normalize: what pressing B2 would do
-    {
-        const int16_t* d = partData[editTrack];
-        uint16_t pk = (d != nullptr && loop > 0) ? loopPeakBlock(d, loop, 0, (int)loop) : 0;
-        char s[40];
-        fmt(s, sizeof s, "Action - B2 - peak now %d dB", pk > 0 ? ampToDb((float)pk * c.gain / 32768.0f) : -60);
-        p.text(284, 418, s, F12, pal.dim);
-    }
-    if (loop > 0 && session.bars() > 0)
-    {
-        const int32_t beat16 = (int32_t)(loop / ((uint32_t)session.bars() * 16)); // a sixteenth of a bar
-        const int64_t thou = beat16 > 0 ? ((int64_t)off * 1000) / ((int64_t)beat16 * 16) : 0; // thousandths of a bar
-        const int64_t a = thou < 0 ? -thou : thou;
-        fmt(b, sizeof b, "%s%d.%03d bars", thou < 0 ? "-" : "+", (int)(a / 1000), (int)(a % 1000));
-        p.text(662, 396, b, F17, pal.text);
+        const int x = 16 + (i % 3) * 258, y = 312 + (i / 3) * 62;
+        p.card(x, y, 250, 56, i == editFieldIdx ? mixColor(pal.panel, pal.text, 12) : pal.panel);
+        if (i == editFieldIdx) { p.ring(x, y, 250, 56, pal.text); p.ring(x + 1, y + 1, 248, 54, pal.text); }
+        p.text(x + 12, y + 8, names[i], F12, pal.dim);
+        p.text(x + 12, y + 26, v[i], F17B, pal.text);
     }
     const char* l[8] = { "Audition", "Normalize", "Undo", "Redo", set.snapZero ? "Snap 0 on" : "Snap 0 off", "Trim silence", "Cancel", "Done" };
     p.buttons(l, auditioning ? 1 : 0);
@@ -747,90 +750,149 @@ void App::drawFirmwareUpdate(Pen& p)
 
 //--------------------------------------------------------------------------------------------
 // C1 Track mixer (Params button)
+namespace
+{
+// Copies `s` into `out`, cut short (with two dots) so it is at most `maxW` pixels wide
+const char* fitText2(Pen& p, const char* s, int font, int maxW, char* out, int cap)
+{
+    int n = 0;
+    while (s[n] && n < cap - 3) { out[n] = s[n]; n++; }
+    out[n] = 0;
+    if (p.width(out, font) <= maxW) return out;
+    while (n > 0 && p.width(out, font) + p.width("..", font) > maxW) out[--n] = 0;
+    out[n] = '.'; out[n + 1] = '.'; out[n + 2] = 0;
+    return out;
+}
+} // namespace
+
 void App::drawMixer(Pen& p)
 {
-    p.topBar(model);
+    const Palette& c = pal;
+    p.topBar(model, true, "Mix");
     bool anySolo = false;
     for (int t = 0; t < 4; t++) if (hal.bank().cfg[t].solo && session.hasPart(t)) anySolo = true;
+    // the column heads
+    p.text(156, 42, "Level", F12, c.dim);
+    if (mxView == 0)
+    {
+        p.textMid(470, 120, 42, "Pan", F12, c.dim);
+        p.text(610, 42, "Reverb", F12, c.dim);
+        p.text(700, 42, "Delay", F12, c.dim);
+    }
+    else
+    {
+        p.textMid(470, 120, 42, "Tone", F12, c.dim);
+        p.text(610, 42, "Low", F12, c.dim);
+        p.text(700, 42, "High", F12, c.dim);
+    }
+    auto dbText10 = [](char* out, int size, int db10) {
+        const int a = db10 < 0 ? -db10 : db10;
+        if (db10 <= -600) fmt(out, size, "-inf dB"); else fmt(out, size, "%s%d.%d dB", db10 < 0 ? "-" : "", a / 10, a % 10);
+    };
+    auto slider = [&](int x, int y, int w, int centre, int v, int range, uint32_t col) {
+        // a track with a dot: v from -range to +range round the centre line
+        p.round(x, y + 22, w, 6, mixColor(c.bg, c.text, 22), 3);
+        p.rect(x + w / 2 - 1, y + 16, 2, 18, c.dim);
+        (void)centre;
+        p.dot(x + w / 2 + (w / 2 - 8) * v / range, y + 25, 7, col);
+    };
+    auto smallBar = [&](int x, int y, int w, int pct, uint32_t col) {
+        p.round(x, y + 22, w, 6, mixColor(c.bg, c.text, 22), 3);
+        if (pct > 0) p.round(x, y + 22, w * pct / 100 > 6 ? w * pct / 100 : 6, 6, col, 3);
+    };
     for (int t = 0; t < 4; t++)
     {
-        const int x = t * 200;
-        const TrackCfg& c = hal.bank().cfg[t];
+        const TrackCfg& g = hal.bank().cfg[t];
         const bool has = session.hasPart(t);
-        const bool off = !has || c.mute || (anySolo && !c.solo);
+        const bool off = !has || g.mute || (anySolo && !g.solo);
+        const int y = 60 + t * 64;
+        const uint32_t td = c.tD[t], tm = c.t[t], tl = c.tL[t];
         const bool sel = t == mxTrack;
-        const uint32_t tc = off ? pal.dim : pal.text;
-        const uint32_t fill = off ? pal.waveOff : pal.text;
-        if (t > 0) p.rect(x, 32, 1, 368, pal.frame);
-        p.rect(x + 1, 32, 199, 48, sel ? pal.sel : pal.panel);
-        if (sel) p.rect(x + 1, 32, 4, 48, pal.text);
-        char b[40];
-        fmt(b, sizeof b, "%d Track %d", t + 1, t + 1);
-        p.text(x + 14, 46, b, F17B, tc);
-        if (c.mute) { p.rect(x + 142, 46, 20, 20, pal.marker); p.text(x + 146, 48, "M", F14, pal.bg); }
-        else { p.frame(x + 142, 46, 20, 20, pal.dim); p.text(x + 146, 48, "M", F14, pal.dim); }
-        if (c.solo) { p.rect(x + 168, 46, 20, 20, pal.text); p.text(x + 173, 48, "S", F14, pal.bg); }
-        else { p.frame(x + 168, 46, 20, 20, pal.dim); p.text(x + 173, 48, "S", F14, pal.dim); }
-        // focus cells
-        if (sel && mxField == 0) { p.rect(x + 1, 84, 199, 96, pal.sel); p.rect(x + 1, 84, 199, 2, pal.text); }
-        if (sel && mxField == 1) { p.rect(x + 1, 182, 199, 56, pal.sel); p.rect(x + 1, 182, 199, 2, pal.text); }
-        if (sel && mxField == 2) { p.rect(x + 1, 240, 199, 56, pal.sel); p.rect(x + 1, 240, 199, 2, pal.text); }
-        if (sel && mxField == 3) { p.rect(x + 1, 298, 199, 48, pal.sel); p.rect(x + 1, 298, 199, 2, pal.text); }
-        if (sel && mxField == 4) { p.rect(x + 1, 348, 199, 50, pal.sel); p.rect(x + 1, 348, 199, 2, pal.text); }
-        // level fader, zero mark and live meter
-        p.rect(x + 20, 100, 16, 70, pal.track);
-        int h = 117 + (int)c.levelDb10 * 3 / 10;
-        h = h < 0 ? 0 : (h > 146 ? 146 : h);
-        h = h * 70 / 146;
-        p.rect(x + 20, 100 + 70 - h, 16, h, fill);
-        p.rect(x + 14, 114, 40, 1, pal.dim);
-        p.rect(x + 42, 100, 6, 70, pal.track);
-        const int mh = has ? model.lane[t].meter * 70 / 100 : 0;
-        p.rect(x + 42, 100 + 70 - mh, 6, mh, pal.meter);
-        const int db = (int)c.levelDb10;
-        const int adb = db < 0 ? -db : db;
-        if (db <= -600) fmt(b, sizeof b, "-inf dB"); else fmt(b, sizeof b, "%s%d.%d dB", db < 0 ? "-" : "", adb / 10, adb % 10);
-        p.text(x + 64, 100, b, F17B, tc);
-        if (c.mute) p.text(x + 64, 124, "Muted", F12, pal.dim);
-        else if (!has) p.text(x + 64, 124, "No Part", F12, pal.dim);
-        else if (anySolo && !c.solo) p.text(x + 64, 124, "Off by solo", F12, pal.dim);
-        // pan
-        if (c.pan == 0) fmt(b, sizeof b, "Centre"); else fmt(b, sizeof b, "%s %d", c.pan < 0 ? "L" : "R", c.pan < 0 ? -c.pan : c.pan);
-        p.text(x + 14, 190, b, F17B, tc);
-        p.textRight(x + 188, 193, "Pan", F12, pal.dim);
-        p.rect(x + 14, 222, 174, 4, pal.track);
-        p.rect(x + 100, 216, 1, 16, pal.dim);
-        p.rect(x + 99 + (int)c.pan * 9 / 10, 216, 3, 16, fill);
-        // tone
-        const int hz = toneCutoffHz(c.tone);
-        if (c.tone == 0) fmt(b, sizeof b, "Flat");
-        else if (hz >= 1000) fmt(b, sizeof b, "%s %d.%d kHz", c.tone < 0 ? "LP" : "HP", hz / 1000, (hz % 1000) / 100);
-        else fmt(b, sizeof b, "%s %d Hz", c.tone < 0 ? "LP" : "HP", hz);
-        p.text(x + 14, 248, b, F17B, tc);
-        p.textRight(x + 188, 251, "Tone", F12, pal.dim);
-        p.rect(x + 14, 280, 174, 4, pal.track);
-        p.rect(x + 100, 274, 1, 16, pal.dim);
-        p.rect(x + 99 + (int)c.tone * 9 / 10, 274, 3, 16, fill);
-        // EQ: low and high shelves
-        for (int e = 0; e < 2; e++)
+        p.card(16, y, 124, 56, tl);
+        p.dot(40, y + 20, 12, td);
+        { char n[2] = { (char)('1' + t), 0 }; p.textMid(28, 24, y + 11, n, F14B, c.bg); }
+        char nm[24], fb[24];
+        trackLabel(t, nm, sizeof nm);
+        p.text(60, y + 10, nm[0] ? (p.width(nm, F14B) > 76 ? (fb[0] = nm[0], fb[1] = 0, fb) : nm) : "", F14B, off ? c.dim : c.text);
+        p.pill(28, y + 34, 26, 18, g.mute ? c.text : mixColor(tl, c.text, 12));
+        p.textMid(28, 26, y + 36, "M", F14B, g.mute ? c.bg : c.text);
+        p.pill(58, y + 34, 26, 18, g.solo ? c.text : mixColor(tl, c.text, 12));
+        p.textMid(58, 26, y + 36, "S", F14B, g.solo ? c.bg : c.text);
+        if (sel) { p.card(148, y, 312, 56, mixColor(c.bg, c.text, 8)); }
+        // level and its live meter
+        p.round(156, y + 16, 240, 10, mixColor(c.bg, c.text, 15), 5);
+        const int lw = 240 * (g.levelDb10 + 600) / 660;
+        if (lw > 0) p.round(156, y + 16, lw > 10 ? lw : 10, 10, off ? mixColor(c.bg, td, 40) : td, 5);
+        char b[24];
+        dbText10(b, sizeof b, g.levelDb10);
+        p.textRight(452, y + 12, b, F14B, off ? c.dim : c.text);
+        p.round(156, y + 34, 240, 4, mixColor(c.bg, c.text, 10), 2);
+        const int mw = has ? 240 * model.lane[t].meter / 100 : 0;
+        if (mw > 0) p.round(156, y + 34, mw > 4 ? mw : 4, 4, tm, 2);
+        // the other controls
+        if (mxView == 0)
         {
-            const int v = e == 0 ? c.eqLo : c.eqHi;
-            const int ty = e == 0 ? 306 : 356;
-            fmt(b, sizeof b, "%s%d dB", v > 0 ? "+" : "", v);
-            p.text(x + 14, ty, b, F14B, tc);
-            p.textRight(x + 188, ty + 2, e == 0 ? "Low" : "High", F12, pal.dim);
-            p.rect(x + 14, ty + 26, 174, 3, pal.track);
-            p.rect(x + 100, ty + 22, 1, 11, pal.dim);
-            p.rect(x + 99 + v * 7, ty + 22, 3, 11, fill);
+            slider(470, y, 120, 0, g.pan, 100, td);
+            if (g.pan == 0) fmt(b, sizeof b, "centre"); else fmt(b, sizeof b, "%s %d", g.pan < 0 ? "L" : "R", g.pan < 0 ? -g.pan : g.pan);
+            p.textMid(470, 120, y + 36, b, F12, c.dim);
+            smallBar(610, y, 76, g.sendReverb, td);
+            fmt(b, sizeof b, "%d%%", (int)g.sendReverb);
+            p.text(610, y + 34, b, F12, c.dim);
+            smallBar(700, y, 76, g.sendDelay, td);
+            fmt(b, sizeof b, "%d%%", (int)g.sendDelay);
+            p.text(700, y + 34, b, F12, c.dim);
+        }
+        else
+        {
+            slider(470, y, 120, 0, g.tone, 100, td);
+            const int hz = toneCutoffHz(g.tone);
+            if (g.tone == 0) fmt(b, sizeof b, "flat"); else if (hz >= 1000) fmt(b, sizeof b, "%s %d.%d kHz", g.tone < 0 ? "LP" : "HP", hz / 1000, (hz % 1000) / 100); else fmt(b, sizeof b, "%s %d Hz", g.tone < 0 ? "LP" : "HP", hz);
+            p.textMid(470, 120, y + 36, b, F12, c.dim);
+            slider(610, y, 76, 0, g.eqLo, 12, td);
+            fmt(b, sizeof b, "%s%d dB", g.eqLo > 0 ? "+" : "", (int)g.eqLo);
+            p.text(610, y + 34, b, F12, c.dim);
+            slider(700, y, 76, 0, g.eqHi, 12, td);
+            fmt(b, sizeof b, "%s%d dB", g.eqHi > 0 ? "+" : "", (int)g.eqHi);
+            p.text(700, y + 34, b, F12, c.dim);
+        }
+        // the control in focus
+        if (sel)
+        {
+            static const int fx[4] = { 152, 466, 604, 694 }, fw[4] = { 306, 132, 88, 88 };
+            p.ring(fx[mxField & 3], y + 2, fw[mxField & 3], 52, c.text);
+            p.ring(fx[mxField & 3] + 1, y + 3, fw[mxField & 3] - 2, 50, c.text);
         }
     }
-    char hint[96];
-    static const char* const fieldName[5] = { "Level", "Pan", "Tone", "Low EQ", "High EQ" };
-    static const char* const fieldHelp[5] = { "Jog: 0.5 dB steps. Shift + jog: 0.1 dB.", "Jog: steps of 5. Shift + jog: 1.", "Left of centre darkens, right of centre thins the sound.", "Jog: 1 dB. Boosts or cuts the bass (about 120 Hz and below).", "Jog: 1 dB. Boosts or cuts the treble (about 5 kHz and above)." };
-    fmt(hint, sizeof hint, "Track %d - %s. %s", mxTrack + 1, fieldName[mxField], fieldHelp[mxField]);
-    p.hint(hint);
+    // the master
+    {
+        const LofiCfg& lc = hal.lofi().cfg;
+        p.card(16, 322, 768, 46, c.panel);
+        p.text(28, 336, "Master", F14B, c.text);
+        p.round(156, 340, 240, 10, mixColor(c.bg, c.text, 15), 5);
+        p.round(156, 340, 240 * lc.volume / 100 > 10 ? 240 * lc.volume / 100 : 10, 10, c.text, 5);
+        char b[48];
+        dbText10(b, sizeof b, -(100 - lc.volume) * 480 / 100);
+        p.textRight(452, 336, b, F14B, c.text);
+        fmt(b, sizeof b, "Glue %d%%", (int)lc.glue);
+        p.text(470, 336, b, F14, c.text);
+        fmt(b, sizeof b, "Lo-fi - Saturation %d%%", (int)lc.sat);
+        p.text(580, 336, b, F14, c.text);
+    }
+    // the sentence
+    char s1[100], s2[120], f1[100];
+    {
+        const TrackCfg& sc = hal.bank().cfg[mxTrack];
+        static const char* const names0[4] = { "level", "pan", "reverb send", "delay send" };
+        static const char* const names1[4] = { "level", "tone", "low EQ", "high EQ" };
+        char nm[24];
+        trackLabel(mxTrack, nm, sizeof nm);
+        fmt(s1, sizeof s1, "%s%s is in focus: %s. Jog changes it%s.", nm, sc.mute ? " (muted)" : "", (mxView == 0 ? names0 : names1)[mxField & 3], mxField == 0 ? "; Shift + jog moves in 0.1 dB steps" : "");
+    }
+    fmt(s2, sizeof s2, "Up and Down pick the track, Left and Right the control. B5 switches between the sends and the tone controls.");
+    p.text(16, 384, fitText2(p, s1, F14, 768, f1, sizeof f1), F14, c.text);
+    p.text(16, 406, fitText2(p, s2, F12, 768, f1, sizeof f1), F12, c.dim);
     const TrackCfg& sc = hal.bank().cfg[mxTrack];
-    const char* l[8] = { sc.mute ? "Unmute" : "Mute", sc.solo ? "Unsolo" : "Solo", "Reset", "", "", "", "", "Back" };
+    const char* l[8] = { sc.mute ? "Unmute" : "Mute", sc.solo ? "Unsolo" : "Solo", "Level", "Pan", mxView == 0 ? "Tone" : "Sends", "Effects", "Reset", "Back" };
     p.buttons(l, (uint8_t)((sc.mute ? 1 : 0) | (sc.solo ? 2 : 0)));
 }
 
@@ -969,28 +1031,52 @@ void App::drawInput(Pen& p)
 // 4.8 Project
 void App::drawProject(Pen& p)
 {
-    heading(p, model, "Project", 38);
-    p.textRight(786, 41, "SD / FourTrack / Projects", F12, pal.dim);
-    p.text(24, 64, "Name", F12, pal.dim);
-    p.text(360, 64, "Bars", F12, pal.dim);
-    p.text(440, 64, "Tempo", F12, pal.dim);
-    const int perPage = 8;
+    const Palette& c = pal;
+    p.topBar(model, true, "Projects");
+    const int perPage = 6;
     const int first = (listSel / perPage) * perPage;
     for (int i = first; i < listCount && i < first + perPage; i++)
     {
-        const int y = 82 + (i - first) * 38;
-        if (i == listSel) { p.rect(0, y, 800, 36, pal.sel); p.rect(0, y, 4, 36, pal.text); }
-        p.text(24, y + 9, list[i], F14, pal.text);
-        char b[12];
-        if (listBars[i] > 0) { fmt(b, sizeof b, "%d", listBars[i]); p.text(360, y + 10, b, F14, pal.text); }
-        if (listTempo[i] > 0) { fmt(b, sizeof b, "%u.%u", listTempo[i] / 10, listTempo[i] % 10); p.text(440, y + 10, b, F14, pal.text); }
-        else if (listBars[i] > 0) p.text(440, y + 10, "Free", F14, pal.text);
+        const int y = 46 + (i - first) * 48;
+        if (i == listSel) p.card(16, y, 400, 42, mixColor(c.bg, c.text, 10));
+        char fit[40];
+        int n = 0; while (list[i][n] && n < 38) { fit[n] = list[i][n]; n++; } fit[n] = 0;
+        while (n > 0 && p.width(fit, F14B) > 360) fit[--n] = 0;
+        p.text(30, y + 4, fit, F14B, c.text);
+        char b[40];
+        if (listBars[i] > 0)
+        {
+            if (listTempo[i] > 0) fmt(b, sizeof b, "%d bars - %u.%u BPM", listBars[i], listTempo[i] / 10, listTempo[i] % 10);
+            else fmt(b, sizeof b, "%d bars - free tempo", listBars[i]);
+            p.text(30, y + 22, b, F12, c.dim);
+        }
     }
-    if (listCount == 0) p.text(24, 90, "No saved projects yet. Save to make one.", F14, pal.dim);
+    if (listCount == 0) p.text(30, 56, "No saved projects yet. Save makes one.", F14, c.dim);
+    // the project that is open
+    p.card(432, 46, 352, 282, c.panel);
+    char nm[40];
+    int n = 0; while (model.project[n] && n < 38) { nm[n] = model.project[n]; n++; } nm[n] = 0;
+    p.text(448, 60, nm, F17B, c.text);
+    if (model.unsaved) p.dot(448 + p.width(nm, F17B) + 12, 72, 4, c.marker);
+    p.text(448, 84, model.unsaved ? "Unsaved changes" : "Everything is saved", F14, c.text);
+    for (int t = 0; t < 4; t++)
+    {
+        const int y = 116 + t * 34;
+        p.card(448, y, 320, 28, c.tL[t]);
+        char tn[40];
+        { char tl2[16]; trackLabel(t, tl2, sizeof tl2); fmt(tn, sizeof tn, "%d  %s", t + 1, tl2); }
+        p.text(460, y + 5, tn, F14B, c.text);
+        p.textRight(756, y + 6, session.hasPart(t) ? "has a take" : "empty", F12, session.hasPart(t) ? c.text : c.dim);
+    }
     char b[64];
-    const int pages = listCount > 0 ? (listCount + perPage - 1) / perPage : 1;
-    fmt(b, sizeof b, "Page %d of %d. Up/Down choose, jog scrolls.", first / perPage + 1, pages);
-    p.text(24, 400, b, F12, pal.dim);
+    if (session.bars() > 0) fmt(b, sizeof b, "%d bars - %s BPM", session.bars(), model.tempo); else fmt(b, sizeof b, "No loop yet");
+    p.text(448, 262, b, F14, c.text);
+    p.text(448, 284, "Export writes a WAV of the loop.", F12, c.dim);
+    char s1[120], f1[120];
+    fmt(s1, sizeof s1, "%s is open%s. Save keeps it; Open or New asks first. Page %d of %d.", nm, model.unsaved ? " with unsaved changes" : "", first / perPage + 1, listCount > 0 ? (listCount + perPage - 1) / perPage : 1);
+    int q = 0; while (s1[q] && q < 118) { f1[q] = s1[q]; q++; } f1[q] = 0;
+    while (q > 0 && p.width(f1, F14) > 768) f1[--q] = 0;
+    p.text(16, 350, f1, F14, c.text);
     const char* l[8] = { "New", "Open", "Save", "Save as", "Rename", "Export", "Settings", "Back" };
     p.buttons(l);
 }
@@ -1443,21 +1529,22 @@ void App::drawChordPad(Pen& p, int pad, int px, int py, int pw, int ph)
     {
         case Role::Chord:
         {
-            const uint32_t fam = pal.t[(int)chords.family(pad)];
+            static const int famHue2[3] = { 2, 3, 0 };
+            const int fh = famHue2[(int)chords.family(pad) % 3];
             font = len >= 5 ? F14B : F17B;
-            stroke = true;
-            strokeColour = fam;
-            if (held) { fill = fam; ink = pal.bg; stroke = false; }
+            fill = held ? pal.t[fh] : pal.tL[fh];
+            ink = held ? pal.bg : pal.text;
             break;
         }
         case Role::Note:
         {
+            static const int famHue3[3] = { 2, 3, 0 };
             const bool tone = chords.isChordTone(pad);
+            const int fh = lastFamily >= 0 ? famHue3[lastFamily % 3] : 2;
             font = tone ? F17B : F17;
             ink = tone ? pal.text : pal.dim;
-            stroke = tone;
-            strokeColour = lastFamily >= 0 ? pal.t[lastFamily] : pal.dim;
-            if (held) { fill = pal.text; ink = pal.bg; stroke = false; }
+            if (tone) fill = pal.tL[fh];
+            if (held) { fill = pal.t[fh]; ink = pal.bg; }
             break;
         }
         case Role::Mod:
@@ -1465,20 +1552,24 @@ void App::drawChordPad(Pen& p, int pad, int px, int py, int pw, int ph)
             const bool latched = (latchedMods >> pi.index) & 1;
             const bool on = ((chords.mods >> pi.index) & 1) != 0;
             font = on ? F17B : F17;
-            if (on) { fill = pal.sel; ink = latched ? pal.marker : pal.text; }
+            fill = mixColor(pal.bg, pal.text, 7);
+            if (on) { fill = pal.text; ink = latched ? pal.marker : pal.bg; }
             break;
         }
         case Role::Style:
             font = chords.styleChosen(pi.index) ? F14B : F14;
             if (len > 6) font = F12;
-            if (chords.styleChosen(pi.index)) { fill = pal.sel; ink = pal.marker; }
+            fill = mixColor(pal.bg, pal.text, 7);
+            if (chords.styleChosen(pi.index)) { fill = mixColor(pal.bg, pal.text, 22); ink = pal.text; }
             break;
         case Role::Hold:
             font = F14;
+            fill = mixColor(pal.bg, pal.text, 7);
             if (chHold) { fill = pal.marker; ink = pal.bg; font = F14B; }
             break;
         default:
             font = held ? F14B : F14;
+            fill = mixColor(pal.bg, pal.text, 7);
             if (held) fill = pal.sel;
             break;
     }
@@ -1491,44 +1582,88 @@ void App::drawChordPad(Pen& p, int pad, int px, int py, int pw, int ph)
     {
         chords.outsideName(pad, out, sizeof out);
         if (out[0] != 0) p.textMid(px, pw, py + ph - 20, out, F12, pal.dim);
-        else if (stroke) p.rect(px + pw / 2 - 11, py + ph - 14, 22, 4, strokeColour);
     }
-    else if (stroke) p.rect(px + pw / 2 - 11, py + ph - 12, 22, 4, strokeColour);
 }
 
 void App::drawChords(Pen& p)
 {
-    p.topBar(model);
+    const Palette& pc = pal;
+    p.topBar(model, true, "Chords");
     const ChordCfg& c = chords.cfg;
-    char v[7][24];
-    fmt(v[0], 24, "%s", Chords::keyName(c.key));
-    fmt(v[1], 24, "%s", Chords::scaleName(c.scale));
-    fmt(v[2], 24, "%s", Chords::styleName(c.style));
-    fmt(v[3], 24, "%s%s", chSound < kSynthPresets ? synthPreset(chSound).name : "Sample", chSound < kSynthPresets && (sndMacros.any() || soundEdited()) ? " *" : "");
-    fmt(v[4], 24, "%s", Chords::voicingName((int)c.voicing));
-    fmt(v[5], 24, "%s%d", c.octave > 0 ? "+" : "", c.octave);
-    fmt(v[6], 24, "%d%%", (int)c.humanise);
-    static const char* const names[7] = { "Key", "Scale", "Style", "Sound", "Voicing", "Octave", "Humanise" };
-    static const int widths[7] = { 64, 126, 106, 126, 106, 76, 90 };
-    int x = 14;
-    for (int i = 0; i < 7; i++)
-    {
-        p.cell(x, 40, widths[i], 46, i == chField, pal.panel);
-        p.text(x + 10, 45, names[i], F12, pal.dim);
-        p.text(x + 10, 61, v[i], F17B, pal.text);
-        x += widths[i] + 6;
-    }
-    // what is sounding, in a sentence
+    static const int famOfCol[3] = { 2, 3, 0 }; // home, away, tension take the mint, sky and orange hues
+    (void)famOfCol;
+    uint8_t ln[kMaxChordNotes];
+    const int lnCount = (lastChordName[0] != 0 && lastFamily >= 0) ? chords.lastChord(ln) : 0;
+    // the family hue: Home mint, Away sky, Tension orange (as the chord pads carry them)
+    static const int famHue[3] = { 2, 3, 0 };
     char b[100];
-    if (lastChordName[0] != 0 && lastFamily >= 0)
+    if (lnCount > 0)
     {
+        // what is sounding: its name, its job, its notes, where it wants to go
+        const int fh = famHue[lastFamily < 0 || lastFamily > 2 ? 0 : lastFamily];
+        p.text(16, 48, lastChordName, F17B, pc.text);
+        static const char* const famName[3] = { "Home", "Away", "Tension" };
+        const char* fnm = famName[lastFamily < 0 || lastFamily > 2 ? 0 : lastFamily];
+        const int fw = p.width(fnm, F14B) + 24;
+        p.pill(16, 74, fw, 22, pc.tL[fh]);
+        p.textMid(16, fw, 76, fnm, F14B, pc.text);
+        char notes[48];
+        int nn = 0;
+        for (int i = 0; i < lnCount && nn < 40; i++) { const char* k = Chords::keyName(ln[i] % 12); for (; *k && nn < 44; k++) notes[nn++] = *k; if (i + 1 < lnCount) notes[nn++] = ' '; }
+        notes[nn] = 0;
+        fmt(b, sizeof b, "in %s %s - %s", Chords::keyName(c.key), Chords::scaleName(c.scale), notes);
+        p.text(16 + fw + 10, 77, b, F14, pc.text);
         const char* tonic = Chords::keyName(c.key);
-        if (lastFamily == 2) fmt(b, sizeof b, "%s is a Tension chord: it wants to go home to %s.", lastChordName, tonic);
-        else if (lastFamily == 1) fmt(b, sizeof b, "%s is an Away chord: it moves away from home (%s).", lastChordName, tonic);
-        else fmt(b, sizeof b, "%s is a Home chord: it sits in %s.", lastChordName, tonic);
+        if (lastFamily == 2) fmt(b, sizeof b, "It wants to go home to %s.", tonic);
+        else if (lastFamily == 1) fmt(b, sizeof b, "It moves away from home (%s).", tonic);
+        else fmt(b, sizeof b, "It sits at home in %s.", tonic);
+        p.text(16, 102, b, F14, pc.dim);
     }
-    else fmt(b, sizeof b, "Colours: Home, Away and Tension chords. Hold a modifier on the right to change every chord.");
-    p.text(14, 96, b, F14, pal.dim);
+    else
+    {
+        fmt(b, sizeof b, "%s %s", Chords::keyName(c.key), Chords::scaleName(c.scale));
+        p.text(16, 48, b, F17B, pc.text);
+        p.text(16, 72, "Each chord is coloured by its job in the key.", F14, pc.text);
+        static const char* const fam[3] = { "Home - I iii vi", "Away - ii IV", "Tension - V vii" };
+        static const int fw[3] = { 116, 96, 124 };
+        int fx = 16;
+        for (int i = 0; i < 3; i++)
+        {
+            p.pill(fx, 96, fw[i], 22, pc.tL[famHue[i]]);
+            p.textMid(fx, fw[i], 98, fam[i], F14B, pc.text);
+            fx += fw[i] + 6;
+        }
+    }
+    // a keyboard of two octaves with the sounding notes lit, the root in the deep shade
+    {
+        const int kx = 404, ky = 46;
+        const int fh = famHue[lastFamily < 0 || lastFamily > 2 ? 0 : lastFamily];
+        static const int whiteSemi[7] = { 0, 2, 4, 5, 7, 9, 11 };
+        auto litKey = [&](int semi) {
+            for (int i = 0; i < lnCount; i++)
+            {
+                int m = (int)ln[i] - 48; // C3 is the first key
+                m = ((m % 24) + 24) % 24;
+                if (m == semi) return i == 0 ? 2 : 1;
+            }
+            return 0;
+        };
+        for (int i = 0; i < 14; i++)
+        {
+            const int semi = (i / 7) * 12 + whiteSemi[i % 7];
+            const int lit = litKey(semi);
+            p.round(kx + i * 27, ky, 26, 64, lit ? (lit == 2 ? pc.tD[fh] : pc.t[fh]) : mixColor(pc.bg, pc.text, 84), 5);
+            if (lit) { const char* kn = Chords::keyName(semi % 12); p.textMid(kx + i * 27, 26, ky + 44, kn, F14B, pc.bg); }
+        }
+        static const int blackAfter[5] = { 0, 1, 3, 4, 5 };
+        for (int o = 0; o < 2; o++)
+            for (int q = 0; q < 5; q++)
+            {
+                const int semi = o * 12 + whiteSemi[blackAfter[q]] + 1;
+                const int lit = litKey(semi);
+                p.round(kx + (o * 7 + blackAfter[q] + 1) * 27 - 8, ky, 15, 38, lit ? (lit == 2 ? pc.tD[fh] : pc.t[fh]) : pc.bg, 4);
+            }
+    }
     // the numerals over the chord columns, in the chord family colours
     static const char* const roman[8] = { "I", "ii", "iii", "IV", "V", "vi", "vii", "I" };
     static const int famOf[7] = { 0, 1, 0, 1, 2, 0, 2 };
@@ -1540,9 +1675,8 @@ void App::drawChords(Pen& p)
         const int col = pad % 12, row = pad / 12;
         drawChordPad(p, pad, kPadX[col], kPadY[row], 57, kPadH[row] - 4);
     }
-    p.rect(534, 136, 1, 250, pal.frame);
-    p.text(14, 412, "Hold a modifier on the right (double-tap to latch). Shift + jog: arp rate or strum speed.", F14, pal.text);
-    const char* l[8] = { padsChords ? "Pads: on" : "Pads: off", "Sets", "Reset", "Sound", "", "", "Play", "Back" };
+    p.text(16, 412, "Left hand: chords on rows 1 and 2, notes below. Right hand: hold a modifier (double-tap latches), tap a style.", F12, pal.dim);
+    const char* l[8] = { padsChords ? "Pads: on" : "Pads: off", "Sets", "Reset", "Sound", "Harmony", "", "Play", "Back" };
     p.buttons(l, padsChords ? 1 : 0);
 }
 
@@ -1554,21 +1688,24 @@ void App::drawPlayView(Pen& p)
     static const int ph[4] = { 58, 58, 52, 52 };
     drawLayer(0, 0, model, pal, p.g); // top bar, status and the ruler, as on the home screen
     p.rect(780, 56, 10, 342, pal.bg);   // the home lane scroll bar does not belong here
-    p.text(362, 7, model.pos, F17B, pal.topText);
+    p.text(720 + (64 - p.width(model.pos, F14B)) / 2, 11, model.pos, F14B, pal.text);
     const int sel = session.selected();
     const Lane& L = model.lane[sel];
     const int ly = 58, lh = 80, wx = 170, ww = 600;
-    p.card(14, ly, 772, lh, pal.panel);
-    p.rect(14, ly + 8, 3, lh - 16, pal.text); // the selected track's edge, in text colour (track hues are muted here)
+    const uint32_t tdk = pal.tD[sel & 3], tlt = pal.tL[sel & 3];
+    p.card(14, ly, 772, lh, tlt);
+    if (L.active) { p.ring(14, ly, 772, lh, tdk); p.ring(15, ly + 1, 770, lh - 2, tdk); }
     char b[16];
     fmt(b, sizeof b, "%d", sel + 1);
-    p.text(26, ly + 8, b, F17B, pal.dim);
-    p.text(46, ly + 8, L.name, F17B, pal.text);
-    if (L.tag[0] != 0) p.text(26, ly + 34, L.tag, F12, pal.dim);
+    p.dot(32, ly + 20, 11, tdk);
+    p.textMid(22, 20, ly + 12, b, F14B, pal.bg);
+    p.text(50, ly + 10, L.name, F17B, pal.text);
+    if (L.tag[0] != 0) p.text(26, ly + 40, L.tag, F12, pal.dim);
+    if (L.active) { p.dot(34, ly + 62, 4, pal.rec); p.text(44, ly + 56, "Recording", F12, pal.text); }
     if (L.active && session.mode() == FourTrackSession::Mode::RecordingPart)
     {
         // what is being recorded, drawn as it comes in
-        p.g.color(pal.rec);
+        p.g.color(tdk);
         for (int i = 0; i < 120; i++)
         {
             if (liveWave[i] == 0) continue;
@@ -1580,12 +1717,12 @@ void App::drawPlayView(Pen& p)
     {
         if (L.bitmap)
         {
-            p.g.color(pal.text);
+            p.g.color(tdk);
             p.g.mask(sel * 3, wx, ly, ww, lh);
         }
         else
         {
-            p.g.color(pal.text);
+            p.g.color(tdk);
             for (int i = 0; i < L.waveCount; i++)
             {
                 const int h = 2 + L.wave[i] * (lh - 14) / 255;
@@ -1616,7 +1753,7 @@ void App::drawPlayView(Pen& p)
     {
         if (t == sel) continue;
         const Lane& O = model.lane[t];
-        p.card(x, 144, 124, 22, pal.panel);
+        p.card(x, 144, 124, 22, pal.tL[t & 3]);
         fmt(b, sizeof b, "%d", t + 1);
         p.text(x + 8, 148, b, F12, pal.dim);
         p.text(x + 24, 148, O.hasPart ? (O.tag[0] != 0 ? O.tag : "Part") : "empty", F12, O.hasPart ? pal.text : pal.dim);
@@ -1732,7 +1869,7 @@ void App::soundArtSync()
 // 6.2 Sound: twelve patch tiles, the one-note picture and eight dials
 void App::drawSound(Pen& p)
 {
-    p.topBar(model);
+    p.topBar(model, true, "Chords - Sound");
     soundArtSync();
     const bool art = hal.maskDefault();
     const SynthPatch cur = synthApply(sndBase, sndMacros);
@@ -1741,13 +1878,13 @@ void App::drawSound(Pen& p)
     {
         const int x = 14 + (i % 3) * 128, y = 60 + (i / 3) * 84;
         const bool on = i == sndPreset;
-        p.card(x, y, 124, 80, on ? pal.sel : pal.panel);
-        if (on && sndField == 0) p.rect(x + 8, y, 108, 2, pal.text);
+        p.card(x, y, 124, 80, on ? pal.tL[1] : pal.panel);
+        if (on) { p.ring(x, y, 124, 80, pal.tD[1]); if (sndField == 0) p.ring(x + 1, y + 1, 122, 78, pal.tD[1]); }
         p.text(x + 12, y + 10, synthPreset(i).kind, F12, pal.dim);
         p.text(x + 12, y + 25, synthPreset(i).name, F17B, pal.text);
         if (art)
         {
-            p.g.color(on ? pal.text : pal.wave);
+            p.g.color(on ? pal.tD[1] : pal.wave);
             p.g.mask(kArtCycleSlot + i, x + 30, y + 53, kCycleW, kCycleH);
         }
     }
@@ -1762,55 +1899,40 @@ void App::drawSound(Pen& p)
     }
     p.text(414, 84, cur.blurb, F14, pal.dim);
     // one note of it
-    p.text(414, 112, "ONE NOTE", F12, pal.dim);
+    p.card(404, 100, 380, 92, pal.panel);
+    p.text(414, 106, "One note", F12, pal.dim);
     p.text(414, 176, "press, hold, release", F12, pal.dim);
     if (art)
     {
-        p.g.color(tweaked ? pal.marker : pal.text);
+        p.g.color(tweaked ? pal.marker : pal.tD[1]);
         p.g.alpha(41);
         p.g.mask(kArtSilSlot, 412, 122, kNoteW, kNoteH);
         p.g.alpha(255);
         p.g.mask(kArtNoteSlot, 412, 122, kNoteW, kNoteH);
         p.rect(414 + 376 * 55 / 100, 122, 1, kNoteH, pal.frame);
     }
-    // the eight dials, 4 x 2
+    // the eight knobs as bars that grow left or right of zero, in two columns
     for (int i = 0; i < kSynthMacros; i++)
     {
-        const int x = 414 + (i % 4) * 94, y = 206 + (i / 4) * 98;
+        const int cx0 = i < 4 ? 404 : 598, y = 206 + (i % 4) * 34;
         const bool focus = sndField == i + 1;
         const int m = sndMacros.v[i];
-        if (focus) { p.card(x, y - 6, 90, 92, pal.sel); p.rect(x + 8, y - 6, 74, 2, pal.text); }
-        const int cx = x + 45, cy = y + 30;
-        if (art)
-        {
-            p.g.color(pal.track);
-            p.g.mask(kArtDialSlot, cx - 32, cy - 32, kDialPx, kDialPx);
-        }
+        if (focus) p.card(cx0 - 6, y - 5, 192, 30, mixColor(pal.bg, pal.text, 7));
+        p.text(cx0, y, synthMacroName(i), F14B, pal.text);
+        const int bx = cx0 + 64, bw = 90;
+        p.round(bx, y + 7, bw, 6, mixColor(pal.bg, pal.text, 22), 3);
+        p.rect(bx + bw / 2 - 1, y + 3, 2, 14, pal.dim);
         if (m != 0)
         {
-            // the moved part of the ring: dots from the top to the value
-            p.g.color(pal.marker);
-            const int a1 = artDialAngle(m), a0 = -90;
-            const int step = m > 0 ? 6 : -6;
-            for (int a = a0; m > 0 ? a <= a1 : a >= a1; a += step)
-            {
-                const float r = (float)a * 3.14159265f / 180.0f;
-                p.g.dot(cx + ftRound(26.0f * cosf(r)), cy + ftRound(26.0f * sinf(r)), 2);
-            }
-        }
-        // the pointer
-        {
-            const float r = (float)artDialAngle(m) * 3.14159265f / 180.0f;
-            p.g.color(pal.text);
-            p.g.line(cx + ftRound(17.0f * cosf(r)), cy + ftRound(17.0f * sinf(r)), cx + ftRound(29.0f * cosf(r)), cy + ftRound(29.0f * sinf(r)));
+            const int len = (bw / 2) * (m < 0 ? -m : m) / kMacroRange;
+            p.round(m > 0 ? bx + bw / 2 : bx + bw / 2 - len, y + 7, len > 4 ? len : 4, 6, pal.tD[1], 3);
         }
         char v[8];
         if (m == 0) fmt(v, sizeof v, "0"); else fmt(v, sizeof v, "%s%d", m > 0 ? "+" : "-", m > 0 ? m : -m);
-        p.textMid(x, 90, y + 19, v, F17B, m == 0 ? pal.text : pal.marker);
-        p.textMid(x, 90, y + 60, synthMacroName(i), F14, pal.text);
-        p.textMid(x, 90, y + 74, synthMacroHint(i), F12, pal.dim);
+        p.textRight(cx0 + 184, y, v, F14B, m == 0 ? pal.dim : pal.tD[1]);
+        if (focus) { p.ring(cx0 - 6, y - 5, 192, 30, pal.text); }
     }
-    p.text(14, 412, "Jog changes the patch or knob. Hold B1 to hear it. B4 opens Humanise and the other feel settings.", F14, pal.text);
+    p.text(16, 412, "Jog changes the patch or knob. Hold B1 to hear it. B4 opens Humanise and the other feel settings.", F12, pal.dim);
     const char* l[8] = { "Hear", "Knobs to 0", "Reset patch", "Humanise", "", "", "Advanced", "Back" };
     p.buttons(l, hearPad >= 0 ? 1 : 0);
 }

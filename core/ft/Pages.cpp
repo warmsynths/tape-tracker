@@ -259,15 +259,20 @@ void App::keyScreen(int k)
         case Screen::Mixer:
         {
             TrackCfg& c = hal.bank().cfg[mxTrack];
-            if (k == kLeft) mxTrack = clampi(mxTrack - 1, 0, 3);
-            else if (k == kRight) mxTrack = clampi(mxTrack + 1, 0, 3);
-            else if (k == kUp) mxField = clampi(mxField - 1, 0, 4);
-            else if (k == kDown) mxField = clampi(mxField + 1, 0, 4);
+            if (k == kUp) mxTrack = clampi(mxTrack - 1, 0, 3);
+            else if (k == kDown) mxTrack = clampi(mxTrack + 1, 0, 3);
+            else if (k == kLeft) mxField = clampi(mxField - 1, 0, 3);
+            else if (k == kRight) mxField = clampi(mxField + 1, 0, 3);
             else if (k == kB1) c.mute = !c.mute;
             else if (k == kB2) c.solo = !c.solo;
-            else if (k == kB3) { c.levelDb10 = kDefaultLevelDb10; c.pan = 0; c.tone = 0; c.eqLo = 0; c.eqHi = 0; }
+            else if (k == kB3) mxField = 0;
+            else if (k == kB4) mxField = 1;
+            else if (k == kB5) { mxView = mxView ? 0 : 1; }
+            else if (k == kB6) { open(Screen::Fx); return; }
+            else if (k == kB7) { c.levelDb10 = kDefaultLevelDb10; c.pan = 0; c.tone = 0; c.eqLo = 0; c.eqHi = 0; c.sendReverb = 0; c.sendDelay = 0; }
             else if (k == kB8 || k == kParams) { back(); return; }
-            if (k >= kB1 && k <= kB3) unsaved = true;
+            if (k == kB1 || k == kB2 || k == kB7) unsaved = true;
+            if (k == kB7) fxPush();
             break;
         }
         case Screen::PadSample:
@@ -301,6 +306,7 @@ void App::keyScreen(int k)
         case Screen::SeqPrint: seqPrintKey(k); break;
         case Screen::RecReady: readyKey(k); break;
         case Screen::LoopEdit: loopEditKey(k); break;
+        case Screen::Harmony: harmonyKey(k); break;
         case Screen::SoundAdv: soundAdvKey(k); break;
         case Screen::Load: loadKey(k); break;
         case Screen::Resample: resampleKey(k); break;
@@ -440,10 +446,18 @@ void App::jogScreen(int delta)
             TrackCfg& c = hal.bank().cfg[mxTrack];
             const int d = delta > 0 ? 1 : -1;
             if (mxField == 0) c.levelDb10 = (int16_t)clampi(c.levelDb10 + d * (shift ? 1 : 5), -600, 60);
-            else if (mxField == 1) c.pan = (int8_t)clampi(c.pan + d * (shift ? 1 : 5), -100, 100);
-            else if (mxField == 2) c.tone = (int8_t)clampi(c.tone + d * (shift ? 1 : 5), -100, 100);
-            else if (mxField == 3) c.eqLo = (int8_t)clampi(c.eqLo + d, -12, 12);
-            else c.eqHi = (int8_t)clampi(c.eqHi + d, -12, 12);
+            else if (mxView == 0)
+            {
+                if (mxField == 1) c.pan = (int8_t)clampi(c.pan + d * (shift ? 1 : 5), -100, 100);
+                else if (mxField == 2) { c.sendReverb = (uint8_t)clampi((int)c.sendReverb + d * (shift ? 1 : 5), 0, 100); fxPush(); }
+                else { c.sendDelay = (uint8_t)clampi((int)c.sendDelay + d * (shift ? 1 : 5), 0, 100); fxPush(); }
+            }
+            else
+            {
+                if (mxField == 1) c.tone = (int8_t)clampi(c.tone + d * (shift ? 1 : 5), -100, 100);
+                else if (mxField == 2) c.eqLo = (int8_t)clampi(c.eqLo + d, -12, 12);
+                else c.eqHi = (int8_t)clampi(c.eqHi + d, -12, 12);
+            }
             unsaved = true;
             break;
         }
@@ -465,6 +479,7 @@ void App::jogScreen(int delta)
         case Screen::SeqPrint: seqPrintJog(delta); break;
         case Screen::RecReady: readyJog(delta); break;
         case Screen::LoopEdit: loopEditJog(delta); break;
+        case Screen::Harmony: harmonyJog(delta); break;
         case Screen::SoundAdv: soundAdvJog(delta); break;
         case Screen::Load: loadJog(delta); break;
         case Screen::Resample: resampleJog(delta); break;
@@ -2167,6 +2182,7 @@ void App::chordsKey(int k)
         soundMark();
     }
     else if (k == kB4) { if (chSound >= kSynthPresets) chSound = sndPreset; open(Screen::Sound); return; }
+    else if (k == kB5) { harmRow = 0; open(Screen::Harmony); return; }
     else if (k == kB7) { open(Screen::Play); return; }
     else if (k == kB8 || k == kNote) { back(); return; }
 }
