@@ -680,10 +680,10 @@ static void pagesAndProjects()
         recordLoop(hal, app);
         hal.advance(app, 3000);
         CHECK(app.view().lane[0].bitmap, "the Part's waveform is a bitmap");
-        CHECK(hal.masks.count(0) && hal.masks.count(1) && hal.masks.count(2) && hal.masks[0].size() == 12 * 75 * 7, "three sizes were uploaded for track 1");
+        CHECK(hal.masks.count(0) && hal.masks.count(1) && hal.masks.count(2) && hal.masks[0].size() == 58 * 75, "three sizes were uploaded for track 1"); // the overview size, Bloom's row height
         int setBits = 0;
         for (uint8_t b : hal.masks[0]) for (int k = 0; k < 8; k++) setBits += (b >> k) & 1;
-        CHECK(setBits > 600 * 2 && setBits < 600 * 84, "the picture has the waveform in it");
+        CHECK(setBits > 600 * 2 && setBits < 600 * 58, "the picture has the waveform in it");
         // the middle rows of the overview picture are set for every column that has sound
         int middle = 0;
         for (int c = 0; c < 600; c++) middle += (hal.masks[0][41 * 75 + (c >> 3)] >> (7 - (c & 7))) & 1;
@@ -878,7 +878,7 @@ static void pagesAndProjects()
         menu();
         app.key(kB8);
         CHECK(std::strcmp(app.view().btn[0], "Rec") == 0, "Close leaves the menu");
-        CHECK(std::strstr(app.view().hint, "Insert") != nullptr, "the hint says what Insert does");
+        CHECK(std::strstr(app.view().hint2, "Insert") != nullptr, "the hint says what Insert does"); // the sentence's second line now carries the instruction
     }
     {   // moving a Part: Insert selects the whole waveform, the jog puts the first sound on each 16th in turn
         FakeHal hal;

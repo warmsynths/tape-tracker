@@ -1686,8 +1686,29 @@ void App::drawPlayView(Pen& p)
     static const int px[12] = { 14, 77, 139, 202, 264, 327, 389, 452, 536, 599, 661, 724 };
     static const int py[4] = { 172, 230, 298, 350 };
     static const int ph[4] = { 58, 58, 52, 52 };
-    drawLayer(0, 0, model, pal, p.g); // top bar, status and the ruler, as on the home screen
-    p.rect(780, 56, 10, 342, pal.bg);   // the home lane scroll bar does not belong here
+    // The top bar and a plain bar ruler at its own 170/600, not Home's new shared-timeline one
+    // (Home's stage0 now draws that timeline's grid and loop tabs, which do not apply here).
+    p.topBar(model, true, "Play");
+    switch (model.statusKind)
+    {
+        case 1: for (int d = -5; d <= 5; d++) p.rect(14, 43 + d, 12 - (d < 0 ? -d : d) * 2, 1, pal.text); break;
+        case 2: p.dot(19, 43, 5, pal.rec); break;
+        case 3: p.dot(19, 43, 5, pal.sel); break;
+        default: p.rect(14, 38, 10, 10, pal.text); break;
+    }
+    p.text(32, 36, model.status, F14, model.statusKind == 2 ? pal.rec : pal.text);
+    if (model.statusNote[0] != 0) p.text(174, 36, model.statusNote, F12, pal.dim);
+    if (model.loopFrames > 0 && model.barCount > 0)
+    {
+        for (int b = 0; b < model.barCount; b++)
+        {
+            const int bx = 170 + (b * 600) / model.barCount;
+            p.rect(bx, 34, 1, 14, pal.dim);
+            char n[4];
+            fmt(n, sizeof n, "%d", b + 1);
+            p.text(bx + 4, 34, n, F12, pal.dim);
+        }
+    }
     p.text(720 + (64 - p.width(model.pos, F14B)) / 2, 11, model.pos, F14B, pal.text);
     const int sel = session.selected();
     const Lane& L = model.lane[sel];

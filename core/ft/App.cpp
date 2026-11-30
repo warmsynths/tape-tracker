@@ -1859,7 +1859,7 @@ void App::fillView()
     fmt(v.input, sizeof(v.input), "%s", sourceName(trackSource[session.selected()]));
     v.monitor = monitorFor(trackSource[session.selected()]);
     v.click = set.click;
-    v.filter = liveFilter().latched; // the top bar's "Filter latched" chip: while only held, the filter screen itself is enough
+    v.filter = liveFilter().active(); // the top bar's "Filter latched" chip, while it is held or latched
     v.wait = set.waitSound;
     {
         float l = 0.0f, r = 0.0f;
