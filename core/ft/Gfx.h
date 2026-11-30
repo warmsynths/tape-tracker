@@ -51,7 +51,9 @@ struct Palette
     uint32_t waveOff;  // muted or trimmed audio
     uint32_t marker;   // loop region and markers, mute on
     uint32_t warn;     // memory and feedback warnings, unsaved mark, bypass
-    uint32_t t[4];     // the four track colours
+    uint32_t t[4];     // the four track colours (the mid tint: normal hits, meters)
+    uint32_t tD[4];    // the same hues, deep (accents, waveforms, the number disc)
+    uint32_t tL[4];    // the same hues, light (a track's pad: a faint wash of the hue over the ground)
 };
 
 // The design places text by the top of its line box; the Tracker's font bitmaps have their own
@@ -63,13 +65,75 @@ inline int textDy(int font)
     return dy[font < 0 || font > 4 ? 0 : font];
 }
 
-// The design's "Original" palette (docs/design/four-track-recorder-design-r4.zip).
-inline Palette designPalette()
+// The corner radius of a card or pad by its size: big pads are well rounded, small cells less, tiny things square
+inline int cornerFor(int w, int h)
 {
-    return Palette{ 0x15130f, 0x221f19, 0xd3c8ae, 0x3a342a, 0xe6dcc3, 0x91876f, 0x211e18, 0x332e25, 0x1c1a15,
-                    0xc4452e, 0x93a66a, 0x2c2922, 0x8d826c, 0x191712, 0x575043, 0xd8873a, 0xd2a94f,
-                    { 0xd0a35a, 0x7fa996, 0x8e9fc6, 0xb394c2 } };
+    const int m = w < h ? w : h;
+    if (m >= 48) return 14;
+    if (m >= 28) return 10;
+    if (m >= 18) return 6;
+    return 0;
 }
+
+// ---- Themes (the Bloom direction, docs/design/Four-Track Recorder Design Bloom.zip)
+// Each theme is a ground, a pad colour, an ink, a dimmer ink, a record red and four track hues. Every hue has
+// three tints: light for its pad, mid for normal hits and meters, deep for accents and waveforms.
+constexpr int kThemeCount = 6;
+inline const char* themeName(int id)
+{
+    static const char* const n[kThemeCount] = { "Dusk", "Midnight", "Ember", "Moss", "Neon", "Tracker" };
+    return n[id < 0 || id >= kThemeCount ? 0 : id];
+}
+inline uint32_t mixColor(uint32_t a, uint32_t b, int percent) // percent of b
+{
+    uint32_t out = 0;
+    for (int sh = 0; sh <= 16; sh += 8)
+    {
+        const int x = (int)((a >> sh) & 255u), y = (int)((b >> sh) & 255u);
+        out |= (uint32_t)((x * (100 - percent) + y * percent + 50) / 100) << sh;
+    }
+    return out;
+}
+inline Palette themePalette(int id)
+{
+    struct Def { uint32_t bg, panel, ink, dim, rec, h[4]; };
+    static const Def defs[kThemeCount] = {
+        { 0x1d1a22, 0x2c2833, 0xf1ebe0, 0xa39bab, 0xe8505b, { 0xf29e6b, 0xe8b04a, 0x4fb3a6, 0x8f9cf0 } },
+        { 0x12161f, 0x1f2533, 0xeef1f6, 0x98a1b3, 0xf0506e, { 0xffb05c, 0xb5d64a, 0x4cc3d9, 0xa78bfa } },
+        { 0x1a1514, 0x2a2220, 0xf3e9df, 0xa8978b, 0xe5484d, { 0xf2a541, 0x9fb35a, 0x5fa8a0, 0xc48bc4 } },
+        { 0x141a17, 0x222b26, 0xeef2ea, 0x99a69c, 0xe25d4e, { 0xf2b880, 0xe9d26a, 0x6cc4b0, 0xb2a4f0 } },
+        { 0x17121f, 0x271f32, 0xf4eefb, 0xa69bb5, 0xff4a3d, { 0xf78bff, 0xffd23f, 0x3fd6e8, 0xb38cff } },
+        // the Tracker's own colours (the flat original look)
+        { 0x15130f, 0x1c1a15, 0xe6dcc3, 0x91876f, 0xc4452e, { 0xd0a35a, 0x7fa996, 0x8e9fc6, 0xb394c2 } },
+    };
+    const Def& d = defs[id < 0 || id >= kThemeCount ? 0 : id];
+    Palette p{};
+    p.bg = d.bg; p.top = d.bg; p.topText = d.ink; p.text = d.ink; p.dim = d.dim; p.panel = d.panel; p.cell = d.panel; p.rec = d.rec;
+    p.frame = mixColor(d.bg, d.ink, 16);
+    p.sel = mixColor(d.panel, d.ink, 12);
+    p.track = mixColor(d.bg, d.ink, 10);
+    p.waveBg = mixColor(d.bg, d.panel, 55);
+    p.waveOff = mixColor(d.bg, d.ink, 22);
+    p.wave = mixColor(d.panel, d.ink, 55);
+    p.meter = d.h[2];
+    p.marker = d.h[0];
+    p.warn = d.h[1];
+    for (int i = 0; i < 4; i++)
+    {
+        p.t[i] = d.h[i];
+        p.tD[i] = mixColor(d.h[i], 0xffffff, 40);
+        p.tL[i] = mixColor(d.bg, d.h[i], 20);
+    }
+    if (id == 0)
+    {
+        // Dusk's tints are set by hand in the design
+        static const uint32_t deep[4] = { 0xffc6a2, 0xffd27a, 0x8fe0d4, 0xc2cbff }, light[4] = { 0x3c2e2a, 0x3a3122, 0x1f3634, 0x2a2d45 };
+        for (int i = 0; i < 4; i++) { p.tD[i] = deep[i]; p.tL[i] = light[i]; }
+    }
+    return p;
+}
+// The default look
+inline Palette designPalette() { return themePalette(0); }
 } // namespace ft
 
 #endif /* FT_GFX_H_ */

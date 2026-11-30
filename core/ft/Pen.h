@@ -27,14 +27,21 @@ class Pen
         g.color(c);
         g.rect(x, y, w, h);
     }
-    // A card, field, cell or tag: rounded (radius 6) when it is at least 18 x 18, square otherwise. Full-width
-    // bands and list rows stay square (use rect).
+    // A card, field, cell or tag: rounded by its size (cornerFor: 14 for big pads, 10, 6, square when tiny).
     void card(int x, int y, int w, int h, uint32_t c)
     {
         if (w <= 0 || h <= 0) return;
         g.color(c);
-        if (w >= 18 && h >= 18) g.roundRect(x, y, w, h, 6);
+        const int r = cornerFor(w, h);
+        if (r > 0) g.roundRect(x, y, w, h, r);
         else g.rect(x, y, w, h);
+    }
+    // A pill: fully rounded ends
+    void pill(int x, int y, int w, int h, uint32_t c)
+    {
+        if (w <= 0 || h <= 0) return;
+        g.color(c);
+        g.roundRect(x, y, w, h, h / 2);
     }
     // A rounded rectangle of any size: the radius is limited to half the shorter side (the design's min(6, ...)).
     void round(int x, int y, int w, int h, uint32_t c, int r = 6)
@@ -115,73 +122,92 @@ class Pen
         if (focus) rect(x + 8, y, w - 16 > 0 ? w - 16 : w, 2, p.text); // the focus line, inset from the rounded corners
     }
 
-    // The top bar every page shares (design 4.1)
-    void topBar(const View& v)
+    // The top bar every page shares (Bloom): the project name, small status pills, then BPM, bars and position as pills
+    void topBar(const View& v, bool drawPos = true)
     {
-        rect(0, 0, 800, 32, p.top);
-        rect(0, 31, 800, 1, p.frame);
-        int x = text(12, 7, v.project, F17B, p.topText);
-        if (v.unsaved) rect(x + 7, 13, 6, 6, p.warn);
-        static const int seps[4] = { 140, 240, 322, 446 };
-        for (int i = 0; i < 4; i++) rect(seps[i], 8, 1, 16, p.frame);
-        text(150, 10, "BPM", F12, p.dim);
-        text(180, 7, v.tempo, F17B, p.topText);
-        text(250, 10, "BARS", F12, p.dim);
-        text(286, 7, v.bars, F17B, p.topText);
-        text(332, 10, "POS", F12, p.dim);
-        text(362, 7, v.pos, F17B, p.topText);
-        text(456, 10, "IN", F12, p.dim);
-        text(474, 8, v.input, F14, p.topText);
-        if (v.monitor)
+        int x = text(16, 9, v.project, F17B, p.text);
+        if (v.unsaved) pill(x + 6, 17, 7, 7, p.marker);
+        const int nameEnd = x + 16;
+        // right side: position, bars, tempo
+        int xr = 784;
+        auto chip = [&](const char* s, int w) { pill(xr - w, 8, w, 24, p.panel); textMid(xr - w, w, 11, s, F14B, p.text); xr -= w + 8; };
+        if (drawPos) chip(v.pos, 64); else { pill(xr - 64, 8, 64, 24, p.panel); xr -= 72; }
+        chip(v.bars, 70);
+        char bpm[16];
+        { int i = 0; for (const char* q = v.tempo; *q && i < 8; q++) bpm[i++] = *q; const char* s = " BPM"; for (; *s; s++) bpm[i++] = *s; bpm[i] = 0; }
+        chip(bpm, 84);
+        if (v.drums[0] != 0)
         {
-            rect(540, 7, width("MON", F12) + 5, 18, p.topText);
-            text(542, 9, "MON", F12, p.top);
+            const int w = width(v.drums, F14B) + 36;
+            pill(xr - w, 8, w, 24, p.tL[2]);
+            dot(xr - w + 15, 20, 4, p.tD[2]);
+            text(xr - w + 26, 11, v.drums, F14B, p.tD[2]);
+            xr -= w + 8;
         }
-        else
+        // status tags between the name and the pills, as many as fit
+        int tx = nameEnd < 150 ? 150 : nameEnd;
+        auto tagPill = [&](const char* s, uint32_t fill, uint32_t ink, bool outline) {
+            const int w = width(s, F12) + 18;
+            if (tx + w > xr - 4) return;
+            if (outline) { pill(tx, 10, w, 20, p.dim); pill(tx + 1, 11, w - 2, 18, p.bg); text(tx + 9, 12, s, F12, p.dim); }
+            else { pill(tx, 10, w, 20, fill); text(tx + 9, 12, s, F12, ink); }
+            tx += w + 6;
+        };
+        if (v.fb[0] != 0) tagPill(v.fb, p.warn, p.bg, false);
+        if (v.filter) tagPill("FILTER", p.marker, p.bg, false);
+        if (v.wait) tagPill("WAIT", p.marker, p.bg, false);
+        if (v.click) tagPill("CLICK", p.tD[2], p.bg, false);
+        if (v.monitor) tagPill("MON", p.text, p.bg, false); else tagPill("MON OFF", 0, 0, true);
+        if (tx + 6 < xr)
         {
-            frame(540, 7, width("MON OFF", F12) + 5, 18, p.dim);
-            text(542, 9, "MON OFF", F12, p.dim);
-        }
-        int cx = 610;
-        if (v.filter)
-        {
-            card(cx, 7, width("FILTER", F12) + 11, 18, p.marker);
-            text(cx + 5, 9, "FILTER", F12, p.bg);
-            cx += width("FILTER", F12) + 17;
-        }
-        if (v.click)
-        {
-            rect(cx, 7, width("CLICK", F12) + 11, 18, p.meter);
-            text(cx + 5, 9, "CLICK", F12, p.bg);
-        }
-        if (v.wait)
-        {
-            const int wx = v.click ? cx + width("CLICK", F12) + 17 : cx;
-            rect(wx, 7, width("WAIT", F12) + 11, 18, p.marker);
-            text(wx + 5, 9, "WAIT", F12, p.bg);
-        }
-        if (v.fb[0] != 0)
-        {
-            rect(716, 7, width(v.fb, F12) + 12, 18, p.warn);
-            text(722, 9, v.fb, F12, p.bg);
+            char in[24];
+            int i = 0; const char* s = "IN "; for (; *s; s++) in[i++] = *s; for (const char* q = v.input; *q && i < 22; q++) in[i++] = *q; in[i] = 0;
+            if (tx + width(in, F12) + 4 <= xr) text(tx + 4, 12, in, F12, p.dim);
         }
     }
-    // The row of eight buttons under the screen; `on` has a bit for each button shown as chosen
+    // A play triangle, a record dot or a stop square for the key row
+    void glyph(int kind, int x, int y, uint32_t c)
+    {
+        if (kind == 1) { dot(x + 6, y + 6, 6, c); return; }
+        if (kind == 2) { round(x, y, 12, 12, c, 3); return; }
+        for (int r = 0; r < 14; r++)   // a triangle pointing right, one row at a time
+        {
+            const int d = r < 7 ? r : 13 - r;
+            rect(x, y + r, 2 + d * 3 / 2 + 1, 1, c);
+        }
+    }
+    // The row of eight keys under the screen: pads with a small light on top. `on` has a bit for each key shown
+    // as chosen. Play, Rec and Stop carry a glyph.
     void buttons(const char* const* labels, uint8_t on = 0, int accentButton = -1, uint8_t dimMask = 0)
     {
-        rect(0, 440, 800, 40, p.frame);
         for (int b = 0; b < 8; b++)
         {
-            cell(b * 100 + 1, 441, 97, 39, (on >> b) & 1, p.cell);
-            if (labels[b] != nullptr && labels[b][0] != 0)
-                textMid(b * 100 + 1, 97, 451, labels[b], F14, b == accentButton ? p.rec : ((dimMask >> b) & 1) ? p.dim : p.text);
+            const int x = b * 100 + 4;
+            const char* s = labels[b];
+            if (s == nullptr || s[0] == 0) { g.color(mixColor(p.bg, p.text, 4)); g.roundRect(x, 442, 92, 34, 12); continue; }
+            const bool isOn = (on >> b) & 1;
+            uint32_t led = p.text;
+            int glyphKind = 0;
+            if (s[0] == 'P' && s[1] == 'l' && s[2] == 'a' && s[3] == 'y' && s[4] == 0) { glyphKind = 3; led = p.tD[2]; }
+            else if (s[0] == 'R' && s[1] == 'e' && s[2] == 'c' && s[3] == 0) { glyphKind = 1; led = p.rec; }
+            else if (s[0] == 'S' && s[1] == 't' && s[2] == 'o' && s[3] == 'p' && s[4] == 0) { glyphKind = 2; led = p.rec; }
+            if (b == accentButton) led = p.rec;
+            const bool dimmed = (dimMask >> b) & 1;
+            card(x, 442, 92, 34, isOn ? mixColor(p.panel, led, 28) : p.panel);
+            rect(x + 30, 445, 32, 3, isOn ? led : mixColor(p.panel, led, glyphKind ? 55 : 22));
+            const uint32_t fg = dimmed ? p.dim : p.text;
+            if (glyphKind)
+            {
+                glyph(glyphKind == 3 ? 3 : glyphKind, x + 12, 455, led);
+                text(x + 31, 453, s, F14B, fg);
+            }
+            else textMid(x, 92, 453, s, F14B, b == accentButton ? p.rec : fg);
         }
     }
     // The line above the buttons, with its text
     void hint(const char* s)
     {
-        rect(0, 400, 800, 1, p.frame);
-        text(14, 412, s, F14, p.text);
+        text(16, 412, s, F14, p.text);
     }
 
     Gfx& g;

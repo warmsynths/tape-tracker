@@ -633,8 +633,7 @@ App* g_app = nullptr;
 
 void loadPalette()
 {
-    uint32_t* d = (uint32_t*)&g_pal;
-    for (int i = 0; i < 21; i++) d[i] = g_palette[i];
+    g_pal = themePalette(0);
 }
 
 // A small built-in kit so the pads have real sounds to play without any files.
@@ -705,6 +704,8 @@ void ft_init(uint32_t rate)
 }
 
 void ft_set_palette() { loadPalette(); g_app->setPalette(g_pal); }
+void ft_set_theme(int id) { g_app->setTheme(id); }
+int ft_theme() { return g_app->theme(); }
 void ft_set_monitor(int on) { g_hal.monitor = on != 0; }
 void ft_shift(int held) { g_app->setShift(held != 0); }
 void ft_key_up(int k) { g_app->keyUp(k); }

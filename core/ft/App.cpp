@@ -74,6 +74,20 @@ void App::dirtyAll()
     pageSignature = 0;
 }
 
+void App::setTheme(int id, bool save)
+{
+    if (id < 0 || id >= kThemeCount) id = 0;
+    set.theme = (uint8_t)id;
+    pal = themePalette(id);
+    if (save)
+    {
+        const uint8_t b = (uint8_t)id;
+        hal.fileRemove("theme.cfg");
+        hal.fileWrite("theme.cfg", &b, 1, false);
+    }
+    dirtyAll();
+}
+
 void App::enter()
 {
     visibleNow = true;
@@ -87,6 +101,7 @@ void App::enter()
     soundLoad();
     latencyLoad();
     loopCfgLoad();
+    { uint8_t t = 255; if (hal.fileRead("theme.cfg", 0, &t, 1) == 1 && t < kThemeCount) { set.theme = t; pal = themePalette(t); } }
     soundApply();
     refresh(true);
 }

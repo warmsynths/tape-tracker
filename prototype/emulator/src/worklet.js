@@ -107,8 +107,6 @@ class FourTrackProcessor extends AudioWorkletProcessor {
       WebAssembly.instantiate(m.wasm, { host: this.hostImports() }).then(({ instance }) => {
         this.x = instance.exports;
         const mem = this.x.memory.buffer;
-        const pal = new Uint32Array(mem, this.x.ft_palette_ptr(), 21);
-        m.palette.forEach((v, i) => (pal[i] = v));
         m.advances.forEach((a, f) => new Uint8Array(mem, this.x.ft_adv_ptr(f), 128).set(a));
         (m.files || []).forEach((f) => this.files.set(f.path, { buf: f.data, len: f.data.length }));
         this.x.ft_init(sampleRate);
@@ -121,6 +119,7 @@ class FourTrackProcessor extends AudioWorkletProcessor {
         this.lights = new Uint8Array(mem, this.x.ft_pad_lights_ptr(), 48);
         this.ready = true;
         this.port.postMessage({ type: 'ready', sampleRate });
+        this.port.postMessage({ type: 'theme-now', id: this.x.ft_theme() });
       });
     } else if (m.type === 'putfile') {
       this.files.set(m.path, { buf: m.data, len: m.data.length });
@@ -147,11 +146,7 @@ class FourTrackProcessor extends AudioWorkletProcessor {
       this.port.postMessage({ type: 'sample-result', slot: m.slot, ok: true });
     }
     else if (m.type === 'monitor') this.x.ft_set_monitor(m.on ? 1 : 0);
-    else if (m.type === 'palette') {
-      const pal = new Uint32Array(this.x.memory.buffer, this.x.ft_palette_ptr(), 21);
-      m.palette.forEach((v, i) => (pal[i] = v));
-      this.x.ft_set_palette();
-    }
+    else if (m.type === 'theme') this.x.ft_set_theme(m.id);
   }
 
   process(inputs, outputs) {

@@ -1,4 +1,5 @@
 #include "View.h"
+#include "Pen.h"
 
 #include "MiniFmt.h"
 
@@ -78,7 +79,8 @@ class Painter
     {
         g.color(color);
         if (a != 255) g.alpha(a);
-        if (w >= 18 && h >= 18) g.roundRect(x, y, w, h, 6);
+        const int r = cornerFor(w, h);
+        if (r > 0) g.roundRect(x, y, w, h, r);
         else g.rect(x, y, w, h);
         if (a != 255) g.alpha(255);
     }
@@ -110,56 +112,8 @@ void Painter::drawTop()
 {
     const uint32_t dim = pal.dim;
 
-    // ---- Top bar ------------------------------------------------------------------------
-    rect(0, 0, 800, kTopBarH, pal.top);
-    rect(0, 31, 800, 1, pal.frame);
-    int x = T(12, 7, v.project, kF17Bold, pal.topText);
-    if (v.unsaved) rect(x + 7, 13, 6, 6, pal.warn);
-    static const int seps[4] = { 140, 240, 322, 446 };
-    for (int i = 0; i < 4; i++) rect(seps[i], 8, 1, 16, pal.frame);
-    T(150, 10, "BPM", kF12, dim);
-    T(180, 7, v.tempo, kF17Bold, pal.topText);
-    T(250, 10, "BARS", kF12, dim);
-    T(286, 7, v.bars, kF17Bold, pal.topText);
-    T(332, 10, "POS", kF12, dim); // the value is drawn by the dynamic layer
-    T(456, 10, "IN", kF12, dim);
-    T(474, 8, v.input, kF14, pal.topText);
-    const int mw = textWidth("MON", kF12) + 5;
-    if (v.monitor)
-    {
-        rect(540, 7, mw, 18, pal.topText);
-        T(542, 9, "MON", kF12, pal.top);
-    }
-    else
-    {
-        const int ow = textWidth("MON OFF", kF12) + 5;
-        frame(540, 7, ow, 18, dim);
-        T(542, 9, "MON OFF", kF12, dim);
-    }
-    int cx = 610;
-    if (v.filter)
-    {
-        card(cx, 7, textWidth("FILTER", kF12) + 11, 18, pal.marker);
-        T(cx + 5, 9, "FILTER", kF12, pal.bg);
-        cx += textWidth("FILTER", kF12) + 17;
-    }
-    if (v.click)
-    {
-        rect(cx, 7, textWidth("CLICK", kF12) + 11, 18, pal.meter);
-        T(cx + 5, 9, "CLICK", kF12, pal.bg);
-    }
-    if (v.wait)
-    {
-        const int wx = v.click ? cx + textWidth("CLICK", kF12) + 17 : cx;
-        rect(wx, 7, textWidth("WAIT", kF12) + 11, 18, pal.marker);
-        T(wx + 5, 9, "WAIT", kF12, pal.bg);
-    }
-    if (v.fb[0] != 0)
-    {
-        const int w = textWidth(v.fb, kF12) + 12;
-        rect(716, 7, w, 18, pal.warn);
-        T(722, 9, v.fb, kF12, pal.bg);
-    }
+    // ---- Top bar (the shared Bloom one; the position text is drawn by the dynamic layer) ----
+    { Pen pen(g, pal); pen.topBar(v, false); }
 
     // ---- Status row and loop ruler ------------------------------------------------------
     switch (v.statusKind)
@@ -194,20 +148,14 @@ void Painter::drawTop()
 
 void Painter::drawHint()
 {
-    rect(0, kHintY, 800, 1, pal.frame);
-    T(14, 411, v.hint, kF14, pal.text);
-    if (v.drums[0] != 0)
-    {
-        // the drums are playing: a small tag before the Loop mode
-        const int w = textWidth(v.drums, kF12) + 12;
-        card(548 - w, 408, w, 18, pal.meter);
-        T(548 - w + 6, 410, v.drums, kF12, pal.bg);
-    }
+    T(16, 411, v.hint, kF14, pal.text);
     T(566, 413, "Loop", kF12, pal.dim);
-    T(598, 411, v.loopMode, kF14, pal.text);
+    T(598, 411, v.loopMode, kF14Bold, pal.text);
     T(676, 413, "Pads", kF12, pal.dim);
-    frame(708, 410, textWidth(v.padsMode, kF12) + 8, 18, pal.dim);
-    T(712, 412, v.padsMode, kF12, pal.text);
+    const int pw = textWidth(v.padsMode, kF12) + 18;
+    g.color(pal.panel);
+    g.roundRect(708, 409, pw, 22, 11);
+    T(717, 413, v.padsMode, kF12, pal.text);
 }
 
 // Where a lane sits: the overview has four 84 px lanes; in focus one lane opens to 250 px and the
@@ -247,26 +195,30 @@ void Painter::drawLane(int i)
     const bool focus = v.focusLane == i;
     const bool strip = v.focusLane >= 0 && !focus;
 
-    // header and audio area, each with a faint tint of the track colour; the selected header is stronger
-    card(0, y, 164, h, pal.panel);
-    card(0, y, 164, h, tc, L.selected ? 56 : 26);
-    rect(0, y + 6, L.selected ? 6 : 3, h - 12, tc);
-    card(168, y, 604, h, pal.waveBg);
-    card(168, y, 604, h, tc, 26);
-    if (L.active && v.statusKind == 3) rect(168, y, 3, h, pal.rec); // armed: where recording will begin
+    // header and audio area: each a pad washed with its track's colour; the selected one is outlined in the deep tint
+    const uint32_t td = pal.tD[i], tl = pal.tL[i];
+    card(0, y, 164, h, L.selected ? mixColor(tl, td, 12) : tl);
+    card(168, y, 604, h, tl);
+    if (L.selected)
+    {
+        Pen pen(g, pal);
+        pen.ring(0, y, 164, h, td); pen.ring(1, y + 1, 162, h - 2, td);
+    }
+    if (L.active && v.statusKind == 3) rect(168, y + 8, 3, h - 16, pal.rec); // armed: where recording will begin
 
     // number, name and mute box
     char num[2] = { (char)('1' + i), 0 };
     const int by = strip ? y + 4 : y + 9;
     if (strip)
     {
-        T(14, y + 5, num, kF17Bold, tc);
+        T(14, y + 5, num, kF17Bold, td);
         T(32, y + 7, L.name, kF14, pal.text);
     }
     else
     {
-        T(14, y + 10, num, kF17Bold, tc);
-        T(32, y + 10, L.name, kF17Bold, pal.text);
+        dot(26, y + 22, 11, td);
+        T(26 - textWidth(num, kF14Bold) / 2, y + 15, num, kF14Bold, pal.bg);
+        T(46, y + 10, L.name, kF17Bold, pal.text);
     }
     if (L.muted)
     {
@@ -286,7 +238,8 @@ void Painter::drawLane(int i)
         if (L.tag[0] != 0)
         {
             const int tagW = textWidth(L.tag, kF12) + 13;
-            frame(tx, y + 36, tagW, 18, dim);
+            g.color(mixColor(pal.bg, pal.text, 10));
+            g.roundRect(tx, y + 36, tagW, 18, 9);
             T(tx + 7, y + 38, L.tag, kF12, pal.text);
             tx += tagW + 4;
         }
@@ -304,10 +257,10 @@ void Painter::drawLane(int i)
     {
         if (L.bitmap)
         {
-            g.color(tc);
+            g.color(td);
             g.mask(i * 3 + (strip ? 2 : (focus ? 1 : 0)), kWaveX, y, 600, h);
         }
-        else columns(L, y, h, strip ? 30 : (focus ? 120 : 60), tc);
+        else columns(L, y, h, strip ? 30 : (focus ? 120 : 60), td);
         if (L.muted) tint(168, y, 604, h, 0x000000, 153); // a muted lane is darker still
     }
     else if (focus && L.active)
@@ -348,31 +301,15 @@ void Painter::drawLane(int i)
 
 void Painter::drawButtons()
 {
-    rect(0, kButtonsY, 800, 40, pal.frame);
+    const char* labels[8];
+    uint8_t on = v.btnMask;
     for (int b = 0; b < 8; b++)
     {
-        const int x0 = b * 100 + 1;
-        const bool on = v.btnSelected == b || ((v.btnMask >> b) & 1);
-        rect(x0, 441, 97, 39, on ? pal.sel : pal.cell);
-        if (on) rect(x0, 441, 97, 2, pal.text);
-        const char* label = v.btn[b];
-        switch (v.btnKind[b])
-        {
-            case 1: // Rec: dot and text
-                dot(x0 + 27, 460, 5, pal.rec);
-                T(x0 + 40, 451, label, kF14, pal.text);
-                break;
-            case 2: // Stop: square and text
-                rect(x0 + 22, 455, 10, 10, pal.text);
-                T(x0 + 40, 451, label, kF14, pal.text);
-                break;
-            case 3: // Play: triangle and text
-                for (int d = -8; d <= 8; d++) rect(x0 + 19, 460 + d, 16 - 2 * (d < 0 ? -d : d), 1, pal.text);
-                T(x0 + 40, 451, label, kF14, pal.text);
-                break;
-            default: T(x0 + (97 - textWidth(label, kF14)) / 2, 451, label, kF14, pal.text); break;
-        }
+        labels[b] = v.btn[b];
+        if (v.btnSelected == b) on |= (uint8_t)(1u << b);
     }
+    Pen pen(g, pal);
+    pen.buttons(labels, on);
 }
 
 namespace
@@ -387,7 +324,7 @@ int levelX(int db, int width)
 void Painter::drawDynamic()
 {
     // position readout in the top bar
-    T(362, 7, v.pos, kF17Bold, pal.topText);
+    T(720 + (64 - textWidth(v.pos, kF14Bold)) / 2, 11, v.pos, kF14Bold, pal.text);
 
     for (int i = 0; i < 4; i++)
     {

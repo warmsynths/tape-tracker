@@ -79,6 +79,7 @@ struct Settings
     bool snapZero = true;      // project: cut points land on a zero crossing
     bool waveBitmap = false;   // device: waveforms as bitmaps in the display chip (plan D); false: columns (plan A)
     uint8_t homeGrid = 2;      // device: lines over the lanes: 0 off, 1 bars, 2 bars and beats, 3 also sixteenths
+    uint8_t theme = 0;         // device: the colour theme (Gfx.h), kept in FourTrack/theme.cfg
 };
 
 // The Four-Track application: every screen and everything behind them. No hardware in here: it
@@ -115,6 +116,8 @@ class App
     void setMeasure(Gfx* g) { page.setMeasure(g); popupPage.setMeasure(g); }
     const View& view() const { return model; }
     void setPalette(const Palette& palette) { pal = palette; dirtyAll(); }
+    void setTheme(int id, bool save = true);   // choose a colour theme and keep the choice
+    int theme() const { return set.theme; }
 
     const FourTrackSession& state() const { return session; }
     Screen screen() const { return current; }
