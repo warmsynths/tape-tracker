@@ -273,7 +273,7 @@ void App::drawEditor(Pen& p)
 // 4.5 Glitch and live effects: four columns, four slots each
 void App::drawGlitch(Pen& p)
 {
-    p.topBar(model);
+    p.topBar(model, true, "Glitch");
     const uint32_t loop = session.loopFrames();
     for (int t = 0; t < 4; t++)
     {
@@ -900,9 +900,9 @@ void App::drawMixer(Pen& p)
 // 4.6 Lo-fi master
 void App::drawMaster(Pen& p)
 {
-    p.topBar(model);
     const LofiCfg& c = hal.lofi().cfg;
     const bool byp = c.bypass;
+    p.topBar(model, true, "Lo-fi master", byp ? "Bypass" : nullptr);
     const char* names[5] = { "Glue", "Saturation", "Wow & flutter", "Bit-crush", "Master volume" };
     for (int r = 0; r < 5; r++)
     {

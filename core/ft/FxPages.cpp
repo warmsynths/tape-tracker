@@ -228,9 +228,8 @@ static void hzText(char* out, int size, float hz)
 
 void App::drawFilter(Pen& p)
 {
-    p.topBar(model);
+    p.topBar(model, true, "Live filter");
     LiveFilterCfg& f = liveFilter();
-    p.text(14, 42, "Live filter", F17B, pal.text);
     p.text(14, 70, "Sweeps the whole mix. Hold it for a moment, or latch it and turn the jog.", F14, pal.dim);
     static const char* const modeName[4] = { "LP-HP", "LP", "HP", "Band" };
     static const char* const modeHelp[4] = { "Left of the middle closes a low-pass, right of it raises a high-pass.", "A low-pass: the highs go as you turn it down.", "A high-pass: the lows go as you turn it up.", "Only a band of the sound passes; it moves with the jog." };
@@ -276,8 +275,7 @@ namespace ft
 // a setting for a new device or a new guitar; arming a take never asks for it.
 void App::drawArmLevel(Pen& p)
 {
-    p.topBar(model);
-    p.text(14, 42, "Level that starts a take", F17B, pal.text);
+    p.topBar(model, true, "Level that starts a take");
     p.text(14, 70, "Play your loudest. Put the orange line above any buzz and below your note.", F14, pal.dim);
     p.text(14, 90, "With Wait for sound on, a take starts when the input passes this line. It is saved.", F14, pal.dim);
     float l = 0, r = 0;
