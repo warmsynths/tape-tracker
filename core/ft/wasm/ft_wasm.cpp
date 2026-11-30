@@ -189,7 +189,7 @@ class EmuHal : public Hal
     uint32_t recordStartPosition() override { return startPos; }
 
     void playerSetTrack(int t, const int16_t* d) override { trackBank.data[t] = d; }
-    void playerStart(uint32_t f) override { loop = f; trackBank.loop = f; pos = 0; playing = f > 0; }
+    void playerStart(uint32_t f) override { loop = f; trackBank.loop = f; pos = 0; playing = f > 0; regionStart = regionEnd = 0; }
     SendFxMemory* fxMemory() override { static SendFxMemory mem; return &mem; }
     void playerStop() override { playing = false; }
     bool mixOn = false;
@@ -205,6 +205,12 @@ class EmuHal : public Hal
     }
     void playerSpeed(float s) override { speed = s; }
     void playerSeek(uint32_t f) override { if (loop > 0) pos = f % loop; }
+    uint32_t regionStart = 0, regionEnd = 0;
+    void playerRegion(uint32_t a, uint32_t b) override
+    {
+        if (b > a + 256 && b <= loop) { regionStart = a; regionEnd = b; if (pos < a || pos >= b) pos = a; }
+        else { regionStart = 0; regionEnd = 0; }
+    }
     bool playerPlaying() override { return playing; }
     uint32_t playerPosition() override { return pos; }
     uint16_t playerTakePeak(int t) override { const uint16_t p = trackBank.peak[t]; trackBank.peak[t] = 0; return p; }
@@ -355,6 +361,7 @@ class EmuHal : public Hal
 
     bool maskDefault() override { return true; }
     bool startsAtSetTempo() override { return true; }
+    bool askBeforeRecording() override { return true; }
     void maskWrite(int slot, uint32_t offset, const uint8_t* data, uint32_t len) override { host_mask_write(slot, offset, data, len); }
 
     // device settings and the firmware update (a pretend update: it counts up and then restarts)
@@ -587,7 +594,22 @@ class EmuHal : public Hal
         for (int i = 0; i < n; i++) pl[i] = pr[i] = 0;
         if (playing && loop > 0)
         {
-            trackBank.renderSpeed(pos, loop, speed, n, pl, pr);
+            if (regionEnd > regionStart && regionEnd <= loop)
+            {
+                int done = 0;
+                while (done < n)
+                {
+                    if (pos < regionStart || pos >= regionEnd) pos = regionStart;
+                    const float sp = speed > 0.1f ? speed : 0.1f;
+                    int m = n - done;
+                    const int room = (int)((float)(regionEnd - pos) / sp);
+                    if (room < m) m = room < 1 ? 1 : room;
+                    trackBank.renderSpeed(pos, loop, speed, m, pl + done, pr + done);
+                    done += m;
+                    if (pos >= regionEnd) pos = regionStart + (pos - regionEnd);
+                }
+            }
+            else trackBank.renderSpeed(pos, loop, speed, n, pl, pr);
         }
         lofiMaster.process(pl, pr, n, rate);
 

@@ -117,6 +117,7 @@ class Hal
     virtual void mixRecStop() {}
     virtual void playerSpeed(float /*speed*/) {} // tape speed of the loop playback, 1.0 normal
     virtual void playerSeek(uint32_t /*frames*/) {} // move the playhead (scrubbing)
+    virtual void playerRegion(uint32_t /*start*/, uint32_t /*end*/) {} // play only this part of the loop, over and over; 0, 0: the whole loop
     virtual bool playerPlaying() = 0;
     virtual uint32_t playerPosition() = 0;
     virtual uint16_t playerTakePeak(int track) = 0; // largest sample since last call, 0 to 32767
@@ -138,6 +139,7 @@ class Hal
     // the user says otherwise (false on the Tracker until it has been tried there).
     virtual bool maskDefault() { return false; }
     // A real machine (firmware, emulator) starts new projects at 80 BPM, 4 bars; the test machines keep Free.
+    virtual bool askBeforeRecording() { return false; } // Rec first opens the ready screen (real machines)
     virtual bool startsAtSetTempo() { return false; }
     virtual void maskWrite(int /*slot*/, uint32_t /*byteOffset*/, const uint8_t* /*data*/, uint32_t /*len*/) {}
 

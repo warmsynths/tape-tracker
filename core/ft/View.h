@@ -69,6 +69,7 @@ struct View
     uint32_t posFrames;
     uint8_t barCount;
     uint16_t punchA, punchB; // the punch window on the loop in thousandths; equal when off
+    uint16_t regionA, regionB; // the loop region in thousandths; equal when the whole loop plays
     char hint[96];
     char loopMode[8];
     char padsMode[6];

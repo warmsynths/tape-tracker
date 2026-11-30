@@ -92,6 +92,8 @@ void App::buildPage()
         case Screen::SeqPat: drawSeqPat(p); break;
         case Screen::SeqChain: drawSeqChain(p); break;
         case Screen::SeqPrint: drawSeqPrint(p); break;
+        case Screen::RecReady: drawReady(p); break;
+        case Screen::LoopEdit: drawLoopEdit(p); break;
         case Screen::Calibrate: drawCalibrate(p); break;
         case Screen::Sets: drawSets(p); break;
         case Screen::SoundAdv: drawSoundAdv(p); break;

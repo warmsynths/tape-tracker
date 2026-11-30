@@ -506,3 +506,11 @@ Open it with Shift + Pattern, or the Drums role card. Pages (all from the sequen
 
 Not done: Shift + M to mute the drums from home. Not verified on the device: everything above, MIDI from the C16 through the WIDI, load shedding (drop count), pad lights.
 Build: FLASH 67.39%, RAM 80.06%, external RAM 92.79%.
+
+## FT83: recording screens, hear while recording, loop region (emulator only so far)
+
+- **Ready screen:** Rec opens it first (Device settings, Four-Track, Ready screen turns it off; Shift + Rec skips it). B1 Rec starts the take. B2 Replace or Layer (when the track has a take), B3 count-in (off, 1, 2 beats, 1, 2 bars), B4 punch (off, last bar, last two bars, first half), B5 Hear, B7 Input, B8 Back.
+- **Hear while recording:** the chips are the other tracks that have audio, the drum sequencer when there is a beat, and the click. B5 then Left/Right and the jog press toggles one; Shift + a pad row toggles that track from anywhere. Tracks that are not heard are muted for the take only. The sequencer plays along and stops with the take (it is not recorded; Print is for that).
+- **While recording and after:** the same screen shows the take growing, Stop and Undo, then "Take kept" with Rec again, Undo and Done.
+- **Loop region:** Shift + Insert (the action menu), B4 Loop. Four keys move the start and end handles by a 16th, Start here and End here use the playhead, Whole loop clears it. The player plays only that part. Recording always uses the whole loop. Not yet saved with the project.
+- Not verified on the device: the player region (new code in the audio node), the whole-chain load readout from FT81, all of the above on real audio. The firmware has not been built since FT80.

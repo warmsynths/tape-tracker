@@ -216,6 +216,7 @@ void FourTrackHal::mixRecStop()
 }
 void FourTrackHal::playerSpeed(float s) { engine.getLoopPlayer()->setSpeed(s); }
 void FourTrackHal::playerSeek(uint32_t frames) { engine.getLoopPlayer()->seek(frames); }
+void FourTrackHal::playerRegion(uint32_t start, uint32_t end) { engine.getLoopPlayer()->setRegion(start, end); }
 bool FourTrackHal::playerPlaying() { return engine.getLoopPlayer()->isPlaying(); }
 uint32_t FourTrackHal::playerPosition() { return engine.getLoopPlayer()->position(); }
 uint16_t FourTrackHal::playerTakePeak(int track) { return engine.getLoopPlayer()->takePeak(track); }

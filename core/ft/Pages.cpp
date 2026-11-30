@@ -299,6 +299,8 @@ void App::keyScreen(int k)
         case Screen::SeqPat: seqPatKey(k); break;
         case Screen::SeqChain: seqChainKey(k); break;
         case Screen::SeqPrint: seqPrintKey(k); break;
+        case Screen::RecReady: readyKey(k); break;
+        case Screen::LoopEdit: loopEditKey(k); break;
         case Screen::SoundAdv: soundAdvKey(k); break;
         case Screen::Load: loadKey(k); break;
         case Screen::Resample: resampleKey(k); break;
@@ -461,6 +463,8 @@ void App::jogScreen(int delta)
         case Screen::SeqPat: seqPatJog(delta); break;
         case Screen::SeqChain: seqChainJog(delta); break;
         case Screen::SeqPrint: seqPrintJog(delta); break;
+        case Screen::RecReady: readyJog(delta); break;
+        case Screen::LoopEdit: loopEditJog(delta); break;
         case Screen::SoundAdv: soundAdvJog(delta); break;
         case Screen::Load: loadJog(delta); break;
         case Screen::Resample: resampleJog(delta); break;
@@ -1629,7 +1633,7 @@ void App::resampleJog(int delta)
 
 int App::deviceRowCount(int g) const
 {
-    static const int n[9] = { 3, 1, 1, 1, 4, 9, 7, 2, 3 };
+    static const int n[9] = { 3, 1, 1, 1, 4, 10, 7, 2, 3 };
     if (g == 7) return 1 + (fwCount > 0 ? fwCount : 1);
     return n[g < 0 || g > 8 ? 0 : g];
 }
@@ -1706,6 +1710,7 @@ void App::deviceRow(int g, int r, char* name, char* value, char* help, int size)
             else if (r == 6) { n = "Later Parts"; fmt(value, size, "%s", set.layer ? "Layer" : "Replace"); h = "Layer adds each new take on top of the Part already on the track. Replace records over it. Undo brings the last one back."; }
             else if (r == 7) { n = "Fade"; fmt(value, size, "%d%%", (int)set.fadePct); h = "When layering, the older audio stays at this level under each new pass. 100% is a plain overdub. Shift + jog changes it while recording."; }
             else if (r == 8) { n = "Tape speed"; fmt(value, size, "%s%d%%", tapeSpeed < 0 ? "-" : (tapeSpeed > 0 ? "+" : ""), tapeSpeed < 0 ? -tapeSpeed : tapeSpeed); h = "Plays all four tracks faster or slower, and the pitch follows, like the speed knob of a tape machine. Resets to 0 when you record."; }
+            else if (r == 9) { n = "Ready screen"; fmt(value, size, "%s", set.readyScreen ? "On" : "Off"); h = "Rec first opens a screen where you choose Replace or Layer, the count-in, punch and what you hear. Shift + Rec skips it."; }
             else if (r == 5)
             {
                 n = "Tail wrap"; fmt(value, size, "%s", set.tailWrap ? "On" : "Off");
@@ -1805,6 +1810,7 @@ void App::deviceChange(int g, int r, int delta)
             else if (r == 6) { set.layer = !set.layer; latencyMark(); }
             else if (r == 7) { set.fadePct = (uint8_t)clampi((int)set.fadePct + d * 5, 40, 100); latencyMark(); }
             else if (r == 8) { tapeSpeed = (int8_t)clampi(tapeSpeed + d * (shift ? 1 : 5), -20, 20); hal.playerSpeed(1.0f + (float)tapeSpeed / 100.0f); }
+            else if (r == 9) set.readyScreen = !set.readyScreen;
             else { latencyFrames = clampi(latencyFrames + d * (shift ? 1 : 4), 0, 4000); latencyMark(); }
             break;
         case 6:

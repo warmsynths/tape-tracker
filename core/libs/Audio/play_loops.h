@@ -30,6 +30,14 @@ class AudioPlayLoops : public AudioStream
     void stop();
     void setSpeed(float s) { speed = s; }
     void seek(uint32_t frame) { if (loopLength > 0) currentPosition = frame % loopLength; }
+    // Plays only frames start to end of the loop, over and over (positions stay those of the whole loop); 0, 0 plays it all
+    void setRegion(uint32_t start, uint32_t end)
+    {
+        AudioNoInterrupts();
+        if (end > start + 256 && end <= loopLength) { regionStart = start; regionEnd = end; if (currentPosition < start || currentPosition >= end) currentPosition = start; }
+        else { regionStart = 0; regionEnd = 0; }
+        AudioInterrupts();
+    }
     bool isPlaying() const { return playing; }
 
     // Frame position where the next block starts, and the loop length.
@@ -53,6 +61,7 @@ class AudioPlayLoops : public AudioStream
     ft::LiveFilterState liveState; // the live filter (core/ft/dsp/SendFx.h)
     volatile uint32_t loopLength = 0;
     volatile uint32_t currentPosition = 0;
+    volatile uint32_t regionStart = 0, regionEnd = 0;
     volatile float speed = 1.0f;
     volatile bool playing = false;
 };

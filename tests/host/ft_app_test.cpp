@@ -65,7 +65,9 @@ struct FakeHal : Hal
     bool recordStartCaptured() override { return captured; }
     uint32_t recordStartPosition() override { return startPos; }
     void playerSetTrack(int t, const int16_t* d) override { data[t] = d; }
-    void playerStart(uint32_t f) override { playing = f > 0; loop = f; pos = 0; }
+    uint32_t regionA = 0, regionB = 0;
+    void playerRegion(uint32_t a, uint32_t b) override { regionA = a; regionB = b; }
+    void playerStart(uint32_t f) override { playing = f > 0; loop = f; pos = 0; regionA = regionB = 0; }
     int mixLeft = 0;
     bool mixOpen = false;
     bool mixRecStart() override { mixOpen = true; mixLeft = 128 * 40; return true; }
@@ -857,8 +859,9 @@ static void pagesAndProjects()
         menu();
         CHECK(std::strcmp(app.view().btn[0], "Move") == 0 && std::strcmp(app.view().btn[7], "Close") == 0, "Shift + Insert opens the action menu");
         app.key(kB4);
-        CHECK(hal.trackBank.cfg[0].mute, "Mute in the menu mutes the track");
-        app.key(kB4);
+        CHECK(app.screen() == Screen::LoopEdit, "Loop in the menu opens the loop page");
+        app.key(kB8);
+        menu();
         app.key(kB1);
         CHECK(std::strcmp(app.view().btn[0], "To start") == 0, "Move in the menu starts move mode");
         app.key(kB7);
@@ -1112,6 +1115,78 @@ static void __attribute__((noinline)) sequencerPagesTest()
         CHECK(app.screen() == Screen::NameEntry, "B6 in the library opens the name entry for a search");
     }
 
+static void __attribute__((noinline)) readyAndLoopTest()
+{
+    NullGfx gfx;
+    {   // the ready screen: Rec opens it, Rec there starts the take, Shift + Rec skips it
+        auto halp = std::make_unique<FakeHal>();
+        FakeHal& hal = *halp;
+        auto appp = std::make_unique<App>(hal, palette());
+        App& app = *appp;
+        app.setMeasure(&gfx);
+        app.enter();
+        app.settingsForTest().readyScreen = true;
+        app.key(kRec);
+        CHECK(app.screen() == Screen::RecReady, "Rec opens the ready screen");
+        for (int st = 0; st < app.stagesOf(4); st++) app.draw(4, st, gfx);
+        CHECK(!app.pageOverflowed(), "the ready screen fits");
+        app.key(kB3);
+        CHECK(app.settings().countIdx != 3, "B3 changes the count-in");
+        app.key(kB1);
+        CHECK(app.state().mode() != FourTrackSession::Mode::Idle || app.view().statusKind != 0, "Rec on the ready screen starts the take");
+        for (int st = 0; st < app.stagesOf(4); st++) app.draw(4, st, gfx);
+        CHECK(!app.pageOverflowed(), "the recording screen fits");
+        hal.advance(app, 100000);
+        hal.advance(app, FakeHal::kRate * 4);
+        app.key(kStop);
+        hal.advance(app, 2000); // the screen notices the take is over and goes home to ask about the bars
+        CHECK(app.screen() == Screen::Main, "the ready screen goes home when the first take asks for its bars");
+        app.key(kB8);
+        CHECK(app.state().loopFrames() > 0, "the first take made a loop");
+        // second track: the ready screen with a loop to hear
+        app.key(kB6);
+        app.key(kRec);
+        CHECK(app.screen() == Screen::RecReady, "Rec on a second track opens it too");
+        for (int st = 0; st < app.stagesOf(4); st++) app.draw(4, st, gfx);
+        CHECK(!app.pageOverflowed(), "the ready screen with a loop fits");
+        app.setShift(true); app.pad(0, true); app.pad(0, false); app.setShift(false); // stop hearing track 1
+        app.key(kB1);
+        hal.advance(app, 100000);
+        CHECK(hal.bank().cfg[0].mute, "a track that is not heard is muted for the take");
+        app.key(kB4); // (punch is not available here; the key must do nothing harmful)
+        hal.advance(app, hal.loop * 2);
+        app.key(kStop);
+        hal.advance(app, hal.loop);
+        CHECK(!hal.bank().cfg[0].mute, "and sounds again afterwards");
+        app.key(kB8);
+        // Shift + Rec skips the screen
+        app.key(kB7);
+        app.setShift(true); app.key(kRec); app.setShift(false);
+        CHECK(app.screen() != Screen::RecReady, "Shift + Rec skips the ready screen");
+    }
+    {   // the loop region
+        auto halp = std::make_unique<FakeHal>();
+        FakeHal& hal = *halp;
+        auto appp = std::make_unique<App>(hal, palette());
+        App& app = *appp;
+        app.setMeasure(&gfx);
+        app.enter();
+        recordLoop(hal, app);
+        const uint32_t L = app.state().loopFrames();
+        app.setShift(true); app.key(kJogPress); app.setShift(false);
+        app.key(kB4);
+        CHECK(app.screen() == Screen::LoopEdit, "the action menu opens the loop page");
+        for (int st = 0; st < app.stagesOf(4); st++) app.draw(4, st, gfx);
+        CHECK(!app.pageOverflowed(), "the loop page fits");
+        app.key(kB2); app.key(kB2);
+        app.key(kB3);
+        CHECK(hal.regionB > hal.regionA && (hal.regionA > 0 || hal.regionB < L), "moving a handle sets the region in the player");
+        app.key(kB7);
+        CHECK(hal.regionA == 0 && (hal.regionB == 0 || hal.regionB >= L), "Whole loop clears it");
+        app.key(kB8);
+    }
+}
+
 int main()
 {
     pagesAndProjects();
@@ -1348,6 +1423,7 @@ int main()
         CHECK(app2->theme() == 3, "the next start brings it back");
         CHECK(themePalette(1).bg != themePalette(0).bg && themePalette(2).tD[0] != themePalette(2).t[0], "the themes differ and have deep tints");
     }
+    readyAndLoopTest();
     sequencerPagesTest();
     {   // roles: Shift + Rec skips the question; Audio leaves the pads alone
         FakeHal hal;

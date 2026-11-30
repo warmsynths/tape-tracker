@@ -934,7 +934,9 @@ void App::seqPrintGo()
     sq.printStarted = false;
     hal.seqStop();
     open(Screen::Main);
+    readyGo = true;   // the print has its own page: no ready screen
     pressRecord();
+    readyGo = false;
     if (session.mode() == FourTrackSession::Mode::Idle && !countingIn) sq.printPending = false; // it could not start (a question is open)
 }
 

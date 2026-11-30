@@ -58,6 +58,7 @@ class FourTrackHal : public ft::Hal
     void mixRecStop() override;
     void playerSpeed(float s) override;
     void playerSeek(uint32_t frames) override;
+    void playerRegion(uint32_t start, uint32_t end) override;
     bool playerPlaying() override;
     uint32_t playerPosition() override;
     uint16_t playerTakePeak(int track) override;
@@ -93,6 +94,7 @@ class FourTrackHal : public ft::Hal
 
     bool maskDefault() override { return true; } // tried on a Tracker: works
     bool startsAtSetTempo() override { return true; }
+    bool askBeforeRecording() override { return true; }
     void maskWrite(int slot, uint32_t byteOffset, const uint8_t* data, uint32_t len) override;
     int deviceValue(ft::Dev d) override;
     void setDeviceValue(ft::Dev d, int value) override;

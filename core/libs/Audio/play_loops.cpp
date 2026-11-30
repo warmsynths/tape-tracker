@@ -21,6 +21,7 @@ void AudioPlayLoops::start(uint32_t lengthFrames)
     bank.resetState();
     lofi.reset();
     currentPosition = 0;
+    regionStart = regionEnd = 0;
     playing = (lengthFrames > 0);
     AudioInterrupts();
 }
@@ -51,7 +52,24 @@ void AudioPlayLoops::update(void)
     float l[AUDIO_BLOCK_SAMPLES], r[AUDIO_BLOCK_SAMPLES];
     const uint32_t length = loopLength;
     uint32_t at = currentPosition;
-    bank.renderSpeed(at, length, speed, AUDIO_BLOCK_SAMPLES, l, r);
+    const uint32_t rs = regionStart, re = regionEnd;
+    if (re > rs && re <= length)
+    {
+        // a region: wrap at its end inside the block, so the loop point is exact
+        int done = 0;
+        while (done < AUDIO_BLOCK_SAMPLES)
+        {
+            if (at < rs || at >= re) at = rs;
+            const float sp = speed > 0.1f ? speed : 0.1f;
+            int n = AUDIO_BLOCK_SAMPLES - done;
+            const int room = (int)((float)(re - at) / sp);
+            if (room < n) n = room < 1 ? 1 : room;
+            bank.renderSpeed(at, length, speed, n, l + done, r + done);
+            done += n;
+            if (at >= re) at = rs + (at - re);
+        }
+    }
+    else bank.renderSpeed(at, length, speed, AUDIO_BLOCK_SAMPLES, l, r);
     lofi.process(l, r, AUDIO_BLOCK_SAMPLES, 44100);
     ft::liveFilterProcess(ft::liveFilter(), liveState, l, r, AUDIO_BLOCK_SAMPLES);
     for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++)

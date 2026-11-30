@@ -40,6 +40,7 @@ App::App(Hal& h, const Palette& palette)
     set.waveBitmap = hal.maskDefault();
     hal.bank().fx.init(hal.fxMemory());
     if (hal.startsAtSetTempo()) { newProjectDefaults(); set.roleFlow = true; }
+    set.readyScreen = hal.askBeforeRecording();
     for (int t = 0; t < FourTrackSession::kTracks; t++)
     {
         FxSlot defaults[4] = { { FxType::RandomJumps, false, 50, 0, 50 }, { FxType::PitchSteps, false, 50, 0, 40 }, { FxType::Stutter, false, 50, 7, 100 }, { FxType::Reverse, false, 50, 7, 100 } };
@@ -367,6 +368,7 @@ void App::jog(int delta)
 void App::pad(int p, bool down, int velocity)
 {
     if (p < 0 || p >= 48) return;
+    if (current == Screen::RecReady && shift && down) { readyToggleHear(p / 12); return; } // Shift + a pad row: hear that track
     if (current == Screen::Seq || current == Screen::SeqStep || current == Screen::SeqVoice) { seqPad(p, down, velocity); return; }
     if (padsChords && current != Screen::PadSample && selectedRole() != TrackRole::Audio)
     {
@@ -863,6 +865,12 @@ void App::pressRecord()
         if (shift) applyRole(t, lastRole);
         else { roleList = 0; open(Screen::Role); return; }
     }
+    if (!readyGo && !replaceConfirmed && set.readyScreen && !shift && current != Screen::RecReady)
+    {
+        readyOpen(); // choose Replace or Layer, the count-in, punch and what is heard, then Rec again
+        return;
+    }
+    if (current != Screen::RecReady || !readyGo) readyReset(t, false);
     const bool layerNow = (set.layer || punchOn()) && session.loopFrames() > 0 && session.hasPart(t) && hal.sdPresent() && partData[t] != nullptr && layerScratchTrack(t) >= 0;
     if (session.loopFrames() > 0 && session.hasPart(t) && !replaceConfirmed && !layerNow)
     {
@@ -923,7 +931,9 @@ void App::startRecording()
         autoMuteOn[t] = true;
         hal.bank().cfg[t].mute = true;
     }
+    hal.playerRegion(0, 0); // a take always uses the whole loop
     session.pressRecord(layerPass[t]);
+    readyApplyHear();
     if (padsChords && trackRole[t] != TrackRole::Audio && current == Screen::Main && set.roleFlow) open(Screen::Play); // the pad map while you play (design 6.4, 6.5)
     const int track = session.recordingTrack();
     if (session.mode() == FourTrackSession::Mode::RecordingFirst)
@@ -1148,6 +1158,7 @@ void App::startPlayer()
     for (int t = 0; t < FourTrackSession::kTracks; t++) hal.playerSetTrack(t, session.hasPart(t) ? partData[t] : nullptr);
     hal.playerStart(session.loopFrames());
     if (scrubPos > 0 && scrubPos < session.loopFrames() && session.mode() == FourTrackSession::Mode::Idle) hal.playerSeek(scrubPos); // Play starts where the playhead was left
+    applyRegion();
     lastClickBeat = -1;
 }
 
@@ -1599,7 +1610,12 @@ void App::tick()
         case FourTrackSession::Mode::ChoosingBars: break;
     }
     serviceTail();
-    if (session.mode() == FourTrackSession::Mode::Idle || session.mode() == FourTrackSession::Mode::ChoosingBars) { for (int t = 0; t < 4; t++) if (autoMuteOn[t]) { endAutoMute(); break; } }
+    if (session.mode() == FourTrackSession::Mode::Idle || session.mode() == FourTrackSession::Mode::ChoosingBars) { for (int t = 0; t < 4; t++) if (autoMuteOn[t]) { endAutoMute(); break; } if (hearMuted) readyEndHear(); }
+    {
+        const bool idleNow = session.mode() == FourTrackSession::Mode::Idle;
+        if (idleNow && !regionWasIdle && loopB > loopA) applyRegion(); // a take is over: the loop region is back
+        regionWasIdle = idleNow;
+    }
     serviceCountIn();
     serviceClick();
     serviceChordNotes();
@@ -1607,6 +1623,8 @@ void App::tick()
     serviceCalibrate();
     if (latencyDirty && hal.millis() - latencyDirtyAt > 1500) { latencyDirty = false; latencySave(); loopCfgSave(); }
     seqPoll();
+    seqHearPoll();
+    readyPoll();
     serviceLights();
     if (soundDirty && hal.millis() - soundDirtyAt > 1500) { soundDirty = false; soundSave(); }
     serviceJob();
@@ -1853,6 +1871,12 @@ void App::fillView()
     }
     v.barCount = (uint8_t)session.bars();
     v.punchA = v.punchB = 0;
+    v.regionA = v.regionB = 0;
+    if (loopB > loopA && session.loopFrames() > 0 && !(loopA == 0 && loopB >= session.loopFrames()))
+    {
+        v.regionA = (uint16_t)((uint64_t)loopA * 1000 / session.loopFrames());
+        v.regionB = (uint16_t)((uint64_t)loopB * 1000 / session.loopFrames());
+    }
     if (punchOn() && session.loopFrames() > 0)
     {
         v.punchA = (uint16_t)((uint64_t)punchIn * 1000 / session.loopFrames());
@@ -2143,9 +2167,8 @@ void App::fillView()
     }
     if (actionMenu)
     {
-        static const char* const am[8] = { "Move", "Edit", "Glitch", "Mute", "Bars", "Undo take", "Double", "Close" };
+        static const char* const am[8] = { "Move", "Edit", "Glitch", "Loop", "Bars", "Undo take", "Double", "Close" };
         for (int b = 0; b < 8; b++) { fmt(v.btn[b], sizeof(v.btn[b]), "%s", am[b]); v.btnKind[b] = 0; }
-        fmt(v.btn[3], sizeof(v.btn[3]), "%s", hal.bank().cfg[session.selected()].mute ? "Unmute" : "Mute");
         v.btnSelected = -1;
         v.btnMask = 0;
     }
@@ -2211,6 +2234,8 @@ void App::refresh(bool force)
     sig = hashBytes(sig, v.drums, sizeof(v.drums));
     sig = hashBytes(sig, &v.barCount, sizeof(v.barCount));
     sig = hashBytes(sig, &v.punchA, sizeof(v.punchA));
+    sig = hashBytes(sig, &v.regionA, sizeof(v.regionA));
+    sig = hashBytes(sig, &v.regionB, sizeof(v.regionB));
     sig = hashBytes(sig, &v.punchB, sizeof(v.punchB));
     sig = hashBytes(sig, &v.focusLane, sizeof(v.focusLane));
     sig = hashBytes(sig, &v.waitDb, sizeof(v.waitDb));
@@ -2555,7 +2580,7 @@ void App::actionKey(int k)
         case kB1: enterMove(); return;
         case kB2: actionMenu = false; editTrack = t; editEnter(); open(Screen::Editor); return;
         case kB3: actionMenu = false; gTrack = t; open(Screen::Glitch); return;
-        case kB4: muteTrack(t); break;
+        case kB4: actionMenu = false; loopEditOpen(); return; // where the loop starts and ends (mute is Shift + B5 to B8)
         case kB5: actionMenu = false; barsMode = true; barsPending = session.bars(); break; // how many bars the loop is
         case kB6: actionMenu = false; undoTake(); return;
         case kB7: actionMenu = false; doubleLoop(); return;

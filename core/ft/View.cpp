@@ -129,7 +129,16 @@ void Painter::drawTop()
     if (v.statusNote[0] != 0) T(174, 36, v.statusNote, kF12, dim);
     if (v.loopFrames > 0)
     {
-        rect(kWaveX, 50, kWaveW, 3, pal.marker);
+        if (v.regionB > v.regionA)
+        {
+            // a loop region: the part that plays is bright, with a handle at each end
+            rect(kWaveX, 50, kWaveW, 3, mixColor(pal.bg, pal.marker, 30));
+            const int ra = kWaveX + kWaveW * v.regionA / 1000, rb = kWaveX + kWaveW * v.regionB / 1000;
+            rect(ra, 50, rb - ra, 3, pal.marker);
+            rect(ra - 1, 36, 3, 18, pal.text);
+            rect(rb - 1, 36, 3, 18, pal.text);
+        }
+        else rect(kWaveX, 50, kWaveW, 3, pal.marker);
         const int step = (v.barCount <= 8) ? 1 : 4;
         for (int b = 0; v.barCount > 0 && b < v.barCount; b += step)
         {

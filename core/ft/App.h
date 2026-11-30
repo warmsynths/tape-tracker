@@ -48,7 +48,7 @@ enum Key
 
 enum class Screen : uint8_t
 {
-    Main, Tempo, Editor, Glitch, Master, Input, Project, NameEntry, Settings, Export, Pads, Memory, Mixer, PadSample, Load, Resample, Device, Chords, Sound, SoundAdv, Calibrate, Sets, Play, Fx, Filter, Role, RoleSound, ArmLevel, Seq, SeqStep, SeqLib, SeqInfo, SeqVoice, SeqHuman, SeqMidi, SeqPat, SeqChain, SeqPrint
+    Main, Tempo, Editor, Glitch, Master, Input, Project, NameEntry, Settings, Export, Pads, Memory, Mixer, PadSample, Load, Resample, Device, Chords, Sound, SoundAdv, Calibrate, Sets, Play, Fx, Filter, Role, RoleSound, ArmLevel, Seq, SeqStep, SeqLib, SeqInfo, SeqVoice, SeqHuman, SeqMidi, SeqPat, SeqChain, SeqPrint, RecReady, LoopEdit
 };
 
 enum class Popup : uint8_t
@@ -80,6 +80,7 @@ struct Settings
     bool waveBitmap = false;   // device: waveforms as bitmaps in the display chip (plan D); false: columns (plan A)
     uint8_t homeGrid = 2;      // device: lines over the lanes: 0 off, 1 bars, 2 bars and beats, 3 also sixteenths
     uint8_t theme = 0;         // device: the colour theme (Gfx.h), kept in FourTrack/theme.cfg
+    bool readyScreen = false;  // device: Rec first opens the ready screen (Shift + Rec skips it); on for real machines
 };
 
 // The Four-Track application: every screen and everything behind them. No hardware in here: it
@@ -406,6 +407,41 @@ class App
     bool seqLoadFile(int slot, const char* name);
     void seqScanCards();
     void seqChainBar();         // a bar started: queue what the chain plays next
+    // ---- Recording: the ready screen, what is heard while recording, the loop region (RecPages.cpp)
+    struct RecUi
+    {
+        uint8_t phase = 0;      // 0 ready, 1 recording, 2 take kept
+        uint8_t hear = 0;       // bits 0 to 3: a track is heard; bit 4 the sequencer
+        uint8_t track = 0;      // the track this is for
+        bool hearFocus = false;
+        int8_t hearIdx = 0;
+    };
+    RecUi rd;
+    bool regionWasIdle = true;
+    bool readyGo = false;       // Rec was pressed on the ready screen: do not open it again
+    uint8_t hearMuted = 0;      // tracks muted for the take only
+    bool hearSeqWait = false, hearSeqOn = false;
+    uint32_t loopA = 0, loopB = 0; // the loop region in frames; equal: the whole loop
+    int8_t loopHandle = 0;
+    void readyReset(int t, bool withSeq);
+    void readyOpen();
+    bool readyHearAvailable(int idx) const;
+    void readyToggleHear(int idx);
+    void readyApplyHear();
+    void readyEndHear();
+    void readyPoll();
+    void readyKey(int k);
+    void readyJog(int delta);
+    void readyCyclePunch();
+    void pressRecordFromReady();
+    void seqHearPoll();
+    void drawReady(class Pen& p);
+    void applyRegion();
+    void loopEditOpen();
+    void loopMove(int handle, int dir);
+    void loopEditKey(int k);
+    void loopEditJog(int delta);
+    void drawLoopEdit(class Pen& p);
     bool seqTransportKey(int k); // Stop, Play and Rec on any sequencer page
     bool seqPatternUsed();      // is there a beat to record
     void seqPrintGo();          // start printing the drums to a track
