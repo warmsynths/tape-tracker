@@ -496,11 +496,11 @@ Built from the round 8 design (`docs/design/round-8-export/`). What exists:
 
 Open it with Shift + Pattern, or the Drums role card. Pages (all from the sequencer main screen):
 - B6 Voice: kit, tune, decay, tone, level, pan, length, speed, swing, mute, push, loose per drum voice.
-- B7 Human: feel presets (Tight, Laid back, Loose...), per-voice timing, fill and variation every N bars.
+- Shift + B8 Human: feel presets (Tight, Laid back, Loose...), per-voice timing, fill and variation every N bars.
 - Shift + B5 MIDI pads: B1 learn (hit a pad, it takes the voice, moves to the next), B2 record, B3 quantise, B4 channel, B5 default map (36 up), B6/B7 save/load `Drums/c16.map`.
 - Shift + B4 Patterns: 8 memory slots A to H, B1 save, B2 save as, B3 load, B4 copy, B5 clear, B6 chain. Files in `FourTrack/Drums/Patterns`.
 - Chain: B1 add, B2 remove, B3 part, B4 repeat, B7 clear, jog changes the slot.
-- Shift + B1 Print: starts a take on the track and plays the drums with it.
+- B7 Record (or Rec) records the beat onto the selected track. Shift + B1 Print: the choices; starts a take on the track and plays the drums with it.
 - Shift + B2 undo (press again to redo). Library search is B6 in the library.
 - Home shows a small tag in the hint line while the drums run.
 

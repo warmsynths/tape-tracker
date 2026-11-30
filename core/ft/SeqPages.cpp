@@ -101,7 +101,7 @@ void App::seqOpen()
     sq.ff = -1;
     sq.extras = false;
     seqv = hal.seqView();
-    seqSetHint("Rec records this beat onto the selected track. Pads 1-4 write steps, jog moves, jog press cycles the strength.");
+    seqSetHint("B7 Record puts this beat on the selected track. Pads 1-4 write steps, jog moves, jog press cycles the strength.");
     open(Screen::Seq);
 }
 
@@ -294,7 +294,7 @@ void App::seqKey(int k)
                 }
                 else seqSetHint("Copy a bar first (Shift + B6).");
                 break;
-            case kB8: back(); return;
+            case kB8: open(Screen::SeqHuman); return;
             default: break;
         }
         refresh(true);
@@ -316,7 +316,12 @@ void App::seqKey(int k)
         case kB4: sq.libBack = 0; seqBuildRows(); open(Screen::SeqLib); return;
         case kB5: sq.stepCol = 0; sq.stepLayer = 0; open(Screen::SeqStep); return;
         case kB6: open(Screen::SeqVoice); return;
-        case kB7: open(Screen::SeqHuman); return;
+        case kB7:
+            // Record: the beat goes onto the selected track as audio
+            if (!seqPatternUsed()) { seqSetHint("Nothing to record yet. Load a beat (B4 Library) or tap in some steps first."); break; }
+            sq.printTrack = session.selected();
+            seqPrintGo();
+            return;
         case kB8: back(); return;
         default: break;
     }
@@ -691,8 +696,8 @@ void App::drawSeqImpl(Pen& p, int mode)
     }
     else
     {
-        const char* l[8] = { seqv.running ? "Stop" : "Play", "Fill", "Var", "Library", "Step", "Voice", "Human", "Back" };
-        p.buttons(l, (uint8_t)((part == Fill ? 2 : 0) | (part == Var ? 4 : 0) | (seqv.running ? 1 : 0)));
+        const char* l[8] = { seqv.running ? "Stop" : "Play", "Fill", "Var", "Library", "Step", "Voice", "Record", "Back" };
+        p.buttons(l, (uint8_t)((part == Fill ? 2 : 0) | (part == Var ? 4 : 0) | (seqv.running ? 1 : 0) | (sq.printPending ? 64 : 0)));
     }
 }
 
@@ -992,8 +997,7 @@ void App::seqLoadBeat(int beat)
     hal.seqSelect(sq.slot);
     if (!hal.seqView().running) seqTransport(true);
     char h[100];
-    static const char* const slotName[8] = { "A", "B", "C", "D", "E", "F", "G", "H" };
-    fmt(h, sizeof h, "%s is loaded in slot %s. Press Rec to record it onto the track.", slotName[clampv(sq.slot, 0, 7)]);
+    fmt(h, sizeof h, "%s is playing. B7 Record puts it on the selected track; B1 stops it.", P->name);
     seqSetHint(h);
 }
 

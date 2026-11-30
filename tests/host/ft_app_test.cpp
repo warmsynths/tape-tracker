@@ -1038,8 +1038,8 @@ static void __attribute__((noinline)) sequencerPagesTest()
         app.key(kDown); app.key(kRight); app.jog(-1);
         app.key(kB7);
         app.key(kB8);
-        app.key(kB7);
-        CHECK(app.screen() == Screen::SeqHuman, "B7 opens the human page");
+        app.setShift(true); app.key(kB8); app.setShift(false);
+        CHECK(app.screen() == Screen::SeqHuman, "Shift + B8 opens the human page");
         fits("the human page fits");
         app.key(kB4);
         CHECK(P.voice[seq::Kick].loose >= 6 && P.voice[seq::Snare].loose >= 8, "the Loose feel sets looser voices");
@@ -1100,6 +1100,9 @@ static void __attribute__((noinline)) sequencerPagesTest()
         CHECK(app.screen() == Screen::SeqLib, "Rec in the library does not leave it or record a half-heard beat");
         app.key(kB8);
         CHECK(app.screen() == Screen::Seq, "back in the sequencer");
+        app.key(kB7);
+        CHECK(app.screen() == Screen::Main, "B7 Record goes home and starts recording the beat");
+        app.setShift(true); app.key(kPattern); app.setShift(false);
         app.key(kRec);
         CHECK(app.screen() == Screen::Main, "Rec on the sequencer goes home to record the beat");
         // search
