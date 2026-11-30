@@ -1088,8 +1088,17 @@ static void __attribute__((noinline)) sequencerPagesTest()
         fits("the print page fits");
         app.key(kB8);
         CHECK(app.screen() == Screen::Main, "Print goes home");
-        // Rec on the sequencer records the beat onto the track
+        // the library: Stop ends a beat that is being heard, Rec asks for it to be loaded first
         app.setShift(true); app.key(kPattern); app.setShift(false);
+        app.key(kB4);
+        CHECK(app.screen() == Screen::SeqLib, "the library");
+        app.key(kB1);
+        hal.seqRunning = true;
+        app.key(kStop);
+        CHECK(!hal.seqRunning, "Stop works in the library");
+        app.key(kRec);
+        CHECK(app.screen() == Screen::SeqLib, "Rec in the library does not leave it or record a half-heard beat");
+        app.key(kB8);
         CHECK(app.screen() == Screen::Seq, "back in the sequencer");
         app.key(kRec);
         CHECK(app.screen() == Screen::Main, "Rec on the sequencer goes home to record the beat");

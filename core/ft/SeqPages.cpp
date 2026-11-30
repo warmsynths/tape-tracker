@@ -145,6 +145,42 @@ void App::seqTransport(bool play)
     seqv = hal.seqView();
 }
 
+// Stop, Play and Rec work on every sequencer page, not only the main one
+bool App::seqTransportKey(int k)
+{
+    if (k != kStop && k != kPlay && k != kRec) return false;
+    if (current == Screen::NameEntry) return false;
+    if (k == kStop)
+    {
+        hal.seqStop();
+        sq.libHear = false;
+        if (sq.libHeard >= 0) { hal.seqSelect(sq.slot); sq.libHeard = -1; }
+        seqv = hal.seqView();
+        seqSetHint("Stopped.");
+        refresh(true);
+        return true;
+    }
+    if (k == kPlay)
+    {
+        if (seqv.running) { hal.seqStop(); sq.libHear = false; if (sq.libHeard >= 0) { hal.seqSelect(sq.slot); sq.libHeard = -1; } seqv = hal.seqView(); }
+        else seqTransport(true);
+        refresh(true);
+        return true;
+    }
+    // Rec: records the pattern in the slot, so a beat still being heard in the Library has to be loaded first
+    if (current == Screen::Seq) return false; // the main page handles it
+    if (current == Screen::SeqLib || current == Screen::SeqInfo)
+    {
+        seqSetHint("Load the beat first (B8), then press Rec to record it onto the track.");
+        refresh(true);
+        return true;
+    }
+    if (!seqPatternUsed()) { seqSetHint("Nothing to record yet. Load a beat or tap in some steps first."); refresh(true); return true; }
+    sq.printTrack = session.selected();
+    seqPrintGo();
+    return true;
+}
+
 void App::seqPoll()
 {
     const uint32_t now = hal.millis();

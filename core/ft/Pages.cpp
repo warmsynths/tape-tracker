@@ -204,6 +204,7 @@ void App::keyUp(int k)
 
 void App::keyScreen(int k)
 {
+    if (current >= Screen::Seq && current <= Screen::SeqPrint && seqTransportKey(k)) return;
     switch (current)
     {
         case Screen::Tempo:
