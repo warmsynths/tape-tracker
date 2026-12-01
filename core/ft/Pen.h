@@ -123,7 +123,7 @@ class Pen
     }
     // A tile: a setting with an exact value (label 12 dim at top, value 17 Bold). Unfocused is a
     // plain panel fill; focused is a 14% ink wash and a 2px ink outline.
-    void tile(int x, int y, int w, const char* label, const char* value, bool focus, int h = 58)
+    void tile(int x, int y, int w, const char* label, const char* value, bool focus = false, int h = 58)
     {
         if (focus)
         {

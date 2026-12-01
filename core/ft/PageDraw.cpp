@@ -2131,53 +2131,93 @@ void App::drawSoundAdv(Pen& p)
 // Input latency test
 void App::drawCalibrate(Pen& p)
 {
-    heading(p, model, "Calibrate input latency");
+    p.topBar(model, true, "Calibrate");
     char b[100];
     const uint32_t rate = hal.sampleRate() ? hal.sampleRate() : 44100;
     const char* l[8] = { "", "", "", "", "", "", "", "" };
+
+    // The two source cards and the cable between them: steady across every state.
+    p.round(16, 48, 170, 72, pal.panel, 16);
+    p.text(32, 62, "Output", F17B, pal.text);
+    p.text(32, 88, "headphone socket", F12, pal.dim);
+    p.rect(186, 82, 140, 4, pal.text);
+    p.round(326, 48, 170, 72, pal.panel, 16);
+    p.text(342, 62, "Line in", F17B, pal.text);
+    p.text(342, 88, "left or stereo", F12, pal.dim);
+
+    // The three steps as pills: 0 not started, 1 current, 2 done.
+    static const char* const steps[3] = { "Connect the cable", "Measure", "Use the result" };
+    for (int i = 0; i < 3; i++)
+    {
+        const int y = 48 + i * 26;
+        const int st = calState == CalState::Done ? (i < 2 ? 2 : 1) : calState == CalState::Running ? (i < 1 ? 2 : i == 1 ? 1 : 0) : (i == 0 ? 1 : 0);
+        p.round(520, y, 264, 22, st == 1 ? pal.text : mixColor(pal.bg, pal.text, st ? 12 : 5), 11);
+        fmt(b, sizeof b, "%d  %s%s", i + 1, steps[i], st == 2 ? " - done" : "");
+        p.text(532, y + 2, b, F14B, st == 1 ? pal.bg : st ? pal.text : pal.dim);
+    }
+
     switch (calState)
     {
         case CalState::Ready:
         {
-            p.text(14, 70, "How late does audio from the line input arrive? This measures it,", F14, pal.text);
-            p.text(14, 90, "and then line and mic Parts are moved back by that much.", F14, pal.text);
-            p.text(14, 128, "1", F17B, pal.dim);
-            p.text(44, 128, "Connect a cable from the Tracker's output to its line input.", F17, pal.text);
-            p.text(14, 162, "2", F17B, pal.dim);
-            p.text(44, 162, "Turn the volume to about 40. The test plays short clicks.", F17, pal.text);
-            p.text(14, 196, "3", F17B, pal.dim);
-            p.text(44, 196, "Press Start. It takes about 4 seconds.", F17, pal.text);
+            p.text(16, 150, "Measured", F14B, pal.dim);
             const int t10 = (int)((int64_t)latencyFrames * 10000 / (int64_t)rate);
-            fmt(b, sizeof b, "Now: %d.%d ms", t10 / 10, t10 % 10);
-            p.text(14, 240, b, F17B, pal.text);
-            if (!calibrateAllowed()) p.text(14, 280, "Clear all Parts first (Shift + Delete), then come back. The test uses Track 4.", F14, pal.warn);
+            fmt(b, sizeof b, "Now %d.%d ms", t10 / 10, t10 % 10);
+            p.textRight(786, 150, b, F14B, pal.text);
+            p.bar(16, 176, 768, 14, 0, pal.meter, pal.track);
+            if (!calibrateAllowed())
+            {
+                p.text(16, 205, "Clear all Parts first (Shift + Delete), then come back. The test uses Track 4.", F14, pal.warn);
+                fmt(b, sizeof b, "The test needs an empty Track 4 - nothing to measure with yet. Now: %d.%d ms.", t10 / 10, t10 % 10);
+            }
+            else fmt(b, sizeof b, "Connect the output to the line input, turn the volume to about 40, then Start. Now: %d.%d ms.", t10 / 10, t10 % 10);
+            p.text(16, 396, b, F14B, pal.text);
+            p.text(16, 418, "Sends clicks out and times them coming back in, 10 times, in about 5 s.", F12, pal.dim);
             l[6] = "Cancel";
             l[7] = "Start";
-            p.buttons(l, 0, -1, calibrateAllowed() ? 0 : (uint8_t)(1u << 7));
+            p.buttons(l, 1u << 7, -1, calibrateAllowed() ? 0 : (uint8_t)(1u << 7));
             break;
         }
         case CalState::Running:
-            p.text(14, 76, "Measuring. Please wait and do not touch anything.", F17B, pal.text);
-            p.bar(14, 112, 680, 10, calPercent, pal.meter, pal.track);
+        {
+            p.text(16, 150, "Measuring", F14B, pal.dim);
             fmt(b, sizeof b, "%d%%", calPercent);
-            p.textRight(786, 107, b, F17, pal.text);
-            p.text(14, 150, "The clicks go out of the output and come back in through the cable.", F14, pal.dim);
+            p.textRight(786, 150, b, F14B, pal.text);
+            p.bar(16, 176, 768, 14, calPercent, pal.meter, pal.track);
+            const int lit = calPercent * 10 / 100;
+            for (int i = 0; i < 10; i++) p.dot(24 + i * 26, 206, 8, i < lit ? pal.text : mixColor(pal.bg, pal.text, 15));
+            fmt(b, sizeof b, "%d of 10 clicks came back", lit);
+            p.text(290, 197, b, F14, pal.text);
+            p.text(16, 396, "Sending a click out and timing it back in, 10 times. Keep the cable in and stay quiet.", F14B, pal.text);
+            p.text(16, 418, "About 5 s. Cancel keeps the old value.", F12, pal.dim);
             l[6] = "Cancel";
             p.buttons(l);
             break;
+        }
         case CalState::Done:
         {
+            p.text(16, 150, "Measured", F14B, pal.dim);
+            p.bar(16, 176, 768, 14, 100, pal.meter, pal.track);
+            for (int i = 0; i < 10; i++) p.dot(24 + i * 26, 206, 8, i < calResult.count ? pal.text : mixColor(pal.bg, pal.text, 15));
+            fmt(b, sizeof b, "%d of 10 clicks came back", calResult.count);
+            p.text(290, 197, b, F14, pal.text);
             const int t10 = (int)((int64_t)calResult.frames * 10000 / (int64_t)rate);
-            fmt(b, sizeof b, "%d.%d ms", t10 / 10, t10 % 10);
-            p.text(14, 76, "Input latency", F12, pal.dim);
-            p.text(14, 96, b, F17B, pal.text);
-            fmt(b, sizeof b, "%d frames, %d clicks heard, spread %d frames", (int)calResult.frames, calResult.count, (int)calResult.spread);
-            p.text(14, 130, b, F14, pal.dim);
-            p.text(14, 170, "Keep it and line and mic Parts will be moved earlier by this much when they are recorded.", F14, pal.text);
-            p.text(14, 194, "Pad and synth Parts have no input delay and are not moved.", F14, pal.text);
-            l[6] = "Retry";
+            const int before10 = (int)((int64_t)latencyFrames * 10000 / (int64_t)rate);
+            const int spread10 = (int)((int64_t)calResult.spread * 10000 / (int64_t)rate);
+            char tNow[24], tBefore[24], tSpread[32];
+            fmt(tNow, sizeof tNow, "%d.%d ms", t10 / 10, t10 % 10);
+            fmt(tBefore, sizeof tBefore, "%d.%d ms", before10 / 10, before10 % 10);
+            fmt(tSpread, sizeof tSpread, "%d.%d ms%s", spread10 / 10, spread10 % 10, calResult.spread * 20 < (int)rate ? " - clean" : "");
+            p.tile(16, 246, 240, "Input latency", tNow, true);
+            p.tile(264, 246, 240, "Before", tBefore);
+            p.tile(512, 246, 272, "Spread", tSpread);
+            fmt(b, sizeof b, "Measured %s. New takes move %s earlier, so they sit where you played them.", tNow, tNow);
+            p.text(16, 396, b, F14B, pal.text);
+            p.text(16, 418, "Keep saves it as Input latency. Retry measures once more.", F12, pal.dim);
+            l[0] = "Retry";
+            l[6] = "Cancel";
             l[7] = "Keep";
-            p.buttons(l);
+            p.buttons(l, 1u << 7);
             break;
         }
         case CalState::Failed:
@@ -2188,11 +2228,13 @@ void App::drawCalibrate(Pen& p)
                             : calWhy == 4 ? "Too few clicks were heard. Turn the volume up a little and try again."
                             : calWhy == 5 ? "This build cannot run the test."
                                           : "The recording did not start. Try again.";
-            p.text(14, 76, "The test did not work", F17B, pal.warn);
-            p.text(14, 112, why, F14, pal.text);
+            p.text(16, 150, "Measuring", F14B, pal.dim);
+            p.bar(16, 176, 768, 14, 0, pal.warn, pal.track);
+            p.text(16, 396, "The test did not work.", F14B, pal.warn);
+            p.text(16, 418, why, F12, pal.dim);
             l[6] = "Back";
             l[7] = "Retry";
-            p.buttons(l);
+            p.buttons(l, 1u << 7);
             break;
         }
     }

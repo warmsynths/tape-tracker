@@ -1799,9 +1799,19 @@ int main()
     }
     {   // calibrating the input latency with a cable (simulated by the fake machine)
         FakeHal hal;
+        NullGfx gfx;
         hal.loopbackDelay = 520;
         App app(hal, palette());
+        app.setMeasure(&gfx);
         app.enter();
+        auto bytes = [&]()
+        {
+            int total = 0;
+            for (int layer = 0; layer < 6; layer++)
+                if (app.layerVisible(layer))
+                for (int st = 0; st < app.stagesOf(layer); st++) { Canvas c; c.setMeasure(&gfx); app.draw(layer, st, c); total += c.estimatedBytes(); }
+            return total;
+        };
         app.key(kConfig);
         app.key(kLeft);
         for (int i = 0; i < 5; i++) app.key(kDown); // group Four-Track
@@ -1809,8 +1819,11 @@ int main()
         for (int i = 0; i < 4; i++) app.key(kDown); // row Input latency
         app.key(kB6); // Bloom puts Measure at B6, not B1
         CHECK(app.screen() == Screen::Calibrate, "B6 on Input latency opens the calibration");
+        CHECK(bytes() < 7500, "Calibrate, ready to start, is under 7.5 KB");
         app.key(kB8);
+        CHECK(bytes() < 7500, "Calibrate, measuring, is under 7.5 KB");
         hal.advance(app, 44100 * 5);
+        CHECK(bytes() < 7500, "Calibrate, the result, is under 7.5 KB");
         app.key(kB8); // Keep
         CHECK(app.screen() == Screen::Device, "Keep goes back to Device settings");
         CHECK(app.inputLatencyFrames() == 520, "the measured latency is kept");
