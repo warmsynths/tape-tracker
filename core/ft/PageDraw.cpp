@@ -417,8 +417,7 @@ void App::drawLoad(Pen& p)
         b[n] = 0;
         p.text(140, 42, ldCard ? b : "SD", F12, pal.dim);
     }
-    p.rect(480, 32, 1, 368, pal.frame);
-    p.rect(481, 32, 319, 368, pal.panel);
+    p.round(481, 32, 319, 368, pal.panel, 18);
     const bool haveFile = ldCard && ldCount > 0 && !ldEntry[ldSel].dir;
     // ---- the list on the left
     if (ldCard && ldCount > 0)
@@ -432,7 +431,7 @@ void App::drawLoad(Pen& p)
             if (i >= ldCount) break;
             const int y = 88 + r * 34;
             const bool sel = i == ldSel;
-            if (sel) { p.rect(0, y - 8, 480, 32, pal.sel); p.rect(0, y - 8, 4, 32, pal.text); }
+            if (sel) p.round(16, y - 8, 448, 32, mixColor(pal.bg, pal.text, 12), 12);
             // names that are too long lose their end
             char nm[52];
             int len = 0;
@@ -442,7 +441,7 @@ void App::drawLoad(Pen& p)
             p.text(44, y, nm, sel ? F14B : F14, pal.text);
             if (ldEntry[i].dir)
             {
-                p.frame(24, y + 4, 12, 9, pal.dim);
+                p.round(24, y + 4, 12, 9, pal.dim, 3);
                 fmt(b, sizeof b, "%u file%s", ldEntry[i].count, ldEntry[i].count == 1 ? "" : "s");
                 p.text(290, y, b, F14, pal.dim);
             }
@@ -461,7 +460,8 @@ void App::drawLoad(Pen& p)
         p.text(24, 105, "B3 goes up a folder.", F12, pal.dim);
     }
     // ---- the right panel
-    p.text(494, 41, "Preview", F12, pal.dim);
+    if (ldPreviewing) { p.round(494, 41, 96, 24, pal.meter, 12); p.dot(506, 53, 4, pal.bg); p.text(518, 44, "Hearing", F14B, pal.bg); }
+    else p.text(494, 41, "Preview", F12, pal.dim);
     p.rect(494, 78, 292, 90, pal.waveBg);
     if (!ldCard) p.textMid(494, 292, 116, "No card", F14, pal.dim);
     else if (ldCount == 0) p.textMid(494, 292, 116, "Nothing to preview", F14, pal.dim);
@@ -539,10 +539,13 @@ void App::drawLoad(Pen& p)
     }
     // ---- the hint and the buttons
     p.hint(!ldCard ? "Insert the SD card to list samples." : ldCount == 0 ? "Only WAV files are listed." : "Up/Down choose. Jog scrolls. Left/Right change the slot.");
-    const char* l[8] = { "Load", "Preview", "Up folder", "Load next", "", "To track", "", "Back" };
+    // Bloom's key row: Load, Hear (a play icon, drawn over the blank slot below), Up folder, Load next, ..., Back.
+    const char* l[8] = { "Load", "", "Up folder", "Load next", "", "To track", "", "Back" };
     uint8_t dim = 1u << 5;
     if (!haveFile) dim |= (1u << 0) | (1u << 1) | (1u << 3);
     p.buttons(l, ldPreviewing ? 2 : 0, -1, dim);
+    p.glyph(3, 116, 455, pal.meter);
+    p.text(135, 453, "Hear", F14B, (dim >> 1) & 1 ? pal.dim : (ldPreviewing ? pal.meter : pal.text));
 }
 
 //--------------------------------------------------------------------------------------------
