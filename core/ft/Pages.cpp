@@ -961,6 +961,31 @@ void App::nameJog(int delta)
     nameEdit[nameCursor] = kChars[idx];
 }
 
+// The on-screen 48-pad keyboard (Bloom's grid48): row 0 A-L, row 1 M-X, row 2 Y, Z, 0-9, row 3
+// '-', '_', then symbols this device's 40-character set does not have (ignored), Space and Del.
+void App::nameEntryPad(int pad)
+{
+    if (pad < 0 || pad >= 48) return;
+    const int row = pad / 12, col = pad % 12;
+    char ch = 0;
+    if (row == 0) ch = (char)('A' + col);
+    else if (row == 1) ch = (char)('M' + col);
+    else if (row == 2) ch = col < 2 ? (char)('Y' + col) : (char)('0' + (col - 2));
+    else
+    {
+        if (col == 0) ch = '-';
+        else if (col == 1) ch = '_';
+        else if (col == 10) { nameKey(kB2); return; } // Space
+        else if (col == 11) { nameKey(kB1); return; } // Del
+        else return; // '.', '&', '(', ')', '+', '!', '#', Aa: not in this device's character set
+    }
+    int len = 0;
+    while (nameEdit[len] != 0) len++;
+    if (nameCursor >= len) { for (int i = len; i < nameCursor; i++) nameEdit[i] = ' '; nameEdit[nameCursor] = ch; nameEdit[nameCursor + 1] = 0; }
+    else nameEdit[nameCursor] = ch;
+    nameCursor = clampi(nameCursor + 1, 0, 15);
+}
+
 // ---- file format: a 512 byte header, then the audio of each Part (16-bit mono, one loop each)
 namespace
 {

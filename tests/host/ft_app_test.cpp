@@ -985,11 +985,11 @@ static void pagesAndProjects()
         CHECK(bytes() < 7500, "Export, picking repeats, is under 7.5 KB");
         app.key(kB2);
         CHECK(app.screen() == Screen::NameEntry, "B2 opens the name entry to rename the export");
+        CHECK(bytes() < 7500, "Name entry, with the 48-pad keyboard, is under 7.5 KB");
         for (int i = 0; i < 8; i++) app.key(kRight); // to the end of "Untitled"
-        for (int i = 0; i < 8; i++) app.key(kB1); // delete it all
-        app.jog(1); // 'A'
-        app.key(kRight);
-        app.jog(1); app.jog(1); // 'A' then 'B'
+        for (int i = 0; i < 8; i++) { app.pad(47, true); app.pad(47, false); } // Del pad: delete it all
+        app.pad(0, true); app.pad(0, false); // 'A' pad (row 0, col 0)
+        app.pad(1, true); app.pad(1, false); // 'B' pad (row 0, col 1); the cursor already moved on from 'A'
         app.key(kB8); // Save
         CHECK(app.screen() == Screen::Export, "Save returns to Export");
         app.key(kRight);

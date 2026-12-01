@@ -368,6 +368,7 @@ void App::jog(int delta)
 void App::pad(int p, bool down, int velocity)
 {
     if (p < 0 || p >= 48) return;
+    if (current == Screen::NameEntry) { if (down) nameEntryPad(p); return; }
     if (current == Screen::RecReady && shift && down) { readyToggleHear(p / 12); return; } // Shift + a pad row: hear that track
     if (current == Screen::Seq || current == Screen::SeqStep || current == Screen::SeqVoice) { seqPad(p, down, velocity); return; }
     if (padsChords && current != Screen::PadSample && selectedRole() != TrackRole::Audio)

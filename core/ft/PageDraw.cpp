@@ -1115,47 +1115,61 @@ void App::drawProject(Pen& p)
 // Rename and Save as: a row of character cells and a picker
 void App::drawNameEntry(Pen& p)
 {
-    heading(p, model, seqNameFor == 1 ? "Search the library" : seqNameFor == 2 ? "Save pattern as" : nameForResample ? "Name the sample" : nameForSet >= 0 ? "Rename the set" : nameForExport ? "Name the export" : nameForSaveAs ? "Save project as" : "Rename project");
-    p.text(14, 70, "Name", F12, pal.dim);
-    char b[24];
-    fmt(b, sizeof b, "%d of 16", nameCursor + 1);
-    p.textRight(786, 70, b, F12, pal.dim);
-    for (int i = 0; i < 16; i++)
+    p.topBar(model, true, "Name");
+    const char* what = seqNameFor == 1 ? "a library search" : seqNameFor == 2 ? "the pattern" : nameForResample ? "the sample" : nameForSet >= 0 ? "the set" : nameForExport ? "the export" : "the project";
+
+    // The name field: a rounded card, the typed text, a cursor bar at the real cursor position.
+    p.round(16, 46, 768, 52, pal.panel, 16);
+    int len = 0;
+    while (nameEdit[len] != 0) len++;
+    if (len > 0) p.text(32, 61, nameEdit, F17B, pal.text);
+    char sub[17];
+    int i = 0;
+    for (; i < nameCursor && i < len; i++) sub[i] = nameEdit[i];
+    sub[i] = 0;
+    p.rect(32 + p.width(sub, F17B) + 2, 58, 2, 28, pal.text);
+    char cnt[16];
+    fmt(cnt, sizeof cnt, "%d of 16", nameCursor + 1);
+    p.textRight(784, 63, cnt, F12, pal.dim);
+
+    char path[64];
+    if (nameForSet >= 0) fmt(path, sizeof path, "Shown as Set %d in Chords - Sets", nameForSet + 1);
+    else if (nameForExport) fmt(path, sizeof path, "Saves to /EXPORT/%s.wav", nameEdit);
+    else fmt(path, sizeof path, seqNameFor == 1 ? "Finds beats whose name, artist or drummer has %s" : seqNameFor == 2 ? "Saves to /PATTERNS/%s" : nameForResample ? "Saves to /SAMPLES/%s" : "Saves to /PROJECTS/%s", nameEdit);
+    p.text(16, 108, path, F12, pal.dim);
+
+    // The on-screen 48-pad keyboard (Bloom's grid48): A-L, M-X, Y/Z/0-9, then symbols, Space, Del.
+    for (int row = 0; row < 4; row++)
     {
-        const int x = 14 + i * 48;
-        const bool focus = i == nameCursor;
-        p.rect(x, 88, 44, 50, focus ? pal.sel : pal.panel);
-        if (focus) p.rect(x, 88, 44, 2, pal.text);
-        else p.rect(x, 136, 44, 2, pal.track);
-        char ch[2] = { nameEdit[i], 0 };
-        if (ch[0] != 0 && ch[0] != ' ') p.textMid(x, 44, 102, ch, F17B, pal.text);
+        for (int col = 0; col < 12; col++)
+        {
+            const int x = 16 + col * 63 + (col >= 8 ? 14 : 0), y = 132 + row * 62;
+            char ch = 0;
+            const char* label = nullptr;
+            bool disabled = false;
+            if (row == 0) ch = (char)('A' + col);
+            else if (row == 1) ch = (char)('M' + col);
+            else if (row == 2) ch = col < 2 ? (char)('Y' + col) : (char)('0' + (col - 2));
+            else if (col == 0) ch = '-';
+            else if (col == 1) ch = '_';
+            else if (col == 10) label = "Space";
+            else if (col == 11) label = "Del";
+            else disabled = true;
+            const bool onCursor = !disabled && label == nullptr && nameCursor < len && nameEdit[nameCursor] == ch;
+            p.round(x, y, 57, 56, onCursor ? pal.text : disabled ? mixColor(pal.bg, pal.text, 4) : pal.panel, 12);
+            if (disabled) continue;
+            char cb[2] = { ch, 0 };
+            p.textMid(x, 57, y + (label ? 20 : 19), label ? label : cb, label ? F12 : F14B, onCursor ? pal.bg : (label ? pal.dim : pal.text));
+        }
     }
-    p.text(14, 160, "Character", F12, pal.dim);
-    static const char kPick[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -_";
-    const int n = (int)sizeof(kPick) - 1;
-    int cur = 0;
-    for (int i = 0; i < n; i++) if (kPick[i] == nameEdit[nameCursor]) cur = i;
-    for (int j = 0; j < 15; j++)
-    {
-        const int x = 14 + j * 52;
-        const bool focus = j == 5;
-        p.rect(x, 178, 48, 36, focus ? pal.sel : pal.cell);
-        if (focus) p.rect(x, 178, 48, 2, pal.text);
-        char ch[2] = { kPick[((cur + j - 5) % n + n) % n], 0 };
-        if (ch[0] == ' ') ch[0] = '_';
-        p.textMid(x, 48, focus ? 187 : 187, ch, focus ? F17B : F14, focus ? pal.text : pal.dim);
-    }
-    p.text(14, 236, "Jog chooses the character. Left and Right move the cursor.", F14, pal.text);
-    p.text(14, 256, "Up and Down jump between letters, digits and symbols.", F14, pal.text);
-    p.rect(0, 297, 800, 1, pal.frame);
-    p.text(14, 312, seqNameFor == 1 ? "Finds" : nameForSet >= 0 ? "Shown as" : "Saves to", F12, pal.dim);
-    char path[48];
-    if (nameForSet >= 0) fmt(path, sizeof path, "Set %d in Chords - Sets", nameForSet + 1);
-    else if (nameForExport) fmt(path, sizeof path, "SD / FourTrack / Exports / %s.wav", nameEdit);
-    else fmt(path, sizeof path, seqNameFor == 1 ? "beats whose name, artist or drummer has %s" : seqNameFor == 2 ? "SD / FourTrack / Drums / Patterns / %s" : nameForResample ? "SD / Samples / Resamples / %s" : "SD / FourTrack / Projects / %s", nameEdit);
-    p.text(14, 330, path, F14, pal.text);
+
+    char s1[110], s2[110];
+    fmt(s1, sizeof s1, "Naming %s. Press a pad for its letter, or turn the jog to pick one.", what);
+    fmt(s2, sizeof s2, "Left and Right move the cursor. Save keeps %s and goes back.", nameEdit[0] != 0 ? nameEdit : "it");
+    p.text(16, 396, s1, F14B, pal.text);
+    p.text(16, 418, s2, F12, pal.dim);
     const char* l[8] = { "Delete", "Space", "", "", "", "", "Cancel", "Save" };
-    p.buttons(l);
+    p.buttons(l, 1u << 7);
 }
 
 //--------------------------------------------------------------------------------------------

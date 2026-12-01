@@ -683,6 +683,7 @@ class App
     uint32_t partOffset(int track) const;
     void nameKey(int k);
     void nameJog(int delta);
+    void nameEntryPad(int pad); // the on-screen 48-pad keyboard on the name entry screen
     bool loadHeader(const char* path);
     char list[16][24] = {};
     int listCount = 0, listSel = 0;
