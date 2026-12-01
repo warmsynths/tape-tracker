@@ -279,10 +279,9 @@ void App::keyScreen(int k)
             break;
         }
         case Screen::PadSample:
+            // Bloom's single row of tiles: Left and Right pick the next setting (no grid, so no Up/Down).
             if (k == kLeft) psField = clampi(psField - 1, 0, 5);
             else if (k == kRight) psField = clampi(psField + 1, 0, 5);
-            else if (k == kUp) psField = clampi(psField - 3, 0, 5);
-            else if (k == kDown) psField = clampi(psField + 3, 0, 5);
             else if (k == kB1) { psAuditioning = true; hal.padAudition(hal.currentSample(), true); }
             else if (k == kB2) padsKeysMode = true;
             else if (k == kB3) padsKeysMode = false;
@@ -1337,17 +1336,18 @@ void App::psChange(int delta)
     int step = (int)((uint64_t)65535 * hal.sampleRate() / 200 / frames); // 5 ms
     if (step < 1) step = 1;
     if (shift) step = step / 10 < 1 ? 1 : step / 10;
+    // Bloom's tile order: Volume, Tune, Pan, Start, End, Loop (Mode is shown but set from B2/B3, not the jog).
     switch (psField)
     {
-        case 0:
+        case 0: s.volume = (uint8_t)clampi((int)s.volume + d * (shift ? 1 : 2), 0, 100); break;
+        case 1:
             if (shift) { int c = s.tuneCt + d; if (c > 100) { c = 0; s.tuneSt = (int8_t)clampi(s.tuneSt + 1, -24, 24); } if (c < -100) { c = 0; s.tuneSt = (int8_t)clampi(s.tuneSt - 1, -24, 24); } s.tuneCt = (int8_t)c; }
             else s.tuneSt = (int8_t)clampi(s.tuneSt + d, -24, 24);
             break;
-        case 1: s.volume = (uint8_t)clampi((int)s.volume + d * (shift ? 1 : 2), 0, 100); break;
         case 2: s.pan = (int8_t)clampi(s.pan + d * (shift ? 1 : 5), -100, 100); break;
-        case 3: s.loop = !s.loop; break;
-        case 4: s.start = (uint16_t)clampi((int)s.start + d * step, 0, (int)s.end - 64 > 0 ? (int)s.end - 64 : 0); break;
-        case 5: s.end = (uint16_t)clampi((int)s.end + d * step, (int)s.start + 64, 65535); break;
+        case 3: s.start = (uint16_t)clampi((int)s.start + d * step, 0, (int)s.end - 64 > 0 ? (int)s.end - 64 : 0); break;
+        case 4: s.end = (uint16_t)clampi((int)s.end + d * step, (int)s.start + 64, 65535); break;
+        case 5: s.loop = !s.loop; break;
         default: break;
     }
     hal.setPadSample(slot, s);

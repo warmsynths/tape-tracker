@@ -329,33 +329,26 @@ void App::drawGlitch(Pen& p)
 // C3 Pad sample settings (Sample Play button)
 void App::drawPadSample(Pen& p)
 {
-    heading(p, model, "Pad sample");
     const int slot = hal.currentSample();
     PadSample s;
     const bool has = hal.padSample(slot, s);
     char b[64];
+    fmt(b, sizeof b, "Pad %d%s%s", slot + 1, has ? " - " : "", has ? s.name : "");
+    p.topBar(model, true, b, padsKeysMode ? "Keys mode" : "Pad mode");
     if (!has)
     {
-        p.text(116, 42, "No sample on this pad", F14, pal.dim);
-        p.text(14, 100, "Load a sample with Sample Load, or press another pad to look at its sample.", F14, pal.text);
+        p.text(16, 100, "No sample on this pad.", F17B, pal.text);
+        p.text(16, 122, "Load a sample with Sample Load, or press another pad to look at its sample.", F14, pal.dim);
         const char* l[8] = { "", "Keys", "Pad", "", "", "", "", "Back" };
         p.buttons(l, padsKeysMode ? 2 : 4);
         return;
     }
-    fmt(b, sizeof b, "Slot %d - %s", slot + 1, s.name);
-    const int ex = p.text(116, 42, b, F14, pal.text);
-    const uint32_t hund = (uint32_t)((uint64_t)s.frames * 100 / (hal.sampleRate() ? hal.sampleRate() : 1));
-    fmt(b, sizeof b, "%u.%02u s - %u KB", hund / 100, hund % 100, s.bytes / 1000);
-    p.text(ex + 12, 43, b, F12, pal.dim);
-    p.text(676, 43, "Pads", F12, pal.dim);
-    p.frame(708, 41, p.width(padsKeysMode ? "KEYS" : "PAD", F12) + 8, 18, pal.dim);
-    p.text(712, 43, padsKeysMode ? "KEYS" : "PAD", F12, pal.text);
-    // waveform with Start and End
-    p.rect(20, 64, 760, 200, pal.waveBg);
+    // the waveform card. The picture itself keeps its native 760x200 mask geometry (it is the same
+    // fixed-size bitmap the Editor page shares), framed in a taller rounded card than the frames show.
+    p.round(16, 58, 768, 212, pal.panel, 16);
     p.g.color(pal.wave);
     if (set.waveBitmap)
     {
-        // drawn once per sample: the picture is only rebuilt when the slot changes
         if (padWaveFor != slot)
         {
             hal.padSampleWave(slot, padWave, 760);
@@ -373,35 +366,30 @@ void App::drawPadSample(Pen& p)
         p.g.bars(25, 164, 5, 4, h, 150);
     }
     const int xs = 20 + (int)((uint32_t)s.start * 760 / 65535), xe = 20 + (int)((uint32_t)s.end * 760 / 65535);
-    p.rect(20, 64, xs - 20, 200, pal.bg);
-    p.rect(xe, 64, 780 - xe, 200, pal.bg);
-    p.rect(xs, 64, 1, 200, pal.marker);
-    p.rect(xe, 64, 1, 200, pal.marker);
-    if (s.loop) p.rect(xs, 64, xe - xs, 3, pal.marker);
-    p.text(xs + 6, 247, "Start", F12, pal.dim);
-    p.textRight(xe - 6, 247, "End", F12, pal.dim);
-    p.text(14, 272, s.loop ? "Loop: plays Start to End and repeats while the pad is held." : "One-shot: plays Start to End once.", F14, pal.text);
-    p.textRight(786, 274, padsKeysMode ? "Keys: one sample across the 48 pads" : "Pad: each pad plays its own sample", F12, pal.dim);
-    // the six controls
-    const char* names[6] = { "Tune", "Volume", "Pan", "Play mode", "Start", "End" };
-    char v[6][24];
-    fmt(v[0], 24, "%s%d st", s.tuneSt < 0 ? "-" : "+", s.tuneSt < 0 ? -s.tuneSt : s.tuneSt);
-    { const int db10 = s.volume == 0 ? -600 : ampToDb((float)s.volume / 100.0f) * 10; const int a = db10 < 0 ? -db10 : db10; if (s.volume == 0) fmt(v[1], 24, "-inf dB"); else fmt(v[1], 24, "%s%d.%d dB", db10 < 0 ? "-" : "", a / 10, a % 10); }
+    p.rect(20, 64, xs - 20, 200, mixColor(pal.bg, pal.panel, 70));
+    p.rect(xe, 64, 780 - xe, 200, mixColor(pal.bg, pal.panel, 70));
+    p.rect(xs, 64, 2, 200, pal.text);
+    p.rect(xe - 2, 64, 2, 200, pal.text);
+    if (s.loop) { p.rect(xs, 72, xe - xs, 4, pal.text); p.text(xs + 8, 78, "loop", F12, pal.text); }
+    p.round(xs, 238, 46, 18, pal.text, 9);
+    p.textMid(xs, 46, 241, "start", F12, pal.bg);
+    p.round(xe - 40, 238, 40, 18, pal.text, 9);
+    p.textMid(xe - 40, 40, 241, "end", F12, pal.bg);
+    p.text(16, 286, s.loop ? "Loop: plays Start to End and repeats while the pad is held." : "One-shot: plays Start to End once. Audio outside Start and End is kept, not played.", F14, pal.text);
+    // seven tiles in one row: Volume, Tune, Pan, Start, End, Loop, and the read-only Mode
+    const char* names[7] = { "Volume", "Tune", "Pan", "Start", "End", "Loop", "Mode" };
+    char v[7][24];
+    { const int db10 = s.volume == 0 ? -600 : ampToDb((float)s.volume / 100.0f) * 10; const int a = db10 < 0 ? -db10 : db10; if (s.volume == 0) fmt(v[0], 24, "-inf dB"); else fmt(v[0], 24, "%s%d.%d dB", db10 < 0 ? "-" : "", a / 10, a % 10); }
+    if (s.tuneCt != 0) fmt(v[1], 24, "%s%d st %s%d ct", s.tuneSt < 0 ? "-" : "+", s.tuneSt < 0 ? -s.tuneSt : s.tuneSt, s.tuneCt < 0 ? "-" : "+", s.tuneCt < 0 ? -s.tuneCt : s.tuneCt);
+    else fmt(v[1], 24, "%s%d st", s.tuneSt < 0 ? "-" : "+", s.tuneSt < 0 ? -s.tuneSt : s.tuneSt);
     if (s.pan == 0) fmt(v[2], 24, "Centre"); else fmt(v[2], 24, "%s %d", s.pan < 0 ? "L" : "R", s.pan < 0 ? -s.pan : s.pan);
-    fmt(v[3], 24, "%s", s.loop ? "Loop" : "One-shot");
-    { const uint32_t t1 = (uint32_t)((uint64_t)s.start * s.frames / 65535 * 1000 / hal.sampleRate()); fmt(v[4], 24, "%u.%03u s", t1 / 1000, t1 % 1000); }
-    { const uint32_t t2 = (uint32_t)((uint64_t)s.end * s.frames / 65535 * 1000 / hal.sampleRate()); fmt(v[5], 24, "%u.%03u s", t2 / 1000, t2 % 1000); }
-    for (int i = 0; i < 6; i++)
-    {
-        const int x = 14 + (i % 3) * 258, y = 296 + (i / 3) * 72;
-        p.cell(x, y, 254, 68, i == psField, pal.panel);
-        p.text(x + 12, y + 10, names[i], F12, pal.dim);
-        p.text(x + 12, y + 28, v[i], F17B, pal.text);
-    }
-    fmt(b, sizeof b, "%s%d ct", s.tuneCt < 0 ? "-" : "+", s.tuneCt < 0 ? -s.tuneCt : s.tuneCt);
-    p.text(14 + 98 + 12, 324, b, F17, pal.text);
-    const char* l[8] = { "Audition", "Keys", "Pad", "", "", "", "", "Back" };
-    p.buttons(l, (uint8_t)((psAuditioning ? 1 : 0) | (padsKeysMode ? 2 : 4)));
+    { const uint32_t t1 = (uint32_t)((uint64_t)s.start * s.frames / 65535 * 1000 / hal.sampleRate()); fmt(v[3], 24, "%u.%03u s", t1 / 1000, t1 % 1000); }
+    { const uint32_t t2 = (uint32_t)((uint64_t)s.end * s.frames / 65535 * 1000 / hal.sampleRate()); fmt(v[4], 24, "%u.%03u s", t2 / 1000, t2 % 1000); }
+    fmt(v[5], 24, "%s", s.loop ? "On" : "Off");
+    fmt(v[6], 24, "%s", padsKeysMode ? "Keys" : "Pad");
+    for (int i = 0; i < 7; i++) p.tile(16 + i * 110, 310, 104, names[i], v[i], i == psField);
+    const char* l[8] = { "Hear", "Keys", "Pad", "", "", "", "", "Back" };
+    p.buttons(l, (uint8_t)((psAuditioning || s.loop ? 1 : 0) | (padsKeysMode ? 2 : 4)));
 }
 
 //--------------------------------------------------------------------------------------------

@@ -441,14 +441,15 @@ static void pagesAndProjects()
         hal.sampleData[0].volume = 100; hal.sampleData[0].end = 65535;
         app.key(kSamplePlay);
         CHECK(app.screen() == Screen::PadSample, "Sample Play opens the pad sample page");
-        app.jog(1);
-        CHECK(hal.sampleData[0].tuneSt == 1, "the jog changes the tune");
-        app.key(kRight); app.jog(-1);
-        CHECK(hal.sampleData[0].volume == 98, "the next control is the volume");
-        app.key(kRight); app.key(kRight); app.jog(1);
-        CHECK(hal.sampleData[0].loop, "the play mode switches to loop");
+        // Bloom's one-row tile order: Volume, Tune, Pan, Start, End, Loop (Mode is read-only).
+        app.jog(-1);
+        CHECK(hal.sampleData[0].volume == 98, "the jog changes the volume");
         app.key(kRight); app.jog(1);
-        CHECK(hal.sampleData[0].start > 0, "the jog moves Start");
+        CHECK(hal.sampleData[0].tuneSt == 1, "the next control is the tune");
+        app.key(kRight); app.key(kRight); app.jog(1);
+        CHECK(hal.sampleData[0].start > 0, "the next control after Pan is Start");
+        app.key(kRight); app.key(kRight); app.jog(1);
+        CHECK(hal.sampleData[0].loop, "and then End, then the play mode switches to loop");
         CHECK(!app.pageOverflowed() && app.stagesOf(4) <= 5, "the page fits the drawing budget");
         for (int st = 0; st < app.stagesOf(4); st++) app.draw(4, st, gfx);
         app.pad(3, true); app.pad(3, false);

@@ -543,7 +543,7 @@ class App
         if (m == FourTrackSession::Mode::RecordingFirst || m == FourTrackSession::Mode::RecordingPart) usedPads[session.selected() & 3] |= 1ull << pad;
     }
     uint8_t heldNote[48][kMaxChordNotes] = {};
-    int psField = 0;              // pad sample page: 0 tune, 1 volume, 2 pan, 3 play mode, 4 start, 5 end
+    int psField = 0;              // pad sample page: 0 volume, 1 tune, 2 pan, 3 start, 4 end, 5 loop
     bool psAuditioning = false;
     void psChange(int delta);
     // C2 Load samples: the SD card's folders and WAV files, a preview, a destination slot
