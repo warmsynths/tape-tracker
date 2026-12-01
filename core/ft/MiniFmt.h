@@ -9,7 +9,7 @@ namespace ft
 {
 // A small printf for the screens. It exists so the firmware, the tests and the web emulator all
 // format text identically and nothing depends on a C library. Supports %s %d %u, an optional
-// zero-pad width as in %02u, and %%.
+// + flag to sign positive numbers (as in %+d), an optional zero-pad width as in %02u, and %%.
 inline int fmt(char* out, size_t size, const char* f, ...)
 {
     if (size == 0) return 0;
@@ -25,8 +25,10 @@ inline int fmt(char* out, size_t size, const char* f, ...)
             continue;
         }
         f++;
+        bool plus = false;
         bool zero = false;
         int width = 0;
+        if (*f == '+') { plus = true; f++; }
         if (*f == '0') { zero = true; f++; }
         while (*f >= '0' && *f <= '9') { width = width * 10 + (*f - '0'); f++; }
         if (*f == 's')
@@ -52,10 +54,12 @@ inline int fmt(char* out, size_t size, const char* f, ...)
             char digits[12];
             int count = 0;
             do { digits[count++] = (char)('0' + value % 10); value /= 10; } while (value != 0);
-            int total = count + (negative ? 1 : 0);
-            if (negative && zero) put('-');
+            const bool sign = negative || plus;
+            const char signCh = negative ? '-' : '+';
+            int total = count + (sign ? 1 : 0);
+            if (sign && zero) put(signCh);
             for (int i = total; i < width; i++) put(zero ? '0' : ' ');
-            if (negative && !zero) put('-');
+            if (sign && !zero) put(signCh);
             while (count > 0) put(digits[--count]);
         }
         else if (*f == '%')

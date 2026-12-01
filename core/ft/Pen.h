@@ -36,12 +36,13 @@ class Pen
         if (r > 0) g.roundRect(x, y, w, h, r);
         else g.rect(x, y, w, h);
     }
-    // A pill: fully rounded ends
+    // A pill: fully rounded ends (the style guide's "half their height, at most 15")
     void pill(int x, int y, int w, int h, uint32_t c)
     {
         if (w <= 0 || h <= 0) return;
         g.color(c);
-        g.roundRect(x, y, w, h, h / 2);
+        const int r = h / 2 > 15 ? 15 : h / 2;
+        g.roundRect(x, y, w, h, r);
     }
     // A rounded rectangle of any size: the radius is limited to half the shorter side (the design's min(6, ...)).
     void round(int x, int y, int w, int h, uint32_t c, int r = 6)

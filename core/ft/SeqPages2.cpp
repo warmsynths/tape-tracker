@@ -56,10 +56,16 @@ void drawF(Pen& p, const Palette& pal, const F* f, int n, int y, int focus, int 
 
 const char* fit(Pen& p, const char* s, int font, int maxW, char* out, int cap);
 
-void foot(Pen& p, const Palette& pal, const char* s)
+// The closing sentence: a bold line of what is happening, a dim line of what the next press does
+void foot(Pen& p, const Palette& pal, const char* line1, const char* line2 = nullptr)
 {
     char buf[160];
-    p.text(16, 410, fit(p, s, F14, 768, buf, sizeof buf), F14, pal.text);
+    p.text(16, 396, fit(p, line1, F14B, 768, buf, sizeof buf), F14B, pal.text);
+    if (line2 != nullptr && line2[0] != 0)
+    {
+        char buf2[160];
+        p.text(16, 418, fit(p, line2, F12, 768, buf2, sizeof buf2), F12, pal.dim);
+    }
 }
 
 const char* fit(Pen& p, const char* s, int font, int maxW, char* out, int cap)
@@ -252,7 +258,7 @@ void App::drawSeqVoice(Pen& p)
     drawF(p, c, b, 6, 234, sq.voiceRow == 1 ? sq.voiceCol : -1);
     p.text(14, 300, "A hat that is 12 steps long against a 16-step pattern lines up with the kick again every 3 bars.", F14, c.text);
     p.text(14, 322, "Changed from the kit's own value shows orange. Push or drag and Looseness scale with Human.", F14, c.dim);
-    foot(p, c, "Jog changes the field, Shift + jog is finer. B7 puts the focused field back. Voice pads switch voice.");
+    foot(p, c, "Jog changes the focused field; Shift + jog is finer.", "B7 puts it back to the kit value. Voice pads switch voice.");
     const char* l[8] = { "Prev voice", "Next voice", "Audition", "", "", "", "Reset", "Done" };
     p.buttons(l, (uint8_t)(sq.audition ? 4 : 0));
 }
@@ -370,7 +376,7 @@ void App::drawSeqHuman(Pen& p)
     p.textRight(520, 160, "Behind", F12, c.dim);
     for (int r = 0; r < 6; r++)
     {
-        const int y = 176 + r * 30;
+        const int y = 176 + r * 27;
         const bool sel = sq.humanRow == 3 + r;
         const int hue = r < 4 ? r : -1;
         p.card(16, y, 110, 26, hue >= 0 ? c.tL[hue] : c.panel);
@@ -390,7 +396,7 @@ void App::drawSeqHuman(Pen& p)
     // level spread and swing
     {
         char b[24];
-        const int y = 364;
+        const int y = 349;
         p.text(16, y, "Level spread", F14B, c.text);
         p.round(130, y + 6, 150, 6, mixColor(c.bg, c.text, 20), 3);
         p.round(130, y + 6, 150 * P->velSpread / 40 > 6 ? 150 * P->velSpread / 40 : 6, 6, c.text, 3);
@@ -410,7 +416,7 @@ void App::drawSeqHuman(Pen& p)
         static const char* const cn[5] = { "Off", "2", "4", "8", "16" };
         for (int row = 0; row < 2; row++)
         {
-            const int y = 394 + row * 0;
+            const int y = 364 + row * 0;
             const int x0 = row == 0 ? 16 : 408;
             const uint8_t cur = row == 0 ? P->fillEvery : P->varEvery;
             p.text(x0, y + 3, row == 0 ? "Fill every" : "Var every", F14B, c.text);
@@ -423,6 +429,11 @@ void App::drawSeqHuman(Pen& p)
             }
             if (sq.humanRow == 9 + row) { p.ring(x0 - 4, y - 4, 366, 32, c.text); p.ring(x0 - 3, y - 3, 364, 30, c.text); }
         }
+    }
+    {
+        char hb[48];
+        fmt(hb, sizeof hb, "Human %d, %s feel.", (int)P->human, kFeelName[feel]);
+        foot(p, c, hb, "B1 to B4 are feel presets; B7 resets to the beat's own values.");
     }
     const char* lb[8] = { "Laid back", "Pushed", "Tight", "Loose", "", "", "Reset", "Done" };
     p.buttons(lb, (uint8_t)(feel < 4 ? (1u << feel) : 0));
@@ -569,7 +580,8 @@ void App::drawSeqMidi(Pen& p)
         p.text(344, 344, w, F14B, c.text);
         p.text(344, 362, "Any note on the chosen channel. B1 stops learning.", F12, c.dim);
     }
-    foot(p, c, sq.midiLearn ? "The pad you hit next becomes the chosen voice; then it moves to the next voice." : "Choose a voice with Up/Down, then B1 Learn and hit the pad. Unmapped voices still play from the device pads.");
+    if (sq.midiLearn) foot(p, c, "Learning: the next pad hit becomes this voice.", "It then moves on to the next voice. B1 stops learning.");
+    else foot(p, c, "Choose a voice with Up/Down, then B1 Learn and hit the pad.", "Unmapped voices still play from the device pads.");
     const char* l[8] = { "Learn", "Record", "Quantise", "Channel", "C16 default", "Save map", "Load map", "Done" };
     p.buttons(l, (uint8_t)((sq.midiLearn ? 1 : 0) | (sq.midiRec ? 2 : 0)));
 }
@@ -735,7 +747,7 @@ void App::drawSeqPat(Pen& p)
         if (sel) p.card(14, y, 772, 30, c.sel);
         p.text(24, y + 6, sq.cards[i], sel ? F14B : F14, c.text);
     }
-    foot(p, c, "Left/Right and jog choose a slot, jog press plays it from the next bar. Down moves into the card list.");
+    foot(p, c, "Left/Right and jog choose a slot.", "Jog press plays it from the next bar; Down moves into the card list.");
     const char* l[8] = { "Save", "Save as", "Load", "Copy", "Clear", "Chain", "", "Done" };
     p.buttons(l);
 }
@@ -814,7 +826,7 @@ void App::drawSeqChain(Pen& p)
     f[1].cap = "At the end"; fmt(f[1].v, 28, "%s", sq.chainRepeat ? "Repeat" : "Stop"); f[1].w = 150;
     drawF(p, c, f, 2, 276, -1);
     p.text(14, 340, "The chain keeps its own count: the drums stay on the bar grid of the loop.", F14, c.text);
-    foot(p, c, "Left/Right choose a box. Jog changes its slot, B3 its part (Intro, Main, Var, Fill). B4 sets what happens at the end.");
+    foot(p, c, "Left/Right choose a box; jog changes its slot.", "B3 sets its part (Intro, Main, Var, Fill). B4 sets what happens at the end.");
     const char* l[8] = { "Insert", "Delete", "Part", "At end", "", "", "Clear", "Done" };
     p.buttons(l);
 }
@@ -898,7 +910,8 @@ void App::drawSeqPrint(Pen& p)
     f[2].cap = "Starts"; fmt(f[2].v, 28, "%s", session.loopFrames() > 0 ? "Next loop start" : "After the count-in"); f[2].w = 376;
     f[3].cap = "After printing"; fmt(f[3].v, 28, "Stop the drums"); f[3].w = 376;
     for (int i = 0; i < 4; i++) drawF(p, c, &f[i], 1, 84 + i * 52, -1, 410);
-    foot(p, c, has ? "On a track with audio, Mode offers Replace or Layer. Layer mixes the drums into the take." : "The drums are recorded from the pad bus, like the chord pads.");
+    if (has) foot(p, c, "The chosen track has audio.", "Mode offers Replace or Layer; Layer mixes the drums into the take.");
+    else foot(p, c, "The drums are recorded from the pad bus, like the chord pads.", "B6 Mode, B7 Cancel, B8 Print.");
     const char* l[8] = { "Track 1", "Track 2", "Track 3", "Track 4", "Bars", "Mode", "Cancel", "Print" };
     p.buttons(l, (uint8_t)(1u << sq.printTrack));
 }

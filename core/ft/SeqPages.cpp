@@ -76,10 +76,16 @@ void drawFields(Pen& p, const Palette& pal, const Field* f, int n, int y, int fo
 
 const char* fitText(Pen& p, const char* s, int font, int maxW, char* out, int cap);
 
-void drawFooter(Pen& p, const Palette& pal, const char* s)
+// The closing sentence: a bold line of what is happening, a dim line of what the next press does
+void drawFooter(Pen& p, const Palette& pal, const char* line1, const char* line2 = nullptr)
 {
     char buf[160];
-    p.text(16, 410, fitText(p, s, F14, 768, buf, sizeof buf), F14, pal.text);
+    p.text(16, 396, fitText(p, line1, F14B, 768, buf, sizeof buf), F14B, pal.text);
+    if (line2 != nullptr && line2[0] != 0)
+    {
+        char buf2[160];
+        p.text(16, 418, fitText(p, line2, F12, 768, buf2, sizeof buf2), F12, pal.dim);
+    }
 }
 
 // "1", "the e-of-2", "the and-of-3", "the a-of-4": where a 16th sits in the bar, in words
@@ -565,12 +571,12 @@ void App::drawSeqImpl(Pen& p, int mode)
     else fmt(b, sizeof b, "Own pattern - %d bar%s - swing %d%% - Human %d", P->part[Main].bars, P->part[Main].bars == 1 ? "" : "s", (int)P->swing, (int)P->human);
     char fitted[120];
     p.text(16, 70, fitText(p, b, F14, 440, fitted, sizeof fitted), F14, c.dim);
-    // the parts, as pills
+    // the parts, as tabs (rounded tiles, not full pills)
     for (int i = 0; i < kParts; i++)
     {
         const int x = 480 + i * 76;
         const bool on = i == part, none = P->part[i].bars == 0;
-        p.pill(x, 50, 70, 30, on ? c.text : c.panel);
+        p.card(x, 50, 70, 30, on ? c.text : c.panel);
         if (seqv.queued == i) { p.ring(x, 50, 70, 30, c.marker); p.ring(x + 1, 51, 68, 28, c.marker); }
         p.textMid(x, 70, 55, kPartName[i], F14B, on ? c.bg : none ? c.dim : c.text);
     }
@@ -630,8 +636,8 @@ void App::drawSeqImpl(Pen& p, int mode)
                 int sx = stepX(i) + 2 + st.micro * 395 / 10000;
                 if (sx < GX + 2) sx = GX + 2;
                 if (level == 1) p.dot(sx + 15, cy, 8, muted ? c.waveOff : mid);
-                else if (level == 2) p.round(sx, cy - hitH / 2, 31, hitH, muted ? c.waveOff : mid, 10);
-                else p.round(sx, cy - accH / 2, 31, accH, muted ? c.waveOff : deep, 10);
+                else if (level == 2) p.round(sx, cy - hitH / 2, 31, hitH, muted ? c.waveOff : mid, 6);
+                else p.round(sx, cy - accH / 2, 31, accH, muted ? c.waveOff : deep, 6);
             }
             if (level == 1) p.g.alpha(255);
         }
@@ -743,18 +749,16 @@ void App::drawSeqImpl(Pen& p, int mode)
             p.text(132, 359, fitText(p, names, F12, 540, fit, sizeof fit), F12, c.dim);
             p.textRight(768, 360, "Down opens", F12, c.dim);
         }
-        // the beat in words
-        char words[160], wf[160];
-        describeBeat([&](int v, int i) { return (int)pd.steps[v][i].strength(); }, words, sizeof words);
-        p.text(16, 392, fitText(p, words, F14, 768, wf, sizeof wf), F14, c.text);
     }
-    // the held modifiers and the hint
+    // the beat in words (the sentence's first line), then the held modifiers or the hint (its second)
+    char words[160];
+    describeBeat([&](int v, int i) { return (int)pd.steps[v][i].strength(); }, words, sizeof words);
     char hint[120];
     int held = 0;
     for (int i = 0; i < 4; i++) held += sq.held[i];
     if (held) fmt(hint, sizeof hint, "%s held: press a step pad to write it.", sq.held[0] ? "Accent" : sq.held[1] ? "Ghost" : sq.held[2] ? "Ratchet" : "Chance");
     else fmt(hint, sizeof hint, "%s", sq.hint);
-    drawFooter(p, c, hint);
+    drawFooter(p, c, words, hint);
     if (shift)
     {
         const char* l[8] = { "Print", "Undo", "Info", "Patterns", "MIDI", "Copy bar", "Paste bar", "Home" };
@@ -961,7 +965,7 @@ void App::drawSeqStepPanel(Pen& p)
             default: break;
         }
     }
-    drawFooter(p, c, "Jog changes the column; Shift + jog is fine. Up/Down moves to the next step with the panel open.");
+    drawFooter(p, c, "Jog changes the focused column.", "Shift + jog is finer. Up/Down moves to the next step with the panel open.");
     if (sq.stepLayer == 0)
     {
         const char* l[8] = { "Strength", "Timing", "Chance", "Ratchet", "Length", "More", "Clear", "Done" };
@@ -1292,11 +1296,13 @@ void App::drawSeqLib(Pen& p)
             if (idx == -2) continue;
             const int gx = 118 + (i % 4) * 142, gy = 94 + (i / 4) * 38;
             const bool on = idx == sq.libGenre;
-            p.pill(gx, gy, 136, 32, on ? c.text : c.cell);
+            p.card(gx, gy, 136, 32, on ? c.text : c.cell);
             p.textMid(gx, 136, gy + 7, idx < 0 ? "All" : kGenreNames[idx], F14B, on ? c.bg : c.text);
         }
     }
-    drawFooter(p, c, sq.genrePanel ? "Jog moves the genre. B8 applies it; the list keeps your other filters." : (sq.libHear ? "Jog scrolls and hears each beat. B8 loads the one in focus." : "Hear is off. Jog scrolls; B8 loads the focused beat."));
+    if (sq.genrePanel) drawFooter(p, c, "Jog moves the genre.", "B8 applies it; the list keeps your other filters.");
+    else if (sq.libHear) drawFooter(p, c, "Jog scrolls and hears each beat.", "B8 loads the one in focus.");
+    else drawFooter(p, c, "Hear is off.", "Jog scrolls; B8 loads the focused beat.");
     const char* l[8] = { "Hear", "Genre", "Tempo", "Feel", "Level", "Search", "Info", sq.genrePanel ? "Apply" : "Load" };
     p.buttons(l, (uint8_t)((sq.libHear && !sq.genrePanel ? 1 : 0) | (sq.genrePanel ? 2 : 0)));
 }
@@ -1336,18 +1342,18 @@ void App::drawSeqInfo(Pen& p)
         p.text(x, y, ks[i], F12, c.dim);
         p.text(x, y + 16, vs[i], F17B, c.text);
     }
-    p.card(14, 188, 772, 52, c.panel);
+    p.card(14, 188, 772, 70, c.panel);
     p.text(26, 194, "TIP", F12, c.dim);
     // the tip wraps onto two lines when it is long
     const char* tip = b.tip;
-    char l1[100] = "", l2[100] = "";
+    char l1[170] = "", l2[170] = "";
     int n1 = 0;
-    while (tip[n1] && n1 < 99) { l1[n1] = tip[n1]; l1[n1 + 1] = 0; if (p.width(l1, F14) > 740) { l1[n1] = 0; while (n1 > 0 && l1[n1 - 1] != ' ') n1--; if (n1 == 0) n1 = (int)__builtin_strlen(l1); l1[n1] = 0; break; } n1++; }
+    while (tip[n1] && n1 < 169) { l1[n1] = tip[n1]; l1[n1 + 1] = 0; if (p.width(l1, F14) > 740) { l1[n1] = 0; while (n1 > 0 && l1[n1 - 1] != ' ') n1--; if (n1 == 0) n1 = (int)__builtin_strlen(l1); l1[n1] = 0; break; } n1++; }
     fmt(l2, sizeof l2, "%s", tip + n1 + (tip[n1] == ' ' ? 1 : 0));
-    p.text(26, 208, l1, F14, c.text);
-    if (l2[0]) p.text(26, 226, l2, F14, c.text);
+    p.text(26, 214, l1, F14, c.text);
+    if (l2[0]) p.text(26, 236, l2, F14, c.text);
     miniLanes(p, c, sq.infoBeat, 0, 316, "The pattern - bar 1");
-    drawFooter(p, c, "The tip and drummer come from the library. Your own patterns show Own pattern.");
+    drawFooter(p, c, "The tip and drummer come from the library.", "Your own patterns show Own pattern instead.");
     const char* l[8] = { "Hear", "", "", "", "", "", "Back", sq.libBack == 1 ? "Load" : "Done" };
     p.buttons(l);
 }
