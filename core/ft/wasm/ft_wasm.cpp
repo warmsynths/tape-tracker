@@ -746,13 +746,16 @@ void* ft_alloc_scratch(uint32_t n) { static uint8_t buf[65536]; return n <= size
 void ft_pad(int p, int down) { g_app->pad(p, down != 0); }
 
 // Collects everything on the screen, layer by layer in drawing order, and returns the number of
-// commands: the main screen (layers 0, 2, 1, 3), or a page (4), then a popup (5) on top.
+// commands: the main screen (layers 0, 2, 1, 3), or a page (4), then a popup (5) on top. Screen::Tempo
+// is the one case where a page (4) and the main screen's layers 1 and 2 are both visible at once (it
+// keeps the Home strip and lane rows showing through above its panel) - 4 must come after 1 and 2
+// there or its panel paints first and the strip/hint rows redraw stale text on top of it.
 int ft_frame()
 {
     g_cmdCount = 0;
     g_poolUsed = 0;
     BufferGfx gfx;
-    static const int order[6] = { 0, 4, 2, 1, 3, 5 };
+    static const int order[6] = { 0, 2, 1, 4, 3, 5 };
     for (int i = 0; i < 6; i++)
     {
         const int layer = order[i];
