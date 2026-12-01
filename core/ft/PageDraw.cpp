@@ -707,12 +707,8 @@ void App::drawDevice(Pen& p)
     for (int g = 0; g < 9; g++)
     {
         const int y = 64 + g * 34;
-        if (g == dvGroup)
-        {
-            p.rect(0, y, 200, 32, pal.sel);
-            if (!dvRows) p.rect(0, y, 4, 32, pal.text);
-        }
-        p.text(16, y + 8, groups[g], g == dvGroup ? F14B : F14, g == dvGroup ? pal.text : pal.dim);
+        if (g == dvGroup) p.round(16, y, 172, 32, dvRows ? mixColor(pal.bg, pal.text, 16) : pal.text, 14);
+        p.text(30, y + 8, groups[g], g == dvGroup ? F14B : F14, (g == dvGroup && !dvRows) ? pal.bg : pal.text);
     }
     p.rect(200, 64, 1, 300, pal.frame);
     char name[100], val[100], help[100];
@@ -723,13 +719,9 @@ void App::drawDevice(Pen& p)
         deviceRow(dvGroup, r, name, val, help, 100);
         const int y = 64 + r * 34;
         const bool focus = dvRows && r == dvRow;
-        if (focus)
-        {
-            p.rect(201, y, 599, 32, pal.sel);
-            p.rect(201, y, 599, 2, pal.text);
-        }
+        if (focus) p.round(208, y, 584, 32, mixColor(pal.bg, pal.text, 12), 14);
         p.text(216, y + 8, name, focus ? F14B : F14, pal.text);
-        p.text(500, y + 7, val, F17B, pal.text);
+        p.text(500, y + 9, val, F14, pal.text);
         if (r == (dvRows ? dvRow : 0)) { fmt(focusName, sizeof focusName, "%s", name); fmt(focusHelp, sizeof focusHelp, "%s", help); }
     }
     p.rect(0, 376, 800, 1, pal.frame);
@@ -737,7 +729,8 @@ void App::drawDevice(Pen& p)
     fmt(title, sizeof title, "%s - %s", focusName, groups[dvGroup]);
     p.text(14, 387, title, F17B, pal.text);
     p.text(14, 411, focusHelp, F14, pal.text);
-    const char* l[8] = { dvGroup == 7 && fwCount > 0 ? "Update" : (dvGroup == 5 && dvRow == 4 ? "Calibrate" : (dvGroup == 5 && dvRow == 3 ? "Set level" : "")), dvGroup == 8 ? "Clear peak" : "", "", "", "", "", "", "Back" };
+    // Bloom's key rows: Firmware's Install stays on B1; Four-Track's Set level/Measure move to B5/B6.
+    const char* l[8] = { dvGroup == 7 && fwCount > 0 ? "Install" : "", dvGroup == 8 ? "Clear peak" : "", "", "", dvGroup == 5 && dvRow == 3 ? "Set level" : "", dvGroup == 5 && dvRow == 4 ? "Measure" : "", "", "Back" };
     p.buttons(l);
 }
 

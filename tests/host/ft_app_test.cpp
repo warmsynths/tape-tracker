@@ -1474,8 +1474,8 @@ int main()
         for (int i = 0; i < 5; i++) app.key(kDown);   // the Four-Track group
         app.key(kRight);
         for (int i = 0; i < 3; i++) app.key(kDown);   // Wait level
-        app.key(kB1);
-        CHECK(app.screen() == Screen::ArmLevel, "B1 on Wait level opens the level page");
+        app.key(kB5); // Bloom puts Set level at B5, not B1
+        CHECK(app.screen() == Screen::ArmLevel, "B5 on Wait level opens the level page");
         const int before = app.settings().waitDb;
         app.jog(1);
         CHECK(app.settings().waitDb == before + 1, "the jog moves the line");
@@ -1802,8 +1802,8 @@ int main()
         for (int i = 0; i < 5; i++) app.key(kDown); // group Four-Track
         app.key(kRight);
         for (int i = 0; i < 4; i++) app.key(kDown); // row Input latency
-        app.key(kB1);
-        CHECK(app.screen() == Screen::Calibrate, "B1 on Input latency opens the calibration");
+        app.key(kB6); // Bloom puts Measure at B6, not B1
+        CHECK(app.screen() == Screen::Calibrate, "B6 on Input latency opens the calibration");
         app.key(kB8);
         hal.advance(app, 44100 * 5);
         app.key(kB8); // Keep
@@ -1830,7 +1830,7 @@ int main()
         for (int i = 0; i < 5; i++) app.key(kDown);
         app.key(kRight);
         for (int i = 0; i < 4; i++) app.key(kDown);
-        app.key(kB1);
+        app.key(kB6);
         app.key(kB8);
         CHECK(app.screen() == Screen::Calibrate, "with Parts the test does not start (Start is dim)");
     }

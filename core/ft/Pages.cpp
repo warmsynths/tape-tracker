@@ -1895,8 +1895,6 @@ void App::deviceKey(int k)
         case kLeft: dvRows = false; break;
         case kRight: dvRows = true; break;
         case kB1:
-            if (dvGroup == 5 && dvRow == 4) { calibrateOpen(); return; }
-            if (dvGroup == 5 && dvRow == 3) { armLevelOpen(); return; }
             if (dvGroup == 7 && fwCount > 0)
             {
                 fwSel = clampi(dvRow - 1, 0, fwCount - 1); // on the first row: the newest
@@ -1905,6 +1903,9 @@ void App::deviceKey(int k)
             }
             break;
         case kB2: if (dvGroup == 8) { synthPeak = 0; hal.audioPeak(true); } break;
+        // Bloom's Four-Track key row puts these at B5/B6, not B1.
+        case kB5: if (dvGroup == 5 && dvRow == 3) armLevelOpen(); break;
+        case kB6: if (dvGroup == 5 && dvRow == 4) calibrateOpen(); break;
         case kB8:
         case kConfig: back(); return;
         default: break;
