@@ -879,7 +879,7 @@ void App::nameKey(int k)
         case kB2:
             if (len < 16) { for (int i = len; i >= nameCursor; i--) nameEdit[i + 1] = nameEdit[i]; nameEdit[nameCursor] = ' '; nameCursor = clampi(nameCursor + 1, 0, 15); }
             break;
-        case kB7: if (seqNameFor) { const int w = seqNameFor; seqNameFor = 0; open(w == 1 ? Screen::SeqLib : Screen::SeqPat); } else if (nameForResample) { nameForResample = false; open(Screen::Resample); } else open(Screen::Project); return;
+        case kB7: if (seqNameFor) { const int w = seqNameFor; seqNameFor = 0; open(w == 1 ? Screen::SeqLib : Screen::SeqPat); } else if (nameForResample) { nameForResample = false; open(Screen::Resample); } else if (nameForSet >= 0) { nameForSet = -1; open(Screen::Sets); } else open(Screen::Project); return;
         case kB8:
         {
             int e = 0;
@@ -914,6 +914,15 @@ void App::nameKey(int k)
                 rsNameAuto = false;
                 nameForResample = false;
                 open(Screen::Resample);
+                return;
+            }
+            if (nameForSet >= 0)
+            {
+                const int slot = nameForSet;
+                nameForSet = -1;
+                fmt(setNames[slot], sizeof setNames[slot], "%s", nameEdit);
+                setsFileWrite();
+                open(Screen::Sets);
                 return;
             }
             fmt(projectName, sizeof(projectName), "%s", nameEdit);
@@ -2637,9 +2646,11 @@ void App::setsKey(int k)
     }
     else if (k == kB3 && setUsed[setSel])
     {
-        // a name from the set itself (key, scale, patch), until the name entry is wired in
-        fmt(setNames[setSel], sizeof setNames[setSel], "%s %s", Chords::keyName(setData[setSel][0]), Chords::scaleName(setData[setSel][1]));
-        setsFileWrite();
+        nameForSet = setSel;
+        fmt(nameEdit, sizeof(nameEdit), "%s", setNames[setSel]);
+        nameCursor = 0; nameChar = 0;
+        open(Screen::NameEntry);
+        return;
     }
     else if (k == kB6 && setUsed[setSel])
     {

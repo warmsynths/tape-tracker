@@ -1115,7 +1115,7 @@ void App::drawProject(Pen& p)
 // Rename and Save as: a row of character cells and a picker
 void App::drawNameEntry(Pen& p)
 {
-    heading(p, model, seqNameFor == 1 ? "Search the library" : seqNameFor == 2 ? "Save pattern as" : nameForResample ? "Name the sample" : nameForSaveAs ? "Save project as" : "Rename project");
+    heading(p, model, seqNameFor == 1 ? "Search the library" : seqNameFor == 2 ? "Save pattern as" : nameForResample ? "Name the sample" : nameForSet >= 0 ? "Rename the set" : nameForSaveAs ? "Save project as" : "Rename project");
     p.text(14, 70, "Name", F12, pal.dim);
     char b[24];
     fmt(b, sizeof b, "%d of 16", nameCursor + 1);
@@ -1148,9 +1148,10 @@ void App::drawNameEntry(Pen& p)
     p.text(14, 236, "Jog chooses the character. Left and Right move the cursor.", F14, pal.text);
     p.text(14, 256, "Up and Down jump between letters, digits and symbols.", F14, pal.text);
     p.rect(0, 297, 800, 1, pal.frame);
-    p.text(14, 312, seqNameFor == 1 ? "Finds" : "Saves to", F12, pal.dim);
+    p.text(14, 312, seqNameFor == 1 ? "Finds" : nameForSet >= 0 ? "Shown as" : "Saves to", F12, pal.dim);
     char path[48];
-    fmt(path, sizeof path, seqNameFor == 1 ? "beats whose name, artist or drummer has %s" : seqNameFor == 2 ? "SD / FourTrack / Drums / Patterns / %s" : nameForResample ? "SD / Samples / Resamples / %s" : "SD / FourTrack / Projects / %s", nameEdit);
+    if (nameForSet >= 0) fmt(path, sizeof path, "Set %d in Chords - Sets", nameForSet + 1);
+    else fmt(path, sizeof path, seqNameFor == 1 ? "beats whose name, artist or drummer has %s" : seqNameFor == 2 ? "SD / FourTrack / Drums / Patterns / %s" : nameForResample ? "SD / Samples / Resamples / %s" : "SD / FourTrack / Projects / %s", nameEdit);
     p.text(14, 330, path, F14, pal.text);
     const char* l[8] = { "Delete", "Space", "", "", "", "", "Cancel", "Save" };
     p.buttons(l);
@@ -1935,37 +1936,44 @@ void App::drawPlayView(Pen& p)
 
 void App::drawSets(Pen& p)
 {
-    heading(p, model, "Chord sets");
+    p.topBar(model, true, "Chords - Sets");
+    p.text(16, 48, "Chord sets", F17B, pal.text);
+    p.text(16, 72, "A set keeps key, scale, style, sound, voicing, octave and play style.", F14, pal.dim);
     for (int i = 0; i < 8; i++)
     {
-        const int y = 66 + i * 41;
+        const int x = 16 + (i % 4) * 194, y = 104 + (i / 4) * 116;
         const bool focus = i == setSel;
-        p.rect(14, y, 372, 38, focus ? pal.sel : pal.panel);
-        if (focus) p.rect(14, y, 372, 2, pal.text);
-        char b[48];
-        fmt(b, sizeof b, "%d", i + 1);
-        p.text(24, y + 10, b, F14B, setLoaded == i ? pal.marker : pal.text);
+        p.round(x, y, 186, 108, focus ? mixColor(pal.bg, pal.text, 14) : setUsed[i] ? pal.panel : mixColor(pal.bg, pal.text, 4), 16);
+        if (focus) p.frame(x, y, 186, 108, pal.text);
+        char b[16];
+        fmt(b, sizeof b, "Set %d", i + 1);
+        p.text(x + 16, y + 14, b, F12, pal.dim);
         if (setUsed[i])
         {
-            p.text(54, y + 5, setNames[i], F14B, setLoaded == i ? pal.marker : pal.text);
+            p.text(x + 16, y + 36, setNames[i], F17B, pal.text);
             char sm[64];
             setsSummary(setData[i], sm, sizeof sm);
-            p.text(54, y + 22, sm, F12, pal.dim);
+            p.text(x + 16, y + 62, sm, F12, pal.dim);
+            if (setLoaded == i)
+            {
+                p.dot(x + 16, y + 86, 4, pal.marker);
+                p.text(x + 30, y + 82, "in use", F12, pal.text);
+            }
         }
-        else p.text(54, y + 10, "Empty", F14, pal.dim);
+        else p.text(x + 16, y + 36, focus ? "Empty - saving here" : "Empty", F14B, focus ? pal.text : pal.dim);
     }
-    p.text(414, 70, "Save stores", F12, pal.dim);
+    char s1[100], s2[100];
     char cur[64];
     uint8_t blob[138];
     packSet(blob);
     setsSummary(blob, cur, sizeof cur);
-    p.text(414, 90, cur, F14B, pal.text);
-    p.text(414, 120, "Key, scale, style, sound with its tweaks,", F14, pal.dim);
-    p.text(414, 140, "voicing, octave, latched modifiers and play style.", F14, pal.dim);
-    p.text(414, 170, "Recorded Parts are not stored.", F14, pal.dim);
-    p.text(14, 412, "Jog or Up and Down choose a slot. B1 saves the pads' settings there, B2 loads it.", F14, pal.text);
-    const char* l[8] = { "Save", "Load", "Name", "", "", "Clear", "", "Back" };
-    p.buttons(l, 0, -1, (uint8_t)(setUsed[setSel] ? 0 : ((1u << 1) | (1u << 2) | (1u << 5))));
+    if (setUsed[setSel]) fmt(s1, sizeof s1, "Set %d holds %s. Save overwrites it with the pads as they are now: %s.", setSel + 1, setNames[setSel], cur);
+    else fmt(s1, sizeof s1, "Set %d is empty. Save stores the chords as they are now: %s.", setSel + 1, cur);
+    fmt(s2, sizeof s2, "Load asks first if the chords have unsaved changes. Recorded Parts are never stored in a set.");
+    p.text(16, 396, s1, F14B, pal.text);
+    p.text(16, 418, s2, F12, pal.dim);
+    const char* l[8] = { "Save", "Load", "Rename", "", "", "Clear", "", "Back" };
+    p.buttons(l, 1, -1, (uint8_t)(setUsed[setSel] ? 0 : ((1u << 1) | (1u << 2) | (1u << 5))));
 }
 
 //--------------------------------------------------------------------------------------------

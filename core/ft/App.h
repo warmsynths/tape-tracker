@@ -585,6 +585,7 @@ class App
     Rs rsState = Rs::Ready;
     int rsLoops = 1, rsSlot = 0;
     bool rsJogSlot = false, rsNameAuto = true, nameForResample = false, rsPreviewing = false;
+    int nameForSet = -1; // >= 0: the name entry screen is renaming that chord set slot
     char rsName[17] = "Resample 01";
     char rsPath[64] = {};
     int rsLevelL = -60, rsLevelR = -60;

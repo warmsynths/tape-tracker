@@ -626,7 +626,7 @@ static void pagesAndProjects()
             return total;
         };
         struct Row { const char* name; int bytes; };
-        Row rows[12];
+        Row rows[13];
         int n = 0;
         app.key(kNote); hal.advance(app, 2000); rows[n++] = Row{ "Chords 1", bytes() };
         app.pad(0, true); hal.advance(app, 2000); rows[n++] = Row{ "Chords, a pad held", bytes() };
@@ -642,6 +642,11 @@ static void pagesAndProjects()
         app.pad(0, false);
         app.key(kPattern);
         app.key(kNote);
+        app.key(kB5); hal.advance(app, 2000);
+        CHECK(app.screen() == Screen::Sets, "B5 opens the chord sets");
+        rows[n++] = Row{ "Chord sets", bytes() };
+        app.key(kB8); hal.advance(app, 2000);
+        CHECK(app.screen() == Screen::Chords, "Back returns to Chords");
         app.key(kInstr); hal.advance(app, 2000); rows[n++] = Row{ "Sound", bytes() };
         app.key(kB7); hal.advance(app, 2000); rows[n++] = Row{ "Sound, every setting", bytes() };
         app.key(kFx1); hal.advance(app, 2000);
