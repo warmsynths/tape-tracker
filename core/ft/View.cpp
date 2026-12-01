@@ -296,7 +296,7 @@ void Painter::drawLaneRow(int i)
     if (!L.hasPart)
     {
         char msg[64];
-        fmt(msg, sizeof msg, "Nothing here yet \xc2\xb7 hold pad row %d, then Rec", i + 1);
+        fmt(msg, sizeof msg, "Nothing here yet - hold pad row %d, then Rec", i + 1);
         pen.textMid(kTX, kTW, y + 20, msg, F14, pal.text);
         return;
     }
@@ -458,7 +458,7 @@ void Painter::drawDynamicRows()
     if (v.barCount > 0)
     {
         char loopStr[48];
-        fmt(loopStr, sizeof loopStr, "Loop 1.1.1 to %d.1.1 \xc2\xb7 %d bars", bars + 1, bars);
+        fmt(loopStr, sizeof loopStr, "Loop 1.1.1 to %d.1.1 - %d bars", bars + 1, bars);
         pen.text(100, kStripY + 6, loopStr, F14, pal.text);
     }
     for (int i = 0; i < 4; i++)

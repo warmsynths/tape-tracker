@@ -1510,9 +1510,12 @@ void App::drawPopup(Pen& p)
 // C10 Chords (Note button)
 // The chord pad map as the design draws it: left hand columns 1 to 8, right hand 9 to 12
 static int slen(const char* s) { int n = 0; while (s[n] != 0) n++; return n; }
-static const int kPadX[12] = { 84, 141, 197, 254, 311, 367, 424, 481, 559, 616, 673, 729 };
-static const int kPadY[4] = { 136, 200, 274, 330 };
-static const int kPadH[4] = { 64, 64, 56, 56 };
+// The pad map's columns and rows, exactly as the design places them (PX/padMap in the frames):
+// column pitch 63 (57 wide, 6 apart), an extra 14 px gap before the right hand (col 8);
+// row pitch 64 (58 tall, 6 apart), an extra 4 px gap before the note rows (row 2).
+static const int kPadX[12] = { 16, 79, 142, 205, 268, 331, 394, 457, 534, 597, 660, 723 };
+static const int kPadY[4] = { 140, 204, 272, 336 };
+static const int kPadH[4] = { 58, 58, 58, 58 };
 
 void App::drawChordPad(Pen& p, int pad, int px, int py, int pw, int ph)
 {
@@ -1668,8 +1671,6 @@ void App::drawChords(Pen& p)
     static const char* const roman[8] = { "I", "ii", "iii", "IV", "V", "vi", "vii", "I" };
     static const int famOf[7] = { 0, 1, 0, 1, 2, 0, 2 };
     for (int col = 0; col < 8; col++) p.textMid(kPadX[col], 57, 122, roman[col], F12, pal.t[famOf[col % 7]]);
-    static const char* const rowName[4] = { "7ths", "Triads", "Notes", "Notes" };
-    for (int r = 0; r < 4; r++) p.text(14, kPadY[r] + kPadH[r] / 2 - 6, rowName[r], F12, pal.dim);
     for (int pad = 0; pad < 48; pad++)
     {
         const int col = pad % 12, row = pad / 12;
