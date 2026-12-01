@@ -101,8 +101,10 @@ void Canvas::replay(int stage, Gfx& g) const
             case kDot: g.dot(m.a, m.b, m.c); break;
             case kText:
             {
-                char buf[96];
-                int n = m.n < 95 ? m.n : 95;
+                // sized above the longest sentence buffer anywhere in core/ft (170); the pool and
+                // Cmd::n already hold the full string regardless, this was only ever a replay cap
+                char buf[200];
+                int n = m.n < 199 ? m.n : 199;
                 for (int k = 0; k < n; k++) buf[k] = (char)pool[m.off + k];
                 buf[n] = 0;
                 g.text(m.a, m.b, buf, m.c);

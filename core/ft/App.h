@@ -343,7 +343,7 @@ class App
         int lastDrop = 0;
         uint32_t lastDropBar = 0;
         uint32_t lastDropped = 0;
-        char hint[100] = {};
+        char hint[140] = {}; // long enough for the Record page's full hint (113 chars); was 100 and cut it mid-word
         // voice, human, MIDI, patterns, chain, print
         int voiceRow = 0, voiceCol = 0;
         bool audition = true;
