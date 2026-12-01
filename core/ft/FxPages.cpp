@@ -105,7 +105,7 @@ void App::drawFx(Pen& p)
         const int x = 16 + i * 194;
         const bool on = i == 0 ? c.reverbOn : i == 1 ? c.delayOn : i == 2 ? lf.active() : (lo.glueOn || lo.satOn || lo.wowOn || lo.crushOn);
         const bool sel = i == fxBlock;
-        p.card(x, 46, 186, 96, sel ? mixColor(pc.panel, pc.text, 12) : pc.panel);
+        p.round(x, 46, 186, 96, sel ? mixColor(pc.bg, pc.text, 14) : pc.panel, 16);
         if (sel) { p.ring(x, 46, 186, 96, pc.text); p.ring(x + 1, 47, 184, 94, pc.text); }
         p.dot(x + 19, 65, 5, on ? pc.meter : mixColor(pc.panel, pc.text, 25));
         p.text(x + 30, 57, on ? "on" : "off", F12, on ? pc.text : pc.dim);
@@ -129,12 +129,11 @@ void App::drawFx(Pen& p)
     int y = 194;
     auto bar = [&](int row, const char* label, int frac, const char* val) {
         const bool foc = fxRow == row;
-        if (foc) p.card(8, y - 6, 784, 32, mixColor(pc.bg, pc.text, 8));
+        if (foc) p.round(8, y - 6, 784, 32, mixColor(pc.bg, pc.text, 8), 12);
         p.text(16, y, label, F14B, pc.text);
         p.round(110, y + 6, 360, 6, mixColor(pc.bg, pc.text, 22), 3);
         if (frac > 0) p.round(110, y + 6, 360 * frac / 100 > 6 ? 360 * frac / 100 : 6, 6, on ? pc.text : pc.waveOff, 3);
         p.text(484, y, val, F14B, on ? pc.text : pc.dim);
-        if (foc) { p.ring(8, y - 6, 784, 32, pc.text); }
         y += 34;
     };
     char v[32];
@@ -147,6 +146,7 @@ void App::drawFx(Pen& p)
     else
     {
         // time: five divisions round the chosen one
+        if (fxRow == 0) p.round(8, y - 4, 784, 42, mixColor(pc.bg, pc.text, 8), 12);
         p.text(16, y + 8, "Time", F14B, pc.text);
         int first = c.delayDiv - 2;
         if (first < 0) first = 0;
@@ -155,10 +155,9 @@ void App::drawFx(Pen& p)
         {
             const int x = 110 + i * 102, idx = first + i;
             const bool sel = idx == c.delayDiv;
-            p.pill(x, y, 96, 34, sel ? pc.text : pc.panel);
+            p.round(x, y, 96, 34, sel ? pc.text : pc.panel, 12);
             p.textMid(x, 96, y + 8, delayDivName(idx), F14B, sel ? pc.bg : pc.text);
         }
-        if (fxRow == 0) { p.ring(8, y - 4, 784, 42, pc.text); }
         y += 42;
         fmt(v, sizeof v, "%d%%", (int)c.delayFeedback); bar(1, "Feedback", c.delayFeedback * 100 / 95, v);
         fmt(v, sizeof v, "%d%%", (int)c.delayTone); bar(2, "Tone", c.delayTone, v);
@@ -172,6 +171,7 @@ void App::drawFx(Pen& p)
         const int x = 110 + t * 170;
         const int val = b == 0 ? hal.bank().cfg[t].sendReverb : hal.bank().cfg[t].sendDelay;
         const bool foc = fxRow == settings + t;
+        if (foc) p.round(x - 6, sy - 6, 168, 40, mixColor(pc.bg, pc.text, 8), 12);
         char n[24];
         { char tl2[16]; trackLabel(t, tl2, sizeof tl2); fmt(n, sizeof n, "%d %s", t + 1, tl2); }
         p.text(x, sy - 2, n, F12, pc.dim);
@@ -179,7 +179,6 @@ void App::drawFx(Pen& p)
         if (val > 0) p.round(x, sy + 20, 120 * val / 100 > 6 ? 120 * val / 100 : 6, 6, pc.tD[t], 3);
         char vv[8]; fmt(vv, sizeof vv, "%d%%", val);
         p.text(x + 126, sy + 14, vv, F12, pc.text);
-        if (foc) { p.ring(x - 6, sy - 6, 168, 40, pc.text); }
     }
     char s1[120], s2[120];
     fmt(s1, sizeof s1, "%s is %s%s. Jog changes the focused row.", b == 0 ? "Reverb" : "Delay", on ? "on" : "off", lf.active() ? ", Filter is sweeping" : "");
@@ -228,11 +227,19 @@ static void hzText(char* out, int size, float hz)
 
 void App::drawFilter(Pen& p)
 {
-    p.topBar(model, true, "Live filter");
+    p.topBar(model, true, "Filter");
     LiveFilterCfg& f = liveFilter();
-    p.text(14, 70, "Sweeps the whole mix. Hold it for a moment, or latch it and turn the jog.", F14, pal.dim);
     static const char* const modeName[4] = { "LP-HP", "LP", "HP", "Band" };
     static const char* const modeHelp[4] = { "Left of the middle closes a low-pass, right of it raises a high-pass.", "A low-pass: the highs go as you turn it down.", "A high-pass: the lows go as you turn it up.", "Only a band of the sound passes; it moves with the jog." };
+    // the mode pills are a readout of the same B4 to B7 choice, not a second control
+    for (int i = 0; i < 4; i++)
+    {
+        const bool on = i == f.mode;
+        p.round(16 + i * 102, 46, 96, 34, on ? pal.text : pal.panel, 15);
+        p.textMid(16 + i * 102, 96, 54, modeName[i], F14B, on ? pal.bg : pal.text);
+    }
+    p.round(624, 46, 160, 34, pal.text, 15);
+    p.textMid(624, 160, 54, f.held ? "Holding B1" : (f.latched ? "Latched" : "Open"), F14B, pal.bg);
     bool low = true, open = false;
     const float hz = liveFilterCutoff(f, &low, &open);
     char setText[32], nowText[32], hzs[16];
@@ -242,28 +249,44 @@ void App::drawFilter(Pen& p)
     else fmt(setText, sizeof setText, "%s at %s", low ? "Low-pass" : "High-pass", hzs);
     if (f.active() && !open) fmt(nowText, sizeof nowText, "%s", setText);
     else fmt(nowText, sizeof nowText, "Open");
-    p.text(40, 108, "NOW", F12, pal.dim);
-    p.text(40, 124, nowText, F17B, f.active() ? pal.text : pal.dim);
-    p.text(420, 108, "SET", F12, pal.dim);
-    p.text(420, 124, setText, F17B, pal.text);
-    // the bar: the whole sweep, with the middle marked in LP-HP, and a marker where Set is
-    const int bx = 40, bw = 720, by = 184, bh = 56;
-    p.card(bx, by, bw, bh, pal.panel);
-    const uint32_t fillCol = f.active() ? pal.marker : pal.waveOff;
-    if (f.mode == 0)
+    // the sweep as 32 pads, lit from the open middle out to the edges as the cut grows (mode 0),
+    // or from the open edge in (modes 1 and 2, see liveFilterCutoff: the dsp opens at one end, not the middle)
+    const int set = (int)f.set * 31 / 100;
+    const int mid = 15;
+    const uint32_t lit = f.active() ? pal.marker : pal.waveOff;
+    for (int i = 0; i < 32; i++)
     {
-        if (f.set < 50) p.rect(bx + bw * f.set / 100, by + 4, bw * (50 - f.set) / 100, bh - 8, fillCol);
-        else p.rect(bx + bw / 2, by + 4, bw * (f.set - 50) / 100, bh - 8, fillCol);
-        p.rect(bx + bw / 2, by, 1, bh, pal.frame);
+        bool on;
+        if (open) on = false;
+        else if (f.mode == 0) on = low ? (i >= set && i <= mid) : (i >= mid && i <= set);
+        else if (f.mode == 1) on = i >= set;
+        else if (f.mode == 2) on = i <= set;
+        else on = (i - set >= -2 && i - set <= 2);
+        p.round(16 + i * 24, 100, 20, 96, on ? lit : pal.panel, 8);
     }
-    else if (f.mode == 1) p.rect(bx + bw * f.set / 100, by + 4, bw * (100 - f.set) / 100 - 2, bh - 8, fillCol);
-    else if (f.mode == 2) p.rect(bx + 4, by + 4, bw * f.set / 100, bh - 8, fillCol);
-    else p.rect(bx + bw * f.set / 100 - 20, by + 4, 40, bh - 8, fillCol);
-    p.rect(bx + bw * f.set / 100 - 1, by - 8, 3, bh + 16, pal.text);
-    p.text(bx, by + bh + 14, f.mode == 0 ? "Low-pass" : "Closed", F12, pal.dim);
-    p.textRight(bx + bw, by + bh + 14, f.mode == 0 ? "High-pass" : "Open", F12, pal.dim);
-    p.text(40, 300, modeHelp[f.mode < 4 ? f.mode : 0], F14, pal.dim);
-    p.text(14, 412, f.latched ? "Latched: it stays in until B2 again or B3. Jog moves the sweep." : "Hold B1 to filter. B2 latches it. Jog moves the sweep, held or not.", F14, pal.text);
+    p.rect(397, 92, 2, 112, pal.dim);
+    p.textMid(368, 60, 208, "middle", F12, pal.dim);
+    const int sx = 16 + set * 24 - 10;
+    p.round(sx, 206, 40, 18, pal.text, 9);
+    p.textMid(sx, 40, 207, "set", F12, pal.bg);
+    p.text(16, 232, f.mode == 0 ? "low-pass closes" : "low", F12, pal.dim);
+    p.textRight(784, 232, f.mode == 0 ? "high-pass rises" : "high", F12, pal.dim);
+    // Now, Set, Mode as the shared tile layout
+    auto tile = [&](int x, int w, const char* label, const char* val, bool foc) {
+        p.round(x, 262, w, 58, foc ? mixColor(pal.bg, pal.text, 14) : pal.panel, 14);
+        if (foc) { p.ring(x, 262, w, 58, pal.text); p.ring(x + 1, 263, w - 2, 56, pal.text); }
+        p.text(x + 12, 270, label, F12, pal.dim);
+        p.text(x + 12, 289, val, F17B, pal.text);
+    };
+    tile(16, 248, "Now", nowText, false);
+    tile(272, 248, "Set", setText, true);
+    tile(528, 256, "Mode", modeName[f.mode < 4 ? f.mode : 0], false);
+    char s1[120];
+    if (f.latched) fmt(s1, sizeof s1, "%s, latched. It stays in on every screen until Latch or Reset.", setText);
+    else if (f.held) fmt(s1, sizeof s1, "Holding B1: %s. Let go and it opens again.", setText);
+    else fmt(s1, sizeof s1, "Open. Hold B1 to filter, or Latch to keep it in.");
+    p.text(16, 396, s1, F14B, pal.text);
+    p.text(16, 418, modeHelp[f.mode < 4 ? f.mode : 0], F12, pal.dim);
     const char* l[8] = { "Hold", "Latch", "Reset", modeName[0], modeName[1], modeName[2], modeName[3], "Back" };
     p.buttons(l, (uint8_t)((f.held ? 1 : 0) | (f.latched ? 2 : 0) | (1u << (3 + (f.mode < 4 ? f.mode : 0)))));
 }
