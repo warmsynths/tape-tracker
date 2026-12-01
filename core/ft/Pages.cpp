@@ -2271,7 +2271,7 @@ void App::soundKey(int k)
     else if (k == kUp) { if (sndField == 0) soundPick(sndPreset - 1); else sndField = sndField <= 4 ? 0 : sndField - 4; }
     else if (k == kDown) { if (sndField == 0) { if (sndPreset >= kSynthPresets - 1) sndField = 1; else soundPick(sndPreset + 1); } else sndField = clampi(sndField + 4, 1, 8); }
     else if (k == kB1) soundHear(true);
-    else if (k == kB2) { sndMacros = SynthMacros(); soundApply(); soundMark(); }
+    else if (k == kB5) { sndMacros = SynthMacros(); soundApply(); soundMark(); } // Bloom: Knobs 0 moved from B2
     else if (k == kB3) soundPick(sndPreset);
     else if (k == kB4) { soundHear(false); chField = 6; open(Screen::Chords); return; } // Humanise, on the Chords page
     else if (k == kB7) { soundHear(false); open(Screen::SoundAdv); return; }

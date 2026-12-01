@@ -1886,7 +1886,7 @@ int main()
         app.key(kRight); // the first knob: Bright
         for (int i = 0; i < 5; i++) app.jog(1);
         CHECK(hal.lastCutoff > cut, "the Bright knob opens the filter");
-        app.key(kB2); // knobs to zero
+        app.key(kB5); // knobs to zero (Bloom's key row moved this from B2 to B5)
         CHECK(hal.lastCutoff == cut, "Knobs to 0 puts the patch back");
         app.key(kB1);
         CHECK(hal.notesOn > 0, "holding B1 plays the patch");

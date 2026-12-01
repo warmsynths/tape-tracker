@@ -1898,40 +1898,42 @@ void App::drawSound(Pen& p)
     // the patch tiles, 3 x 4
     for (int i = 0; i < kSynthPresets; i++)
     {
-        const int x = 14 + (i % 3) * 128, y = 60 + (i / 3) * 84;
+        const int x = 16 + (i % 3) * 128, y = 46 + (i / 3) * 84;
         const bool on = i == sndPreset;
-        p.card(x, y, 124, 80, on ? pal.tL[1] : pal.panel);
-        if (on) { p.ring(x, y, 124, 80, pal.tD[1]); if (sndField == 0) p.ring(x + 1, y + 1, 122, 78, pal.tD[1]); }
+        p.round(x, y, 122, 78, on ? pal.tL[1] : pal.panel, 14);
+        if (on) { p.ring(x, y, 122, 78, pal.tD[1]); if (sndField == 0) p.ring(x + 1, y + 1, 120, 76, pal.tD[1]); }
         p.text(x + 12, y + 10, synthPreset(i).kind, F12, pal.dim);
         p.text(x + 12, y + 25, synthPreset(i).name, F17B, pal.text);
         if (art)
         {
             p.g.color(on ? pal.tD[1] : pal.wave);
-            p.g.mask(kArtCycleSlot + i, x + 30, y + 53, kCycleW, kCycleH);
+            p.g.mask(kArtCycleSlot + i, x + 30, y + 50, kCycleW, kCycleH);
         }
     }
     // what the patch is
-    const int nx = p.text(414, 60, cur.name, F17B, pal.text);
+    const int nx = p.text(412, 48, cur.name, F17B, pal.text);
     const bool tweaked = sndMacros.any() || soundEdited();
-    int kx = p.text(nx + 10, 66, synthPreset(sndPreset).kind, F12, pal.dim);
+    int kx = p.text(nx + 10, 54, synthPreset(sndPreset).kind, F12, pal.dim);
     if (tweaked)
     {
-        p.rect(kx + 12, 67, 6, 6, pal.marker);
-        p.text(kx + 22, 66, soundEdited() ? "Edited" : "Tweaked", F12, pal.marker);
+        p.rect(kx + 12, 55, 6, 6, pal.marker);
+        p.text(kx + 22, 54, soundEdited() ? "Edited" : "Tweaked", F12, pal.marker);
     }
-    p.text(414, 84, cur.blurb, F14, pal.dim);
+    p.text(412, 70, cur.blurb, F14, pal.dim);
     // one note of it
-    p.card(404, 100, 380, 92, pal.panel);
-    p.text(414, 106, "One note", F12, pal.dim);
-    p.text(414, 176, "press, hold, release", F12, pal.dim);
+    p.round(412, 96, 372, 92, pal.panel, 14);
+    p.text(424, 102, "One note", F12, pal.dim);
+    p.text(424, 168, "press - hold - release", F12, pal.dim);
     if (art)
     {
+        // the art picture is a fixed 376 x 48 (SoundArt.h); the card is a touch narrower (372), so
+        // it sits flush with the card's left edge rather than at the label's indent
         p.g.color(tweaked ? pal.marker : pal.tD[1]);
         p.g.alpha(41);
         p.g.mask(kArtSilSlot, 412, 122, kNoteW, kNoteH);
         p.g.alpha(255);
         p.g.mask(kArtNoteSlot, 412, 122, kNoteW, kNoteH);
-        p.rect(414 + 376 * 55 / 100, 122, 1, kNoteH, pal.frame);
+        p.rect(412 + kNoteW * 55 / 100, 122, 1, kNoteH, pal.frame);
     }
     // the eight knobs as bars that grow left or right of zero, in two columns
     for (int i = 0; i < kSynthMacros; i++)
@@ -1954,8 +1956,9 @@ void App::drawSound(Pen& p)
         p.textRight(cx0 + 184, y, v, F14B, m == 0 ? pal.dim : pal.tD[1]);
         if (focus) { p.ring(cx0 - 6, y - 5, 192, 30, pal.text); }
     }
-    p.text(16, 412, "Jog changes the patch or knob. Hold B1 to hear it. B4 opens Humanise and the other feel settings.", F12, pal.dim);
-    const char* l[8] = { "Hear", "Knobs to 0", "Reset patch", "Humanise", "", "", "Advanced", "Back" };
+    p.text(16, 396, "Shaping the sound.", F14B, pal.text);
+    p.text(16, 418, "Jog changes the patch or knob. Hold B1 to hear it. B4 opens Humanise and the other feel settings.", F12, pal.dim);
+    const char* l[8] = { "Hear", "", "Reset patch", "Humanise", "Knobs to 0", "", "Advanced", "Back" };
     p.buttons(l, hearPad >= 0 ? 1 : 0);
 }
 
