@@ -103,6 +103,7 @@ void App::showPopup(Popup kind, int arg)
 {
     popupKind = kind;
     popupArg = arg;
+    popupAt = hal.millis(); // a Message popup closes itself 2 s after this
     popupPage.clear();
     Pen pn(popupPage, pal);
     drawPopup(pn);
@@ -2322,9 +2323,10 @@ void App::soundAdvKey(int k)
     else if (k == kLeft) advField = clampi(advField - kSynthParams / 2, 0, kSynthParams - 1);
     else if (k == kRight) advField = clampi(advField + kSynthParams / 2, 0, kSynthParams - 1);
     else if (k == kB1) soundHear(true);
-    else if (k == kB2) { synthParamSet(sndBase, advField, synthParamGet(synthPreset(sndPreset), advField)); soundApply(); soundMark(); }
-    else if (k == kB3) { sndBase = synthPreset(sndPreset); soundApply(); soundMark(); }
-    else if (k == kB8 || k == kInstr) { soundHear(false); open(Screen::Sound); return; }
+    else if (k == kB2) pressRecord();
+    else if (k == kB3) { synthParamSet(sndBase, advField, synthParamGet(synthPreset(sndPreset), advField)); soundApply(); soundMark(); }
+    else if (k == kB4) { sndBase = synthPreset(sndPreset); soundApply(); soundMark(); }
+    else if (k == kB7 || k == kB8 || k == kInstr) { soundHear(false); open(Screen::Sound); return; }
 }
 
 void App::soundAdvJog(int delta)

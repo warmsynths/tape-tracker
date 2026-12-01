@@ -1403,175 +1403,228 @@ void App::drawMemory(Pen& p)
 
 //--------------------------------------------------------------------------------------------
 // 4.13 Popups and notices: a box over whatever is on the screen
+namespace
+{
+// Bloom's shared popup frame (the frames' ghost()/pop()): a dimmed scrim below the top bar, a
+// rounded panel, a title, up to 3 lines of body text, then up to 3 right-aligned choice pads
+// that mirror the physical key row, B6 to B8 right to left. The frames fix the panel at
+// 580 x 248 at (110, 92); popups with their own bigger layout (Copy, Bounce, Clear) ask for more.
+struct Choice { const char* label; bool dot; };
+void popScrim(Pen& p, const Palette& c)
+{
+    p.g.color(c.bg);
+    p.g.alpha(184); // 72%, as the frames specify
+    p.g.rect(0, 36, 800, 400);
+    p.g.alpha(255);
+}
+void popPanel(Pen& p, const Palette& c, const char* title, const char* const* lines, int lineCount, int panelY = 92, int panelH = 248)
+{
+    popScrim(p, c);
+    p.round(110, panelY, 580, panelH, c.panel, 18);
+    p.text(136, panelY + 24, title, F17B, c.text);
+    for (int i = 0; i < lineCount; i++) p.text(136, panelY + 56 + i * 22, lines[i], F14, c.text);
+}
+void popChoices(Pen& p, const Palette& c, const Choice* choices, int count, int selIndex, int panelY = 92, int panelH = 248)
+{
+    const int y = panelY + panelH - 72;
+    for (int i = 0; i < count; i++)
+    {
+        const int x = 508 - (count - 1 - i) * 164;
+        const bool on = i == selIndex;
+        p.round(x, y, 156, 48, on ? c.text : mixColor(c.panel, c.text, 10), 14);
+        const int tx0 = choices[i].dot ? x + 12 : x;
+        if (choices[i].dot) p.dot(x + 23, y + 19, 5, c.rec);
+        p.textMid(tx0, 156, y + 15, choices[i].label, F14B, on ? c.bg : c.text);
+    }
+}
+} // namespace
+
 void App::drawPopup(Pen& p)
 {
-    const char* head = "";
-    const char* line1 = "";
-    const char* line2 = "";
-    const char* b7 = "";
-    const char* b8 = "OK";
-    bool red = false;
+    const Palette& c = pal;
     char l1[48];
     switch (popupKind)
     {
         case Popup::Replace:
-            fmt(l1, sizeof l1, "Track %d already has a Part.", session.selected() + 1);
-            head = "Replace Part?"; line1 = l1; line2 = "Recording replaces it from the next loop start. Shift + Stop brings it back.";
-            b7 = "Cancel"; b8 = "Replace"; red = true; break;
+        {
+            const int t = session.selected();
+            char h[40]; fmt(h, sizeof h, "Replace the Part on %s?", model.lane[t].name);
+            fmt(l1, sizeof l1, "Recording starts on the next bar 1 and records over it.");
+            const char* lines[2] = { l1, "The earlier take stays for Undo until you record again." };
+            popPanel(p, c, h, lines, 2);
+            const uint32_t td = c.tD[t], tl = c.tL[t];
+            p.round(136, 200, 528, 50, tl, 12);
+            const Lane& L = model.lane[t];
+            if (L.waveCount > 0)
+            {
+                uint8_t hh[120];
+                for (int i = 0; i < L.waveCount; i++) hh[i] = (uint8_t)(2 + (L.wave[i] * 36) / 255);
+                p.g.color(td);
+                p.g.bars(146, 225, 508 / L.waveCount, 508 / L.waveCount > 1 ? 508 / L.waveCount - 1 : 1, hh, L.waveCount);
+            }
+            const Choice ch[2] = { { "Cancel", false }, { "Replace", true } };
+            popChoices(p, c, ch, 2, 1);
+            const char* l[8] = { "", "", "", "", "", "", "Cancel", "Replace" };
+            p.buttons(l, 0, 7);
+            return;
+        }
         case Popup::NoSound:
-            fmt(l1, sizeof l1, "The take on Track %d was silent.", popupArg > 0 ? popupArg : session.selected() + 1);
-            head = "No sound"; line1 = l1; line2 = "Check the source and gain in Input setup.";
-            b7 = "Cancel"; b8 = "Retry"; break;
-        case Popup::NotArmed: head = "Nothing to record"; line1 = "Record a first take, then choose a track."; break;
+        {
+            fmt(l1, sizeof l1, "Nothing has reached the input for 8 seconds.");
+            const char* lines[2] = { l1, "Check the cable, the source and the gain." };
+            popPanel(p, c, "No sound on the input", lines, 2);
+            for (int i = 0; i < 16; i++) p.round(136 + i * 26, 212, 18, 40, mixColor(c.bg, c.text, 10), 6);
+            const Choice ch[2] = { { "Cancel", false }, { "Retry", false } };
+            popChoices(p, c, ch, 2, 1);
+            const char* l[8] = { "", "", "", "", "", "", "Cancel", "Retry" };
+            p.buttons(l, 2, 7);
+            return;
+        }
+        case Popup::NotArmed:
+        {
+            const char* lines[1] = { "Record a first take, then choose a track." };
+            popPanel(p, c, "Nothing to record", lines, 1);
+            const Choice ch[1] = { { "OK", false } };
+            popChoices(p, c, ch, 1, 0);
+            const char* l[8] = { "", "", "", "", "", "", "", "OK" };
+            p.buttons(l, 0, 7);
+            return;
+        }
         case Popup::SdMissing:
-            head = "SD card missing";
-            line1 = current == Screen::Load ? "Samples cannot be listed or loaded." : "Put the card in to save, open or export.";
-            line2 = current == Screen::Load ? "Insert the card and press Retry." : "";
-            b7 = "Back"; b8 = "Retry"; break;
-        case Popup::ReplaceSlot: case Popup::Copy: case Popup::Clear: case Popup::Busy: case Popup::Bounce: break; // drawn below
-        case Popup::Unsaved: head = "Unsaved changes"; line1 = "This project has changes that are not saved."; line2 = "Save them first?"; b7 = "Don't save"; b8 = "Save"; break;
+        {
+            const bool onLoad = current == Screen::Load;
+            const char* lines[2] = { onLoad ? "Samples cannot be listed or loaded." : "Put the card back in to save, load or export.", onLoad ? "Insert the card and press Retry." : "Recording and playing keep working from memory." };
+            popPanel(p, c, "No SD card", lines, 2);
+            const Choice ch[2] = { { "Back", false }, { "Retry", false } };
+            popChoices(p, c, ch, 2, 1);
+            const char* l[8] = { "", "", "", "", "", "", "Back", "Retry" };
+            p.buttons(l, 2, 7);
+            return;
+        }
+        case Popup::Unsaved:
+        {
+            const char* lines[2] = { "This project has changes that are not saved.", "Save them first?" };
+            popPanel(p, c, "Unsaved changes", lines, 2);
+            const Choice ch[3] = { { "Cancel", false }, { "Don't save", false }, { "Save", false } };
+            popChoices(p, c, ch, 3, 2);
+            const char* l[8] = { "", "", "", "", "", "Cancel", "Don't save", "Save" };
+            p.buttons(l, 0, 7);
+            return;
+        }
         case Popup::Message:
-            head = popupArg == 3 ? "Cannot open" : popupArg == 4 ? "Nothing to export" : (popupArg == 1 || popupArg == 5) ? "Memory full" : popupArg == 2 ? "Nothing to undo" : popupArg == 6 ? "Cannot load" : popupArg == 7 ? "Nothing to resample" : popupArg == 8 ? "Nothing to copy or undo" : popupArg == 9 ? "Nothing to clear" : popupArg == 10 ? "Cannot double" : popupArg == 11 ? "Too long to double" : "Notice";
-            line1 = popupArg == 3 ? "This file is not a Four-Track project." : popupArg == 4 ? "Record something first." : popupArg == 1 ? "No room for another Part." : popupArg == 2 ? "There is no earlier take on this track." : popupArg == 5 ? "This sample does not fit in the sample memory." : popupArg == 6 ? "Only 8, 16 and 24 bit PCM WAV files load." : popupArg == 7 ? "Record a Part first." : popupArg == 8 ? "Select a track with a Part. Shift + Copy undoes the last copy or clear." : popupArg == 9 ? "There is no Part to clear." : popupArg == 10 ? "A loop of whole bars is needed, with nothing recording." : popupArg == 11 ? "Doubled it would be longer than 20 s." : popupArg == 12 ? "Bounce needs an empty track. Clear one first." : "";
-            break;
-        default: break;
-    }
-    if (popupKind == Popup::Busy)
-    {
-        p.rect(150, 157, 500, 122, pal.panel);
-        p.frame(150, 157, 500, 122, pal.frame);
-        p.rect(150, 157, 500, 2, pal.text);
-        p.text(174, 177, "Copying", F17B, pal.text);
-        char t[60];
-        fmt(t, sizeof t, "Keeping the old Part on Track %d so Shift + Copy can bring it back.", bkDst + 1);
-        p.text(174, 213, t, F14, pal.text);
-        p.rect(174, 240, 452, 8, pal.track);
-        p.rect(174, 240, 452 * popupArg / 100, 8, pal.text);
-        fmt(t, sizeof t, "%d%%", popupArg);
-        p.textRight(626, 256, t, F12, pal.dim);
-        const char* none[8] = {};
-        p.buttons(none);
-        return;
-    }
-    if (popupKind == Popup::Copy)
-    {
-        const int src = session.selected();
-        p.rect(150, 104, 500, 236, pal.panel);
-        p.frame(150, 104, 500, 236, pal.frame);
-        p.rect(150, 104, 500, 2, pal.text);
-        char t[40];
-        fmt(t, sizeof t, "Copy Track %d to ...", src + 1);
-        p.text(174, 125, t, F17B, pal.text);
-        for (int i = 0; i < 4; i++)
         {
-            const int x = 174 + i * 114;
-            const bool source = i == src;
-            p.cell(x, 160, 110, 62, !source && i == copyTarget, pal.cell);
-            fmt(t, sizeof t, "%d %s", i + 1, model.lane[i].name);
-            p.text(x + 10, 171, t, F14B, source ? pal.dim : pal.text);
-            p.text(x + 10, 195, source ? "Source" : (session.hasPart(i) ? "Has a Part" : "Empty"), F12, pal.dim);
+            const char* head = popupArg == 3 ? "Cannot open" : popupArg == 4 ? "Nothing to export" : (popupArg == 1 || popupArg == 5) ? "Memory full" : popupArg == 2 ? "Nothing to undo" : popupArg == 6 ? "Cannot load" : popupArg == 7 ? "Nothing to resample" : popupArg == 8 ? "Nothing to copy or undo" : popupArg == 9 ? "Nothing to clear" : popupArg == 10 ? "Cannot double" : popupArg == 11 ? "Too long to double" : "Notice";
+            const char* line1 = popupArg == 3 ? "This file is not a Four-Track project." : popupArg == 4 ? "Record something first." : popupArg == 1 ? "No room for another Part." : popupArg == 2 ? "There is no earlier take on this track." : popupArg == 5 ? "This sample does not fit in the sample memory." : popupArg == 6 ? "Only 8, 16 and 24 bit PCM WAV files load." : popupArg == 7 ? "Record a Part first." : popupArg == 8 ? "Select a track with a Part. Shift + Copy undoes the last copy or clear." : popupArg == 9 ? "There is no Part to clear." : popupArg == 10 ? "A loop of whole bars is needed, with nothing recording." : popupArg == 11 ? "Doubled it would be longer than 20 s." : popupArg == 12 ? "Bounce needs an empty track. Clear one first." : "";
+            const char* lines[1] = { line1 };
+            popPanel(p, c, head, lines, 1);
+            const Choice ch[1] = { { "OK", false } };
+            popChoices(p, c, ch, 1, 0);
+            const char* l[8] = { "", "", "", "", "", "", "", "OK" };
+            p.buttons(l, 0, 7);
+            return;
         }
-        if (session.hasPart(copyTarget))
+        case Popup::ReplaceSlot:
         {
-            const int w = p.width("REPLACES", F12) + 6;
-            p.rect(174, 242, w, 18, pal.warn);
-            p.text(177, 244, "REPLACES", F12, pal.bg);
-            fmt(t, sizeof t, "Track %d has a Part. Copying replaces it.", copyTarget + 1);
-            p.text(250, 243, t, F14, pal.warn);
+            char n[28], a[48], b[56];
+            int len = 0;
+            hal.sampleName(ldSlot, n, sizeof n);
+            fmt(a, sizeof a, "Slot %d has %s.", ldSlot + 1, n);
+            char nm[28];
+            for (; len < 27 && ldEntry[ldSel].name[len] != 0; len++) nm[len] = ldEntry[ldSel].name[len];
+            nm[len] = 0;
+            if (len > 4 && nm[len - 4] == '.') nm[len - 4] = 0;
+            fmt(b, sizeof b, "%s takes its place on the pads.", nm);
+            char h[28]; fmt(h, sizeof h, "Replace slot %d?", ldSlot + 1);
+            const char* lines[3] = { a, b, "Parts already recorded from the pads do not change." };
+            popPanel(p, c, h, lines, 3);
+            const Choice ch[2] = { { "Cancel", false }, { "Replace", false } };
+            popChoices(p, c, ch, 2, 1);
+            const char* l[8] = { "", "", "", "", "", "", "Cancel", "Replace" };
+            p.buttons(l, 0, 7);
+            return;
         }
-        p.text(174, 271, "The copy keeps trims, fades and Offset.", F12, pal.dim);
-        p.text(174, 289, "Level, pan and effect slots stay with the target track.", F12, pal.dim);
-        p.text(174, 307, "Shift + Copy undoes it. Bounce mixes tracks onto an empty one.", F12, pal.dim);
-        const char* lc[8] = { "Track 1", "Track 2", "Track 3", "Track 4", "Bounce", "", "Cancel", "Copy" };
-        p.buttons(lc, (uint8_t)(1u << copyTarget), -1, (uint8_t)(1u << src));
-        return;
-    }
-    if (popupKind == Popup::Bounce)
-    {
-        p.rect(150, 104, 500, 236, pal.panel);
-        p.frame(150, 104, 500, 236, pal.frame);
-        p.rect(150, 104, 500, 2, pal.text);
-        char t[48];
-        fmt(t, sizeof t, "Bounce onto Track %d", bounceTarget + 1);
-        p.text(174, 125, t, F17B, pal.text);
-        for (int i = 0; i < 4; i++)
+        case Popup::Busy:
         {
-            const int x = 174 + i * 114;
-            const bool tgt = i == bounceTarget;
-            p.cell(x, 160, 110, 62, ((bounceSel >> i) & 1) != 0, pal.cell);
-            fmt(t, sizeof t, "%d %s", i + 1, model.lane[i].name);
-            p.text(x + 10, 171, t, F14B, tgt || !session.hasPart(i) ? pal.dim : pal.text);
-            p.text(x + 10, 195, tgt ? "Target" : !session.hasPart(i) ? "Empty" : (((bounceSel >> i) & 1) ? "Mixed in" : "Left out"), F12, pal.dim);
+            char t[60];
+            fmt(t, sizeof t, "Keeping the old Part on Track %d so Shift + Copy can bring it back.", bkDst + 1);
+            const char* lines[1] = { t };
+            popPanel(p, c, "Copying", lines, 1, 157, 122);
+            p.round(174, 240, 452, 8, c.track, 4);
+            p.round(174, 240, 452 * popupArg / 100 > 8 ? 452 * popupArg / 100 : 8, 8, c.text, 4);
+            char pct[8]; fmt(pct, sizeof pct, "%d%%", popupArg);
+            p.textRight(626, 256, pct, F12, c.dim);
+            const char* none[8] = {};
+            p.buttons(none);
+            return;
         }
-        p.text(174, 240, "Tracks 1 to 4 pick what is mixed. Level, mute, trims, fades and", F12, pal.dim);
-        p.text(174, 258, "Offset are baked in. The result is mono; sends and tone are not.", F12, pal.dim);
-        p.text(174, 280, bounceClear ? "The mixed tracks are cleared afterwards." : "The mixed tracks stay as they are.", F14, pal.text);
-        p.text(174, 305, "Shift + Copy undoes it.", F12, pal.dim);
-        const char* lc[8] = { "1", "2", "3", "4", bounceClear ? "Clear: on" : "Clear: off", "", "Cancel", "Bounce" };
-        p.buttons(lc, bounceSel, -1, bounceTarget >= 0 ? (uint8_t)(1u << bounceTarget) : 0);
-        return;
-    }
-    if (popupKind == Popup::Clear)
-    {
-        p.rect(150, 144, 500, 148, pal.panel);
-        p.frame(150, 144, 500, 148, pal.frame);
-        p.rect(150, 144, 500, 2, pal.text);
-        char t[60];
-        const int sel = session.selected();
-        if (clearAll) p.text(174, 165, "Clear all tracks?", F17B, pal.text);
-        else { fmt(t, sizeof t, "Clear Track %d?", sel + 1); p.text(174, 165, t, F17B, pal.text); }
-        const uint32_t rate = hal.sampleRate() ? hal.sampleRate() : 44100;
-        const uint32_t hund = (uint32_t)((uint64_t)session.loopFrames() * 100 / rate);
-        int parts = 0;
-        for (int i = 0; i < 4; i++) if (session.hasPart(i)) parts++;
-        if (clearAll) fmt(t, sizeof t, "%d Part%s, %u.%02u s each", parts, parts == 1 ? "" : "s", hund / 100, hund % 100);
-        else fmt(t, sizeof t, "%s - %u.%02u s", model.lane[sel].name, hund / 100, hund % 100);
-        p.text(174, 201, t, F14, pal.text);
-        p.text(174, 221, "The Loop and tempo stay as they are.", F14, pal.text);
-        if (clearAll)
+        case Popup::Copy:
         {
-            p.text(174, 243, "Clear keeps the Loop, tempo, glitch and mixer settings. Reset all", F12, pal.dim);
-            p.text(174, 259, "forgets those too and starts a new project. Shift + Copy undoes Clear.", F12, pal.dim);
+            const int src = session.selected();
+            char t[40]; fmt(t, sizeof t, "Copy Track %d to ...", src + 1);
+            const char* lines[3] = { "The copy keeps trims, fades and Offset.", "Level, pan and effect slots stay with the target track.", "Shift + Copy undoes it. Bounce mixes tracks onto an empty one." };
+            popPanel(p, c, t, lines, 3, 70, 290);
+            for (int i = 0; i < 4; i++)
+            {
+                const int x = 136 + i * 134, y = 130;
+                const bool source = i == src;
+                p.round(x, y, 124, 62, (!source && i == copyTarget) ? mixColor(c.panel, c.text, 10) : c.panel, 14);
+                char tt[20]; fmt(tt, sizeof tt, "%d %s", i + 1, model.lane[i].name);
+                p.text(x + 10, y + 10, tt, F14B, source ? c.dim : c.text);
+                p.text(x + 10, y + 34, source ? "Source" : (session.hasPart(i) ? "Has a Part" : "Empty"), F12, c.dim);
+            }
+            if (session.hasPart(copyTarget))
+            {
+                char tt[48]; fmt(tt, sizeof tt, "Track %d has a Part. Copying replaces it.", copyTarget + 1);
+                p.text(136, 200, tt, F12, c.warn);
+            }
+            const Choice ch[2] = { { "Cancel", false }, { "Copy", false } };
+            popChoices(p, c, ch, 2, 1, 70, 290);
+            const char* lc[8] = { "Track 1", "Track 2", "Track 3", "Track 4", "Bounce", "", "Cancel", "Copy" };
+            p.buttons(lc, (uint8_t)(1u << copyTarget), -1, (uint8_t)(1u << src));
+            return;
         }
-        else p.text(174, 251, "Shift + Copy brings it back. Shift + Delete clears all tracks.", F12, pal.dim);
-        const char* lc[8] = { "", "", "", "", "", clearAll ? "Reset all" : "", "Cancel", "Clear" };
-        p.buttons(lc, 0, 7);
-        return;
+        case Popup::Bounce:
+        {
+            char t[48]; fmt(t, sizeof t, "Bounce onto Track %d", bounceTarget + 1);
+            const char* lines[3] = { "Tracks 1 to 4 pick what is mixed. Level, mute, trims, fades and", "Offset are baked in. The result is mono; sends and tone are not.", bounceClear ? "The mixed tracks are cleared afterwards." : "The mixed tracks stay as they are." };
+            popPanel(p, c, t, lines, 3, 70, 290);
+            for (int i = 0; i < 4; i++)
+            {
+                const int x = 136 + i * 134, y = 130;
+                const bool tgt = i == bounceTarget;
+                p.round(x, y, 124, 62, ((bounceSel >> i) & 1) != 0 ? mixColor(c.panel, c.text, 10) : c.panel, 14);
+                char tt[20]; fmt(tt, sizeof tt, "%d %s", i + 1, model.lane[i].name);
+                p.text(x + 10, y + 10, tt, F14B, (tgt || !session.hasPart(i)) ? c.dim : c.text);
+                p.text(x + 10, y + 34, tgt ? "Target" : !session.hasPart(i) ? "Empty" : (((bounceSel >> i) & 1) ? "Mixed in" : "Left out"), F12, c.dim);
+            }
+            const Choice ch[2] = { { "Cancel", false }, { "Bounce", false } };
+            popChoices(p, c, ch, 2, 1, 70, 290);
+            const char* lc[8] = { "1", "2", "3", "4", bounceClear ? "Clear: on" : "Clear: off", "", "Cancel", "Bounce" };
+            p.buttons(lc, bounceSel, -1, bounceTarget >= 0 ? (uint8_t)(1u << bounceTarget) : 0);
+            return;
+        }
+        case Popup::Clear:
+        {
+            const int sel = session.selected();
+            char h[32];
+            if (clearAll) fmt(h, sizeof h, "Clear all tracks?"); else fmt(h, sizeof h, "Clear Track %d?", sel + 1);
+            const uint32_t rate = hal.sampleRate() ? hal.sampleRate() : 44100;
+            const uint32_t hund = (uint32_t)((uint64_t)session.loopFrames() * 100 / rate);
+            int parts = 0;
+            for (int i = 0; i < 4; i++) if (session.hasPart(i)) parts++;
+            char t1[56];
+            if (clearAll) fmt(t1, sizeof t1, "%d Part%s, %u.%02u s each", parts, parts == 1 ? "" : "s", hund / 100, hund % 100);
+            else fmt(t1, sizeof t1, "%s - %u.%02u s", model.lane[sel].name, hund / 100, hund % 100);
+            const char* lines[3] = { t1, "The Loop and tempo stay as they are.", clearAll ? "Clear keeps the Loop, tempo, glitch and mixer settings. Reset all forgets those too." : "Shift + Copy brings it back. Shift + Delete clears all tracks." };
+            popPanel(p, c, h, lines, 3);
+            const Choice ch[2] = { { "Cancel", false }, { "Clear", false } };
+            popChoices(p, c, ch, 2, 1);
+            const char* lc[8] = { "", "", "", "", "", clearAll ? "Reset all" : "", "Cancel", "Clear" };
+            p.buttons(lc, 0, 7);
+            return;
+        }
+        default: return;
     }
-    if (popupKind == Popup::ReplaceSlot)
-    {
-        char n[28], a[48], b[56];
-        int len = 0;
-        hal.sampleName(ldSlot, n, sizeof n);
-        fmt(a, sizeof a, "Slot %d has %s.", ldSlot + 1, n);
-        char nm[28];
-        for (; len < 27 && ldEntry[ldSel].name[len] != 0; len++) nm[len] = ldEntry[ldSel].name[len];
-        nm[len] = 0;
-        if (len > 4 && nm[len - 4] == '.') nm[len - 4] = 0;
-        fmt(b, sizeof b, "%s takes its place on the pads.", nm);
-        p.rect(150, 144, 500, 148, pal.panel);
-        p.frame(150, 144, 500, 148, pal.frame);
-        p.rect(150, 144, 500, 2, pal.text);
-        char h[28];
-        fmt(h, sizeof h, "Replace slot %d?", ldSlot + 1);
-        p.text(174, 165, h, F17B, pal.text);
-        p.text(174, 201, a, F14, pal.text);
-        p.text(174, 221, b, F14, pal.text);
-        p.text(174, 251, "Parts already recorded from the pads do not change.", F12, pal.dim);
-        const char* l2[8] = { "", "", "", "", "", "", "Cancel", "Replace" };
-        p.buttons(l2);
-        return;
-    }
-    p.rect(150, 157, 500, 122, pal.panel);
-    p.frame(150, 157, 500, 122, pal.frame);
-    p.rect(150, 157, 500, 2, pal.text);
-    int hx = 174;
-    if (red) { p.dot(179, 188, 5, pal.rec); hx = 192; }
-    p.text(hx, 177, head, F17B, pal.text);
-    p.text(174, 213, line1, F14, pal.text);
-    p.text(174, 233, line2, F14, pal.text);
-    const char* l[8] = { "", "", "", "", "", popupKind == Popup::Unsaved ? "Cancel" : "", b7, b8 };
-    p.buttons(l, 0, red ? 7 : -1);
 }
 //--------------------------------------------------------------------------------------------
 // C10 Chords (Note button)
@@ -2031,26 +2084,38 @@ void App::drawSound(Pen& p)
 
 void App::drawSoundAdv(Pen& p)
 {
-    heading(p, model, "Sound: every setting");
-    const int nx = p.text(250, 42, synthPreset(sndPreset).name, F14, pal.dim);
-    if (sndMacros.any()) p.text(nx + 10, 43, "(the knobs sit on top of these)", F12, pal.dim);
+    p.topBar(model, true, "Chords - Advanced");
     const SynthPatch& orig = synthPreset(sndPreset);
-    const int rows = kSynthParams / 2;
+    const int rows = kSynthParams / 2; // the real synth (28 settings) has more rows than the frames'
+                                       // 24-setting example; kept at the frames' row pitch (24 px)
+    bool anyChanged = false;
     for (int i = 0; i < kSynthParams; i++)
     {
-        const int x = 14 + (i / rows) * 394, y = 64 + (i % rows) * 24;
+        const int x = 16 + (i / rows) * 392, y = 50 + (i % rows) * 24;
         const bool focus = i == advField;
-        p.cell(x, y, 386, 23, focus, pal.panel);
+        if (focus) p.card(x - 8, y - 4, 384, 26, mixColor(pal.bg, pal.text, 10));
         const bool changed = synthParamGet(orig, i) != synthParamGet(sndBase, i);
-        p.text(x + 10, y + 3, synthParamName(i), F14, pal.text);
+        if (changed) anyChanged = true;
+        p.text(x + 88, y, synthParamName(i), F14, pal.text);
         char v[24];
         synthParamText(sndBase, i, v, sizeof v);
-        p.textRight(x + 376, y + 3, v, F14B, changed ? pal.marker : pal.text);
-        p.rect(x + 160, y + 17, 100, 2, pal.track);
-        p.rect(x + 160, y + 17, (int)(synthParamFraction(sndBase, i) * 100.0f), 2, pal.meter);
+        p.textRight(x + 376, y, v, F14B, changed ? pal.tD[1] : pal.text);
+        p.round(x + 184, y + 7, 110, 6, mixColor(pal.bg, pal.text, 20), 3);
+        const int len = (int)(synthParamFraction(sndBase, i) * 110.0f);
+        if (len > 0) p.round(x + 184, y + 7, len, 6, pal.tD[1], 3);
     }
-    p.text(14, 412, "Jog changes the setting (Shift: finer). A changed setting is orange. B2 puts one back.", F14, pal.text);
-    const char* l[8] = { "Hear", "Reset one", "Reset all", "", "", "", "", "Back" };
+    char s1[100], s2[100];
+    if (anyChanged)
+    {
+        char vv[24];
+        synthParamText(sndBase, advField, vv, sizeof vv);
+        fmt(s1, sizeof s1, "%s, edited: %s is %s.", synthPreset(sndPreset).name, synthParamName(advField), vv);
+    }
+    else fmt(s1, sizeof s1, "%s. Up and Down pick a row, jog changes it.", synthPreset(sndPreset).name);
+    fmt(s2, sizeof s2, "Left and Right switch column. Patch returns to the patch page; Reset all puts the patch back as saved.");
+    p.text(16, 396, s1, F14B, pal.text);
+    p.text(16, 418, s2, F12, pal.dim);
+    const char* l[8] = { "Hear", "Rec", "Reset one", "Reset all", "", "", "Patch", "Back" };
     p.buttons(l, hearPad >= 0 ? 1 : 0);
 }
 

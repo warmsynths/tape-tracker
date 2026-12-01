@@ -730,6 +730,7 @@ class App
     Screen current = Screen::Main;
     Popup popupKind = Popup::None;
     int popupArg = 0;
+    uint32_t popupAt = 0; // when a Message popup was shown; it closes itself after 2 s
     bool shift = false;
 
     Source trackSource[FourTrackSession::kTracks] = { Source::Line, Source::Line, Source::Line, Source::Line };

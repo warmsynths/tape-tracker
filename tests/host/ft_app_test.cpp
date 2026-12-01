@@ -1900,8 +1900,8 @@ int main()
         const float before = hal.lastCutoff;
         app.jog(1);
         CHECK(hal.lastCutoff > before, "jog changes the setting under the cursor");
-        app.key(kB2);
-        CHECK(hal.lastCutoff == before, "B2 puts the one setting back");
+        app.key(kB3);
+        CHECK(hal.lastCutoff == before, "Reset one (B3) puts the one setting back");
         app.jog(-1); app.jog(-1);
         app.key(kB8);
         CHECK(app.screen() == Screen::Sound, "Back goes to the Sound page");

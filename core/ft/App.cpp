@@ -1601,6 +1601,7 @@ void App::serviceCountIn()
 void App::tick()
 {
     hal.tick();
+    if (popupKind == Popup::Message && hal.millis() - popupAt >= 2000) { popupKind = Popup::None; redraw[5] = false; dirtyAll(); refresh(true); }
     switch (session.mode())
     {
         case FourTrackSession::Mode::RecordingFirst: if (waitingSound) serviceWait(); else serviceFirstTake(); break;
