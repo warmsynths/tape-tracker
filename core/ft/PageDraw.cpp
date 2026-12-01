@@ -1063,7 +1063,7 @@ void App::drawProject(Pen& p)
     for (int i = first; i < listCount && i < first + perPage; i++)
     {
         const int y = 46 + (i - first) * 48;
-        if (i == listSel) p.card(16, y, 400, 42, mixColor(c.bg, c.text, 10));
+        if (i == listSel) p.round(16, y, 400, 42, mixColor(c.bg, c.text, 10), 14);
         char fit[40];
         int n = 0; while (list[i][n] && n < 38) { fit[n] = list[i][n]; n++; } fit[n] = 0;
         while (n > 0 && p.width(fit, F14B) > 360) fit[--n] = 0;
@@ -1078,12 +1078,14 @@ void App::drawProject(Pen& p)
     }
     if (listCount == 0) p.text(30, 56, "No saved projects yet. Save makes one.", F14, c.dim);
     // the project that is open
-    p.card(432, 46, 352, 282, c.panel);
+    p.round(432, 46, 352, 282, c.panel, 18);
     char nm[40];
     int n = 0; while (model.project[n] && n < 38) { nm[n] = model.project[n]; n++; } nm[n] = 0;
     p.text(448, 60, nm, F17B, c.text);
     if (model.unsaved) p.dot(448 + p.width(nm, F17B) + 12, 72, 4, c.marker);
     p.text(448, 84, model.unsaved ? "Unsaved changes" : "Everything is saved", F14, c.text);
+    const uint32_t loop = session.loopFrames();
+    const uint32_t rate = hal.sampleRate() ? hal.sampleRate() : 44100;
     for (int t = 0; t < 4; t++)
     {
         const int y = 116 + t * 34;
@@ -1091,19 +1093,27 @@ void App::drawProject(Pen& p)
         char tn[40];
         { char tl2[16]; trackLabel(t, tl2, sizeof tl2); fmt(tn, sizeof tn, "%d  %s", t + 1, tl2); }
         p.text(460, y + 5, tn, F14B, c.text);
-        p.textRight(756, y + 6, session.hasPart(t) ? "has a take" : "empty", F12, session.hasPart(t) ? c.text : c.dim);
+        char dur[16];
+        if (session.hasPart(t) && loop > 0)
+        {
+            const uint32_t tenths = (uint32_t)((uint64_t)loop * 10 / rate);
+            fmt(dur, sizeof dur, "%u:%02u.%u", (unsigned)(tenths / 600), (unsigned)((tenths / 10) % 60), (unsigned)(tenths % 10));
+        }
+        else fmt(dur, sizeof dur, "empty");
+        p.textRight(756, y + 6, dur, F12, session.hasPart(t) ? c.text : c.dim);
     }
     char b[64];
     if (session.bars() > 0) fmt(b, sizeof b, "%d bars - %s BPM", session.bars(), model.tempo); else fmt(b, sizeof b, "No loop yet");
     p.text(448, 262, b, F14, c.text);
-    p.text(448, 284, "Export writes a WAV of the loop.", F12, c.dim);
+    p.text(448, 284, "Export writes a WAV of the loop, 1 to 16 repeats.", F12, c.dim);
     char s1[120], f1[120];
-    fmt(s1, sizeof s1, "%s is open%s. Save keeps it; Open or New asks first. Page %d of %d.", nm, model.unsaved ? " with unsaved changes" : "", first / perPage + 1, listCount > 0 ? (listCount + perPage - 1) / perPage : 1);
+    fmt(s1, sizeof s1, "%s is open%s. Page %d of %d.", nm, model.unsaved ? " with unsaved changes" : "", first / perPage + 1, listCount > 0 ? (listCount + perPage - 1) / perPage : 1);
     int q = 0; while (s1[q] && q < 118) { f1[q] = s1[q]; q++; } f1[q] = 0;
-    while (q > 0 && p.width(f1, F14) > 768) f1[--q] = 0;
-    p.text(16, 350, f1, F14, c.text);
+    while (q > 0 && p.width(f1, F14B) > 768) f1[--q] = 0;
+    p.text(16, 396, f1, F14B, c.text);
+    p.text(16, 418, "Save keeps it; Open or New asks first if there are changes.", F12, c.dim);
     const char* l[8] = { "New", "Open", "Save", "Save as", "Rename", "Export", "Settings", "Back" };
-    p.buttons(l);
+    p.buttons(l, model.unsaved ? 4 : 0);
 }
 
 // Rename and Save as: a row of character cells and a picker
