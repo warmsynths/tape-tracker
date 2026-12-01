@@ -204,6 +204,17 @@ class Pen
     {
         text(16, 412, s, F14, p.text);
     }
+    // A row of equal-width segmented choice pills (Off/On, Line/Mic/Pads, and the like); `on` is the chosen index.
+    void pills(int x, int y, const char* const* labels, int count, int on, int w, int h = 30)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            const int px = x + i * (w + 6);
+            const bool sel = i == on;
+            round(px, y, w, h, sel ? p.text : p.panel, h / 2 < 15 ? h / 2 : 15);
+            textMid(px, w, y + (h - 17) / 2, labels[i], F14B, sel ? p.bg : p.text);
+        }
+    }
 
     Gfx& g;
     const Palette& p;

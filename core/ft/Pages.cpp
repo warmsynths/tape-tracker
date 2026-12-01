@@ -319,11 +319,13 @@ void App::keyScreen(int k)
         case Screen::Input:
         {
             const int t = session.selected();
+            // Bloom (I1/I2): B1-B4 are the four source pads (Line, Mic low, Mic high, Pads), B5 Monitor -
+            // matches the frames, which put Pads before Monitor (the pre-Bloom code had them swapped).
             if (k == kB1) { trackSource[t] = Source::Line; applySource(Source::Line); }
             else if (k == kB2) { trackSource[t] = Source::MicLow; applySource(Source::MicLow); }
             else if (k == kB3) { trackSource[t] = Source::MicHigh; applySource(Source::MicHigh); }
-            else if (k == kB5) { trackSource[t] = Source::Pads; applySource(Source::Pads); }
-            else if (k == kB4) { const Source s = trackSource[t]; if (s == Source::Line) set.monitorLine = !set.monitorLine; else if (s != Source::Pads) set.monitorMic = !set.monitorMic; hal.setMonitor(monitorFor(s)); }
+            else if (k == kB4) { trackSource[t] = Source::Pads; applySource(Source::Pads); }
+            else if (k == kB5) { const Source s = trackSource[t]; if (s == Source::Line) set.monitorLine = !set.monitorLine; else if (s != Source::Pads) set.monitorMic = !set.monitorMic; hal.setMonitor(monitorFor(s)); }
             else if (k == kB8) { back(); return; }
             else if (k == kUp) jogScreen(1);
             else if (k == kDown) jogScreen(-1);
@@ -657,24 +659,22 @@ void App::editTrim()
 void App::glitchKey(int k)
 {
     TrackCfg& c = hal.bank().cfg[gTrack];
-    // Shift + B1 clears the track, Shift + B2 clears all, Shift + B3 switches the pitch style
-    if (shift && k >= kB1 && k <= kB3)
-    {
-        if (k == kB1) for (int s = 0; s < 4; s++) { c.slot[s].on = false; c.held[s] = false; }
-        else if (k == kB2) for (int t = 0; t < 4; t++) for (int s = 0; s < 4; s++) { hal.bank().cfg[t].slot[s].on = false; hal.bank().cfg[t].held[s] = false; }
-        else { c.granular = !c.granular; unsaved = true; }
-        return;
-    }
+    // Bloom (G1/G2): Shift + B1 to B4 latches or unlatches that slot (the same "on" state the jog
+    // press already toggles); B5 Clear, B6 Clear all, B7 Pitch style are plain presses, matching the frames.
+    if (shift && k >= kB1 && k <= kB4) { FxSlot& s = c.slot[k - kB1]; s.on = !s.on; unsaved = true; return; }
+    if (shift && k == kB5) { muteTrack(gTrack); return; } // added: the brief lists no key for mute
     if (k >= kB1 && k <= kB4) { c.held[k - kB1] = true; return; }
     switch (k)
     {
-        case kB5: case kB6: case kB7: case kB8: gTrack = k - kB5; break; // as on the main screen
-        case kLeft: gTrack = clampi(gTrack - 1, 0, 3); break;
-        case kRight: gTrack = clampi(gTrack + 1, 0, 3); break;
+        case kB5: for (int s = 0; s < 4; s++) { c.slot[s].on = false; c.held[s] = false; } unsaved = true; break; // Clear
+        case kB6: for (int t = 0; t < 4; t++) for (int s = 0; s < 4; s++) { hal.bank().cfg[t].slot[s].on = false; hal.bank().cfg[t].held[s] = false; } unsaved = true; break; // Clear all
+        case kB7: c.granular = !c.granular; unsaved = true; break; // Pitch style
+        case kB8: back(); return;
         case kUp: case kDown:
         {
             const int d = k == kDown ? 1 : -1;
-            if (!shift) { gSlot = clampi(gSlot + d, 0, 3); break; }
+            if (!shift) { gTrack = clampi(gTrack + d, 0, 3); break; }
+            // kept from the pre-Bloom mapping: Shift + Up/Down still nudges the focused slot's amount
             FxSlot& s = c.slot[gSlot];
             if (s.type == FxType::Pitch) s.semis = (int8_t)stepInterval(s.semis, -d);
             else if (s.type == FxType::PitchSteps) s.semis = (int8_t)clampi(s.semis - d, 0, 4);
@@ -682,6 +682,8 @@ void App::glitchKey(int k)
             unsaved = true;
             break;
         }
+        case kLeft: gSlot = clampi(gSlot - 1, 0, 3); break;
+        case kRight: gSlot = clampi(gSlot + 1, 0, 3); break;
         case kJogPress: { FxSlot& s = c.slot[gSlot]; s.on = !s.on; unsaved = true; break; }
         case kPerformance: back(); return;
         default: break;

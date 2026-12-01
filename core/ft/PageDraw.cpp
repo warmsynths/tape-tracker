@@ -274,54 +274,59 @@ void App::drawEditor(Pen& p)
 void App::drawGlitch(Pen& p)
 {
     p.topBar(model, true, "Glitch");
-    const uint32_t loop = session.loopFrames();
     for (int t = 0; t < 4; t++)
     {
-        const int x = t * 200;
         const TrackCfg& c = hal.bank().cfg[t];
         const bool has = session.hasPart(t);
-        p.rect(x + 1, 32, 199, 64, t == gTrack ? pal.sel : pal.panel);
-        if (t > 0) p.rect(x, 32, 1, 368, pal.frame);
-        char b[24];
-        fmt(b, sizeof b, "%d Track %d", t + 1, t + 1);
-        p.text(x + 12, 38, b, F17B, pal.text);
-        if (has)
+        const int y = 44 + t * 76;
+        const uint32_t td = pal.tD[t], tl = pal.tL[t], tm = pal.t[t];
+        const bool sel = t == gTrack;
+        p.card(16, y, 124, 68, tl);
+        if (sel) { p.ring(16, y, 124, 68, pal.text); p.ring(17, y + 1, 122, 66, pal.text); }
+        p.dot(40, y + 22, 12, td);
+        { char n[2] = { (char)('1' + t), 0 }; p.textMid(28, 24, y + 13, n, F14B, pal.bg); }
+        char nm[24];
+        trackLabel(t, nm, sizeof nm);
+        p.text(60, y + 12, nm, F14B, pal.text);
+        if (c.mute) p.text(28, y + 42, "Muted", F12, pal.dim);
+        else if (sel) p.text(28, y + 42, "Selected", F12, pal.dim);
+        if (!has)
         {
-            int tx = x + 12;
-            tx += p.tag(tx, 62, sourceName(trackSource[t]), false, 0, 0) + 4;
-            bool any = false;
-            for (int s = 0; s < 4; s++) if (c.slot[s].on && c.slot[s].type != FxType::None) any = true;
-            if (any) tx += p.tag(tx, 62, "GLT", true, pal.meter, pal.bg) + 6;
-            p.text(tx, 64, c.granular ? "Pitch: Grain" : "Pitch: Tape", F12, pal.dim);
-            p.rect(x + 12, 90, 176, 1, pal.track);
-            if (loop > 0) p.rect(x + 12 + (int)((uint64_t)model.posFrames % loop * 176 / loop), 86, 2, 9, pal.text);
+            p.card(148, y, 580, 68, mixColor(pal.bg, pal.text, 5));
+            p.textMid(148, 580, y + 24, "No take yet, nothing to play with", F14, pal.dim);
         }
-        else p.text(x + 14, 64, "No Part", F12, pal.dim);
-        for (int s = 0; s < 4; s++)
+        else
         {
-            const FxSlot& f = c.slot[s];
-            const int y = 107 + s * 75;
-            const bool focus = (t == gTrack && s == gSlot);
-            if (focus) { p.rect(x + 1, y - 7, 199, 72, pal.sel); p.rect(x + 1, y - 7, 199, 2, pal.text); }
-            char n[4];
-            fmt(n, sizeof n, "%d", s + 1);
-            p.text(x + 12, y + 2, n, F12, pal.dim);
-            p.text(x + 28, y, has ? kFxName[(int)f.type] : "Empty slot", F14, (f.on || c.held[s]) ? pal.text : pal.dim);
-            if (f.type == FxType::None || !has) { p.rect(x + 12, y + 31, 176, 4, pal.track); continue; }
-            if (f.on || c.held[s]) p.rect(x + 162, y, 26, 18, pal.meter), p.text(x + 168, y + 2, c.held[s] ? "HLD" : "ON", F12, pal.bg);
-            else { p.frame(x + 155, y, 33, 18, pal.dim); p.text(x + 162, y + 2, "OFF", F12, pal.dim); }
-            p.bar(x + 12, y + 31, 176, 4, f.chance, (f.on || c.held[s]) ? pal.meter : pal.waveOff, pal.track);
-            char v[40];
-            fxValue(f, v, sizeof v);
-            p.text(x + 12, y + 43, v, F12, (f.on || c.held[s]) ? pal.text : pal.dim);
+            for (int s = 0; s < 4; s++)
+            {
+                const FxSlot& f = c.slot[s];
+                const int x = 148 + s * 146;
+                const bool held = c.held[s], lat = f.on;
+                p.round(x, y, 140, 68, held ? tm : (lat ? mixColor(pal.bg, tm, 30) : pal.panel), 14);
+                if (lat) { p.ring(x, y, 140, 68, td); p.ring(x + 1, y + 1, 138, 66, td); }
+                const uint32_t fg = held ? pal.bg : pal.text;
+                p.text(x + 14, y + 14, kFxName[(int)f.type], F14B, fg);
+                if (f.type != FxType::None)
+                {
+                    char v[32];
+                    fxValue(f, v, sizeof v);
+                    p.text(x + 14, y + 38, v, F12, held ? pal.bg : pal.dim);
+                }
+            }
         }
+        p.round(736, y, 48, 68, c.mute ? pal.text : pal.panel, 14);
+        p.textMid(736, 48, y + 24, "M", F14B, c.mute ? pal.bg : pal.text);
     }
-    char b[96];
-    fmt(b, sizeof b, "Track %d, slot %d. B5-B8 track. Jog chance. Insert latch. Hold B1-B4 now. Shift+B1/2/3: clear, all, pitch.", gTrack + 1, gSlot + 1);
-    p.hint(b);
-    const char* l[8] = { "Slot 1", "Slot 2", "Slot 3", "Slot 4", "Track 1", "Track 2", "Track 3", "Track 4" };
-    uint8_t on = (uint8_t)(1u << (4 + gTrack));
-    for (int s = 0; s < 4; s++) if (hal.bank().cfg[gTrack].held[s]) on |= (uint8_t)(1u << s);
+    const TrackCfg& gc = hal.bank().cfg[gTrack];
+    const FxSlot& gf = gc.slot[gSlot];
+    char b1[80], b2[100];
+    fmt(b1, sizeof b1, "Track %d, slot %d: %s. Pitch style: %s.", gTrack + 1, gSlot + 1, kFxName[(int)gf.type], gc.granular ? "Grain" : "Tape");
+    fmt(b2, sizeof b2, "Hold B1-B4 to play a slot, Shift+B1-B4 to latch it. Up/Down picks the track, Left/Right the slot.");
+    p.text(16, 396, b1, F14B, pal.text);
+    p.text(16, 418, b2, F12, pal.dim);
+    const char* l[8] = { "Slot 1", "Slot 2", "Slot 3", "Slot 4", "Clear", "Clear all", "Pitch", "Back" };
+    uint8_t on = 0;
+    for (int s = 0; s < 4; s++) if (gc.held[s] || gc.slot[s].on) on |= (uint8_t)(1u << s);
     p.buttons(l, on);
 }
 
@@ -960,77 +965,91 @@ void App::drawMaster(Pen& p)
 // 4.7 Input setup
 void App::drawInput(Pen& p)
 {
-    heading(p, model, "Input setup");
+    p.topBar(model, true, "Input");
     const int sel = session.selected();
     const Source s = trackSource[sel];
-    p.text(14, 66, "Source", F12, pal.dim);
-    const char* srcLabel[3] = { "Line", "Mic low", "Mic high" };
-    for (int i = 0; i < 3; i++)
+    const uint32_t td = pal.tD[sel];
+    // four source pads, two rows of two, the active one ink-filled
+    static const char* const srcName[4] = { "Line", "Mic low gain", "Mic high gain", "Pads" };
+    for (int i = 0; i < 4; i++)
     {
-        p.cell(1 + i * 100, 84, 97, 40, (int)s == i, pal.cell);
-        p.textMid(1 + i * 100, 97, 95, srcLabel[i], F14, pal.text);
+        const int x = 16 + (i % 2) * 192, y = 46 + (i / 2) * 76;
+        const bool on = (int)s == i;
+        p.round(x, y, 184, 68, on ? pal.text : pal.panel, 16);
+        p.text(x + 16, y + 14, srcName[i], F14B, on ? pal.bg : pal.text);
+        char sub[32];
+        if (i == 0) fmt(sub, sizeof sub, "stereo, 0 to +22 dB");
+        else if (i == 1) fmt(sub, sizeof sub, "mono, 0 to +25 dB");
+        else if (i == 2) fmt(sub, sizeof sub, "mono, 0 to +44 dB");
+        else fmt(sub, sizeof sub, "the pad sounds, no input");
+        p.text(x + 16, y + 38, sub, F12, on ? mixColor(pal.bg, pal.text, 40) : pal.dim);
     }
-    if (s == Source::Pads) p.text(330, 86, "Pads are recorded from the pad bus", F14, pal.text);
-    else
+    if (s != Source::Pads)
     {
         const int gain = hal.gain(s);
         const int maxDb = s == Source::Line ? 22 : s == Source::MicLow ? 25 : 44;
         char b[24];
         fmt(b, sizeof b, "+%d dB", gain * maxDb / 100);
-        p.text(330, 66, "Gain", F12, pal.dim);
-        p.text(330, 86, b, F17B, pal.text);
+        p.text(404, 50, "Gain", F12, pal.dim);
+        p.textRight(784, 48, b, F17B, pal.text);
+        p.bar(404, 78, 380, 8, gain, pal.text, mixColor(pal.bg, pal.text, 20));
         fmt(b, sizeof b, "0 to +%d dB", maxDb);
-        p.text(330, 108, b, F12, pal.dim);
-        p.bar(440, 96, 340, 6, gain, pal.text, pal.track);
+        p.text(404, 92, b, F12, pal.dim);
     }
+    p.text(404, 126, "Monitoring", F12, pal.dim);
+    const char* onOff[2] = { "Off", "On" };
+    p.pills(604, 120, onOff, 2, monitorFor(s) ? 1 : 0, 87);
+    // the feedback guard, as a quiet pill until it is acting
+    const int red = hal.monitorReductionDb();
+    const bool acting = red < 0;
+    p.pill(404, 160, 380, 34, acting ? pal.text : pal.panel);
+    p.dot(418, 172, 10, acting ? pal.bg : mixColor(pal.text, pal.panel, 35));
+    char gb[48];
+    if (acting) fmt(gb, sizeof gb, "Feedback guard acting, %d dB", red);
+    else fmt(gb, sizeof gb, "Feedback guard standing by");
+    p.text(436, 168, gb, F14B, acting ? pal.bg : pal.text);
+    // L and R meters, in the armed track's colour, apricot at the top
     float l = 0, r = 0;
     hal.inputLevels(l, r);
-    const float m = l > r ? l : r;
-    int db = m > 0.0004f ? ampToDb(m) : -60;
-    if (db < -48) db = -48;
-    const int lx = 14 + (db + 48) * 772 / 48;
-    static const int ticks[5] = { -48, -24, -18, -6, 0 };
-    p.text(14, 142, "Input level", F12, pal.dim);
-    p.text(503, 142, "aim between -18 and -6", F12, pal.dim);
-    p.rect(14, 160, 772, 16, pal.track);
-    p.rect(14, 160, lx - 14, 16, pal.meter);
-    if (db > inputPeakDb) inputPeakDb = db; else if (inputPeakDb > -48) inputPeakDb--;
-    const int pk = inputPeakDb;
-    p.rect(14 + (pk + 48) * 772 / 48 - 2, 160, 2, 16, pal.text);
-    if (set.waitSound)
+    const char* chan[2] = { "L", "R" };
+    const float amp[2] = { l, r };
+    for (int i = 0; i < 2; i++)
     {
-        const int wx = 14 + ((int)set.waitDb + 48) * 772 / 48;
-        p.rect(wx, 156, 2, 24, pal.warn);
-        char wb[40];
-        fmt(wb, sizeof wb, "Wait for sound: starts at %d dB (Shift+jog changes it)", (int)set.waitDb);
-        p.text(14, 198, wb, F12, pal.warn);
+        const int y = 222 + i * 42;
+        int db = amp[i] > 0.0004f ? ampToDb(amp[i]) : -60;
+        if (db < -48) db = -48;
+        int lit = (db + 48) * 26 / 48;
+        if (lit < 0) lit = 0; if (lit > 26) lit = 26;
+        p.text(16, y + 6, chan[i], F17B, pal.text);
+        for (int c = 0; c < 26; c++)
+            p.round(48 + c * 24, y, 20, 32, c < lit ? (c >= 21 ? pal.t[0] : td) : mixColor(pal.panel, pal.text, 10), 8);
+        char db2[16];
+        fmt(db2, sizeof db2, "%d dB", db);
+        p.textRight(784, y + 7, db2, F14B, pal.text);
     }
+    static const int tickDb[5] = { -48, -24, -12, -6, 0 };
+    static const int tickIdx[5] = { 0, 9, 16, 21, 25 };
     for (int i = 0; i < 5; i++)
     {
-        const int x = 14 + (ticks[i] + 48) * 772 / 48;
-        if (ticks[i] == -18 || ticks[i] == -6) p.rect(x, 156, 1, 24, pal.dim);
         char t[8];
-        fmt(t, sizeof t, "%d", ticks[i]);
-        p.text(i == 4 ? 776 : x, 182, t, F12, pal.dim);
+        fmt(t, sizeof t, "%d", tickDb[i]);
+        p.text(48 + tickIdx[i] * 24, 310, t, F12, pal.dim);
     }
-    p.rect(0, 213, 800, 1, pal.frame);
-    p.text(14, 228, "Monitoring", F12, pal.dim);
-    p.text(14, 246, monitorFor(s) ? "On" : "Off", F17B, pal.text);
-    p.text(14, 272, "Line starts with monitoring on.", F12, pal.dim);
-    p.text(14, 288, "Both mic sources start with it off.", F12, pal.dim);
-    const int red = hal.monitorReductionDb();
-    p.text(400, 228, "Feedback protection", F12, pal.dim);
-    p.text(400, 246, red < 0 ? "Acting" : "Standing by", F17B, red < 0 ? pal.warn : pal.text);
-    p.text(400, 272, "Always on while monitoring is on. No off switch.", F12, pal.dim);
-    p.text(400, 288, "It turns down only what you hear, never the recording.", F12, pal.dim);
-    p.text(400, 318, "Monitor turned down by", F12, pal.dim);
-    p.rect(400, 340, 240, 6, pal.track);
-    if (red < 0) p.rect(400, 340, -red * 240 / 24, 6, pal.warn);
-    char b[16];
-    fmt(b, sizeof b, "%d dB", red);
-    p.text(656, 332, b, F17, pal.text);
-    const char* lab[8] = { "Line", "Mic low", "Mic high", "Monitor", "Pads", "", "", "Done" };
-    p.buttons(lab, (uint8_t)((s == Source::Pads ? 16 : (1u << (int)s)) | (monitorFor(s) ? 8 : 0)));
+    char b1[110], b2[110];
+    if (acting)
+    {
+        fmt(b1, sizeof b1, "Mic high at +%d dB. The guard is pulling the input down %d dB to stop a howl.", hal.gain(s) * 44 / 100, -red);
+        fmt(b2, sizeof b2, "Turn the gain or the speakers down and it lets go by itself. The top bar shows it on every screen.");
+    }
+    else
+    {
+        fmt(b1, sizeof b1, "%s, monitoring %s.", srcName[(int)s], monitorFor(s) ? "on" : "off");
+        fmt(b2, sizeof b2, "B1 to B4 pick the source. Jog sets the gain; each source keeps its own.");
+    }
+    p.text(16, 396, b1, F14B, pal.text);
+    p.text(16, 418, b2, F12, pal.dim);
+    const char* lab[8] = { "Line", "Mic low", "Mic high", "Pads", "Monitor", "", "", "Done" };
+    p.buttons(lab, (uint8_t)((1u << (int)s) | (monitorFor(s) ? 16 : 0)));
 }
 
 //--------------------------------------------------------------------------------------------
