@@ -265,8 +265,8 @@ void App::drawFilter(Pen& p)
         p.round(16 + i * 24, 100, 20, 96, on ? lit : pal.panel, 8);
     }
     p.rect(397, 92, 2, 112, pal.dim);
-    p.textMid(368, 60, 208, "middle", F12, pal.dim);
     const int sx = 16 + set * 24 - 10;
+    if (sx + 40 <= 368 || sx >= 428) p.textMid(368, 60, 208, "middle", F12, pal.dim);
     p.round(sx, 206, 40, 18, pal.text, 9);
     p.textMid(sx, 40, 207, "set", F12, pal.bg);
     p.text(16, 232, f.mode == 0 ? "low-pass closes" : "low", F12, pal.dim);
