@@ -140,6 +140,9 @@ void App::drawRole(Pen& p)
     p.text(16, 72, "Pick a role and the pads change to suit it. You can change it later.", F14, c.dim);
     // the role's colour: chords, bass, melody and drums take track colours; audio is plain
     static const int hue[kRoleCount] = { 0, 1, 3, 2, -1 };
+    // the design's short "what the pads become" and extra hint line, one per role (rolePick(), Bloom.dc.html)
+    static const char* const padsShort[kRoleCount] = { "chords and notes", "follow the chords", "scale + safe row", "a kit to play", "line or mic in" };
+    static const char* const extraLine[kRoleCount] = { "Sets the changes", "Follows Track 1", "Follows Track 1", "Or use the sequencer", "Records the input" };
     for (int i = 0; i < kRoleCount; i++)
     {
         const int x = 16 + i * 155, y = 104;
@@ -148,36 +151,22 @@ void App::drawRole(Pen& p)
         const uint32_t light = hh >= 0 ? c.tL[hh] : mixColor(c.bg, c.text, 10);
         const uint32_t deep = hh >= 0 ? c.tD[hh] : c.text;
         const uint32_t mid = hh >= 0 ? c.t[hh] : c.text;
-        p.card(x, y, 148, 220, on ? light : c.panel);
+        p.round(x, y, 148, 220, on ? light : c.panel, 16);
         if (on) { p.ring(x, y, 148, 220, deep); p.ring(x + 1, y + 1, 146, 218, deep); }
         p.round(x + 14, y + 16, 28, 6, mid, 3);
         p.text(x + 14, y + 30, roleName(i), F17B, c.text);
         p.text(x + 14, y + 62, "Pads", F12, c.dim);
-        char f1[40];
-        const char* tag = roleTag(i);
-        p.text(x + 14, y + 78, tag, F14B, c.text);
-        // what the pads become, in short lines
-        {
-            const char* bl = roleBlurb(i);
-            char line[24];
-            int n = 0, ly = y + 100;
-            for (const char* q = bl;; q++)
-            {
-                const bool end = *q == 0;
-                if ((end || *q == ' ') && n >= 12) { line[n] = 0; p.text(x + 14, ly, line, F12, c.dim); ly += 15; n = 0; if (end) break; continue; }
-                if (end) { if (n > 0) { line[n] = 0; p.text(x + 14, ly, line, F12, c.dim); } break; }
-                if (n < 22) line[n++] = *q;
-            }
-        }
-        p.text(x + 14, y + 166, "Sound", F12, c.dim);
-        char snd[40];
+        p.text(x + 14, y + 78, padsShort[i], F14B, c.text);
+        p.text(x + 14, y + 110, "Sound", F12, c.dim);
+        char snd[40], f1[40];
         if (i == (int)TrackRole::Audio) fmt(snd, sizeof snd, "Input");
         else fmt(snd, sizeof snd, "%s", roleSoundName((TrackRole)i, roleSound[i]));
         int sn = 0; while (snd[sn] && sn < 38) { f1[sn] = snd[sn]; sn++; } f1[sn] = 0;
         while (sn > 0 && p.width(f1, F14B) > 120) f1[--sn] = 0;
-        p.text(x + 14, y + 182, f1, F14B, c.text);
+        p.text(x + 14, y + 126, f1, F14B, c.text);
+        p.text(x + 14, y + 162, extraLine[i], F12, on ? c.text : c.dim);
         char kb[6]; fmt(kb, sizeof kb, "B%d", i + 1);
-        p.text(x + 14, y + 196, kb, F14B, deep);
+        p.text(x + 14, y + 190, kb, F14B, deep);
     }
     p.text(16, 344, "The pads change to fit the role, and the sound loads with it. Drums open the sequencer.", F14, c.text);
     p.text(16, 368, "Shift + Rec skips this and arms with the last role and sound.", F12, c.dim);

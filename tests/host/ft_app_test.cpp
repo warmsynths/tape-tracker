@@ -422,8 +422,8 @@ static void pagesAndProjects()
         CHECK(hal.trackBank.cfg[0].pan == 4, "B4 picks pan again");
         app.key(kB5); app.setShift(true); app.jog(-1); app.setShift(false);
         CHECK(hal.trackBank.cfg[0].tone == -1, "B5 switches to the tone controls, Shift makes steps of 1");
-        app.key(kB2);
-        CHECK(hal.trackBank.cfg[0].solo, "B2 solos the track");
+        app.setShift(true); app.key(kB2); app.setShift(false); // Bloom's key row: B2 is Rec now, Shift + B2 solos
+        CHECK(hal.trackBank.cfg[0].solo, "Shift + B2 solos the track");
         app.key(kDown);
         app.key(kUp);
         app.key(kB7);

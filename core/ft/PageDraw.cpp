@@ -866,7 +866,7 @@ void App::drawMixer(Pen& p)
     // the master
     {
         const LofiCfg& lc = hal.lofi().cfg;
-        p.card(16, 322, 768, 46, c.panel);
+        p.round(16, 322, 768, 46, c.panel, 14);
         p.text(28, 336, "Master", F14B, c.text);
         p.round(156, 340, 240, 10, mixColor(c.bg, c.text, 15), 5);
         p.round(156, 340, 240 * lc.volume / 100 > 10 ? 240 * lc.volume / 100 : 10, 10, c.text, 5);
@@ -891,9 +891,8 @@ void App::drawMixer(Pen& p)
     fmt(s2, sizeof s2, "Up and Down pick the track, Left and Right the control. B5 switches between the sends and the tone controls.");
     p.text(16, 384, fitText2(p, s1, F14, 768, f1, sizeof f1), F14, c.text);
     p.text(16, 406, fitText2(p, s2, F12, 768, f1, sizeof f1), F12, c.dim);
-    const TrackCfg& sc = hal.bank().cfg[mxTrack];
-    const char* l[8] = { sc.mute ? "Unmute" : "Mute", sc.solo ? "Unsolo" : "Solo", "Level", "Pan", mxView == 0 ? "Tone" : "Sends", "Effects", "Reset", "Back" };
-    p.buttons(l, (uint8_t)((sc.mute ? 1 : 0) | (sc.solo ? 2 : 0)));
+    const char* l[8] = { "Play", "Rec", "Level", "Pan", mxView == 0 ? "Tone" : "Sends", "Effects", "Reset", "Back" };
+    p.buttons(l, (uint8_t)((session.playing() ? 1 : 0) | (mxField == 0 ? 4 : 0) | (mxField == 1 ? 8 : 0)));
 }
 
 //--------------------------------------------------------------------------------------------

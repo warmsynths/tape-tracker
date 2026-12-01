@@ -263,15 +263,17 @@ void App::keyScreen(int k)
             else if (k == kDown) mxTrack = clampi(mxTrack + 1, 0, 3);
             else if (k == kLeft) mxField = clampi(mxField - 1, 0, 3);
             else if (k == kRight) mxField = clampi(mxField + 1, 0, 3);
-            else if (k == kB1) c.mute = !c.mute;
-            else if (k == kB2) c.solo = !c.solo;
+            // Bloom's key row: B1 Play, B2 Rec (the design mutes by holding a pad row and tapping
+            // its first pad instead of a key; Shift + B1/B2 keeps mute/solo reachable from here too).
+            else if (k == kB1) { if (shift) c.mute = !c.mute; else { togglePlay(); return; } }
+            else if (k == kB2) { if (shift) c.solo = !c.solo; else { pressRecord(); return; } }
             else if (k == kB3) mxField = 0;
             else if (k == kB4) mxField = 1;
             else if (k == kB5) { mxView = mxView ? 0 : 1; }
             else if (k == kB6) { open(Screen::Fx); return; }
             else if (k == kB7) { c.levelDb10 = kDefaultLevelDb10; c.pan = 0; c.tone = 0; c.eqLo = 0; c.eqHi = 0; c.sendReverb = 0; c.sendDelay = 0; }
             else if (k == kB8 || k == kParams) { back(); return; }
-            if (k == kB1 || k == kB2 || k == kB7) unsaved = true;
+            if (((k == kB1 || k == kB2) && shift) || k == kB7) unsaved = true;
             if (k == kB7) fxPush();
             break;
         }
