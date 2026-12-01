@@ -2162,28 +2162,20 @@ void App::resetAll()
 
 void App::chordsKey(int k)
 {
+    // Bloom's key row: Play, Rec, Harmony, Sound, Sets, (Shuffle - cut in round 6, left blank),
+    // Pads on/off (the design leaves this key blank; kept here since the screen still needs it), Back.
     if (k == kLeft) chField = clampi(chField - 1, 0, 6);
     else if (k == kRight) chField = clampi(chField + 1, 0, 6);
-    else if (k == kB1)
+    else if (k == kB1) { togglePlay(); return; }
+    else if (k == kB2) { pressRecord(); return; }
+    else if (k == kB3) { harmRow = 0; open(Screen::Harmony); return; }
+    else if (k == kB4) { if (chSound >= kSynthPresets) chSound = sndPreset; open(Screen::Sound); return; }
+    else if (k == kB5) { setsOpen(); return; }
+    else if (k == kB7)
     {
         if (padsChords) chordsOff();
         else { hal.padsReleaseAll(); padsChords = true; }
     }
-    else if (k == kB2) { setsOpen(); return; }
-    else if (k == kB3)
-    {
-        chordsReleaseAll();
-        latchedMods = 0;
-        updateMods();
-        const uint8_t keep = chords.cfg.key;
-        chords.init();
-        chords.cfg.key = keep;
-        chords.rebuild();
-        soundMark();
-    }
-    else if (k == kB4) { if (chSound >= kSynthPresets) chSound = sndPreset; open(Screen::Sound); return; }
-    else if (k == kB5) { harmRow = 0; open(Screen::Harmony); return; }
-    else if (k == kB7) { open(Screen::Play); return; }
     else if (k == kB8 || k == kNote) { back(); return; }
 }
 

@@ -1677,8 +1677,8 @@ void App::drawChords(Pen& p)
         drawChordPad(p, pad, kPadX[col], kPadY[row], 57, kPadH[row] - 4);
     }
     p.text(16, 412, "Left hand: chords on rows 1 and 2, notes below. Right hand: hold a modifier (double-tap latches), tap a style.", F12, pal.dim);
-    const char* l[8] = { padsChords ? "Pads: on" : "Pads: off", "Sets", "Reset", "Sound", "Harmony", "", "Play", "Back" };
-    p.buttons(l, padsChords ? 1 : 0);
+    const char* l[8] = { "Play", "Rec", "Harmony", "Sound", "Sets", "", padsChords ? "Pads: on" : "Pads: off", "Back" };
+    p.buttons(l, (uint8_t)((session.playing() ? 1 : 0) | (padsChords ? 64 : 0)));
 }
 
 // 6.4 Play view: the selected Part's lane, the other tracks in one line, and the chord pads

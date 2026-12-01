@@ -629,15 +629,15 @@ static void pagesAndProjects()
         app.key(kNote); hal.advance(app, 2000); rows[n++] = Row{ "Chords 1", bytes() };
         app.pad(0, true); hal.advance(app, 2000); rows[n++] = Row{ "Chords, a pad held", bytes() };
         app.pad(0, false);
-        app.key(kB7); hal.advance(app, 2000);
-        CHECK(app.screen() == Screen::Play, "B7 on Chords opens the Play view");
+        // B7 is Bloom's Pads on/off now (the design leaves it blank); the Play view opens on its own,
+        // by pressing Pattern (Home) a second time once you are there with the chord pads active.
+        app.key(kPattern);
+        CHECK(app.screen() == Screen::Main, "Pattern leaves Chords");
+        app.key(kPattern);
+        CHECK(app.screen() == Screen::Play, "Pattern on home opens the Play view when the pads are chords");
         rows[n++] = Row{ "Play view", bytes() };
         app.pad(0, true); hal.advance(app, 2000); rows[n++] = Row{ "Play view, a pad held", bytes() };
         app.pad(0, false);
-        app.key(kPattern);
-        CHECK(app.screen() == Screen::Main, "Pattern leaves the Play view");
-        app.key(kPattern);
-        CHECK(app.screen() == Screen::Play, "Pattern on home opens the Play view when the pads are chords");
         app.key(kPattern);
         app.key(kNote);
         app.key(kInstr); hal.advance(app, 2000); rows[n++] = Row{ "Sound", bytes() };
@@ -1646,7 +1646,7 @@ int main()
         CHECK(hal.sampleNotes == 3 && hal.padsOn == 0, "the pads still play chords on the home screen");
         app.pad(12, false);
         app.key(kNote);
-        app.key(kB1); // Pads: off
+        app.key(kB7); // Pads: off (Bloom's key row moved this from B1 to B7)
         app.key(kB8);
         app.pad(3, true);
         CHECK(hal.padsOn == 1, "with chord pads off, the pads are the normal pads again");
@@ -1778,14 +1778,14 @@ int main()
         app.enter();
         app.key(kNote);
         for (int i = 0; i < 3; i++) app.jog(1); // key: Eb
-        app.key(kB2);
-        CHECK(app.screen() == Screen::Sets, "B2 opens the chord sets");
+        app.key(kB5); // Bloom's key row: Sets moved from B2 to B5
+        CHECK(app.screen() == Screen::Sets, "B5 opens the chord sets");
         app.key(kB1); // save into slot 1
         app.key(kB8);
         CHECK(app.screen() == Screen::Chords, "Back returns to Chords");
         app.jog(1); app.jog(1); // key moves on
         CHECK(app.chordSettings().key == 5, "the key changed");
-        app.key(kB2);
+        app.key(kB5);
         app.key(kB2); // load slot 1
         CHECK(app.chordSettings().key == 3, "loading the set brings the key back");
         CHECK(hal.files.count("sets.cfg") == 1, "the sets are kept on the card");
