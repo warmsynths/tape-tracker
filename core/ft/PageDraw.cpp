@@ -170,18 +170,18 @@ void App::drawTempo(Pen& p)
 // 4.4 Part Editor
 void App::drawEditor(Pen& p)
 {
-    p.topBar(model, true, "Edit");
+    char title[48];
+    { char nm[24]; trackLabel(editTrack, nm, sizeof nm); fmt(title, sizeof title, "Edit - Track %d %s", editTrack + 1, nm); }
+    p.topBar(model, true, title);
     const uint32_t td = pal.tD[editTrack & 3], tl = pal.tL[editTrack & 3];
     const TrackCfg& c = hal.bank().cfg[editTrack];
     const uint32_t rate = hal.sampleRate();
     const uint32_t loop = session.loopFrames();
     char b[64];
-    fmt(b, sizeof b, "Track %d - Part 1", editTrack + 1);
-    const int endx = p.text(120, 42, b, F14, pal.text);
-    const int tw = p.tag(endx + 10, 41, sourceName(trackSource[editTrack]), false, 0, 0);
+    const int tw = p.tag(16, 41, sourceName(trackSource[editTrack]), false, 0, 0);
     static const char* const zoomName[4] = { "whole loop", "1/4", "1/16", "1/64" };
     fmt(b, sizeof b, "Grid %s - Snap 0 %s - Zoom %s", gridName(set.gridIdx), set.snapZero ? "on" : "off", editFieldIdx >= 4 ? zoomName[0] : zoomName[editZoom]);
-    p.text(endx + 10 + tw + 12, 44, b, F12, pal.dim);
+    p.text(16 + tw + 12, 44, b, F12, pal.dim);
     p.text(600, 42, "Loop Mode", F12, pal.dim);
     p.text(670, 40, set.loopOnce ? "Play once" : "Repeat", F14, pal.text);
 
@@ -228,43 +228,34 @@ void App::drawEditor(Pen& p)
 
     const int32_t off = userOffset[editTrack];
     const int offMs = (int)((off < 0 ? -(int64_t)off : (int64_t)off) * 1000 / (int)rate);
-    if (set.loopOnce) fmt(b, sizeof b, "Offset %s%d ms. In Play once, anything past the Loop end is cut off.", off < 0 ? "-" : "+", offMs);
-    else fmt(b, sizeof b, "Offset %s%d ms. In Repeat, the end of the Part wraps to the start.", off < 0 ? "-" : "+", offMs);
-    p.text(16, 290, b, F14, pal.text);
-    fmt(b, sizeof b, "Undo steps: %d", editHist);
-    p.textRight(784, 292, b, F12, pal.dim);
-
-    char nameN[28], nameO[28];
-    {
-        const int16_t* dd = partData[editTrack];
-        const uint16_t pk = (dd != nullptr && loop > 0) ? loopPeakBlock(dd, loop, 0, (int)loop) : 0;
-        fmt(nameN, sizeof nameN, "Normalize - peak %d dB", pk > 0 ? ampToDb((float)pk * c.gain / 32768.0f) : -60);
-        nameO[0] = 0;
-        if (loop > 0 && session.bars() > 0)
-        {
-            const int32_t beat16 = (int32_t)(loop / ((uint32_t)session.bars() * 16));
-            const int64_t thou = beat16 > 0 ? ((int64_t)off * 1000) / ((int64_t)beat16 * 16) : 0;
-            const int64_t aa = thou < 0 ? -thou : thou;
-            fmt(nameO, sizeof nameO, "Offset - %s%d.%03d bars", thou < 0 ? "-" : "+", (int)(aa / 1000), (int)(aa % 1000));
-        }
-        else fmt(nameO, sizeof nameO, "Offset");
-    }
-    const char* names[6] = { "Trim start", "Trim end", "Fade in", "Fade out", nameN, nameO };
+    const char* names[6] = { "Trim start", "Trim end", "Fade in", "Fade out", "Normalize", "Offset" };
     char v[6][24];
     ms(v[0], 24, c.trimStart, rate);
     ms(v[1], 24, (c.trimEnd > loop ? loop : c.trimEnd), rate);
     ms(v[2], 24, c.fadeIn, rate);
     ms(v[3], 24, c.fadeOut, rate);
-    fmt(v[4], 24, "%s", (c.gain > 1.005f || c.gain < 0.995f) ? "Applied" : "Not applied");
+    if (c.gain > 1.005f || c.gain < 0.995f) fmt(v[4], 24, "Applied");
+    else
+    {
+        const int16_t* dd = partData[editTrack];
+        const uint16_t pk = (dd != nullptr && loop > 0) ? loopPeakBlock(dd, loop, 0, (int)loop) : 0;
+        fmt(v[4], 24, "peak %d dB", pk > 0 ? ampToDb((float)pk * c.gain / 32768.0f) : -60);
+    }
     fmt(v[5], 24, "%s%d ms", off < 0 ? "-" : "+", offMs);
     for (int i = 0; i < 6; i++)
     {
-        const int x = 16 + (i % 3) * 258, y = 312 + (i / 3) * 62;
-        p.card(x, y, 250, 56, i == editFieldIdx ? mixColor(pal.panel, pal.text, 12) : pal.panel);
-        if (i == editFieldIdx) { p.ring(x, y, 250, 56, pal.text); p.ring(x + 1, y + 1, 248, 54, pal.text); }
+        const int x = 16 + i * 129, y = 260;
+        const bool f = i == editFieldIdx;
+        p.round(x, y, 122, 58, f ? mixColor(pal.panel, pal.text, 14) : pal.panel, 14);
+        if (f) { p.ring(x, y, 122, 58, pal.text); p.ring(x + 1, y + 1, 120, 56, pal.text); }
         p.text(x + 12, y + 8, names[i], F12, pal.dim);
         p.text(x + 12, y + 26, v[i], F17B, pal.text);
     }
+    if (set.loopOnce) fmt(b, sizeof b, "Offset %s%d ms. In Play once, anything past the loop end is cut off.", off < 0 ? "-" : "+", offMs);
+    else fmt(b, sizeof b, "Offset %s%d ms. In Repeat, the end of the part wraps to the start.", off < 0 ? "-" : "+", offMs);
+    p.text(16, 336, b, F14B, pal.text);
+    fmt(b, sizeof b, "Jog moves the focused field; Shift+jog moves it by 1 ms. Left and Right pick the next one. Undo steps: %d.", editHist);
+    p.text(16, 358, b, F12, pal.dim);
     const char* l[8] = { "Audition", "Normalize", "Undo", "Redo", set.snapZero ? "Snap 0 on" : "Snap 0 off", "Trim silence", "Cancel", "Done" };
     p.buttons(l, auditioning ? 1 : 0);
 }
