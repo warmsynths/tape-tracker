@@ -121,6 +121,19 @@ class Pen
         card(x, y, w, h, focus ? p.sel : normal);
         if (focus) rect(x + 8, y, w - 16 > 0 ? w - 16 : w, 2, p.text); // the focus line, inset from the rounded corners
     }
+    // A tile: a setting with an exact value (label 12 dim at top, value 17 Bold). Unfocused is a
+    // plain panel fill; focused is a 14% ink wash and a 2px ink outline.
+    void tile(int x, int y, int w, const char* label, const char* value, bool focus, int h = 58)
+    {
+        if (focus)
+        {
+            round(x, y, w, h, p.text, cornerFor(w, h));
+            round(x + 2, y + 2, w - 4 > 0 ? w - 4 : w, h - 4 > 0 ? h - 4 : h, mixColor(p.bg, p.text, 14), cornerFor(w, h));
+        }
+        else round(x, y, w, h, p.panel, cornerFor(w, h));
+        text(x + 12, y + 8, label, F12, p.dim);
+        text(x + 12, y + 27, value, F17B, p.text);
+    }
 
     // The top bar every page shares (Bloom): the name, then position, bars and tempo as pills, at
     // most one ink-filled state chip (the caller's, unless the guard or a latched filter pre-empts

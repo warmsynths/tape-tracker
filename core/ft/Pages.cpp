@@ -87,6 +87,7 @@ void App::back()
 {
     liveFilter().held = false; // a held filter lets go when its page closes; a latched one stays in
     if (current == Screen::Load) loadStopPreview();
+    if (current == Screen::Resample) resampleStopPreview();
     if (job == Job::Resample) { job = Job::None; rsState = Rs::Ready; }
     if (auditioning)
     {
@@ -355,13 +356,15 @@ void App::keyScreen(int k)
                 int slot = hal.currentSample() + (k == kDown ? 1 : -1);
                 hal.setCurrentSample(clampi(slot, 0, 47));
             }
-            else if (k == kB1) padsKeysMode = true;
-            else if (k == kB2) padsKeysMode = false;
+            else if (k == kB1) padsKeysMode = false; // Bloom: B1 Pad mode, B2 Keys mode (the frames' order)
+            else if (k == kB2) padsKeysMode = true;
+            else if (k == kB7) { open(Screen::Memory); return; }
             else if (k == kB8) back();
             for (int i = 0; i < 48; i++) padModeKeys[i] = padsKeysMode;
             break;
         case Screen::Memory:
-            if (k == kB8) back();
+            if (k == kB7) { open(Screen::Pads); return; }
+            else if (k == kB8) back();
             break;
         default: break;
     }
@@ -1569,6 +1572,7 @@ void App::resampleOpen()
 {
     if (job != Job::Resample) rsState = Rs::Ready;
     rsJogSlot = false;
+    rsPreviewing = false;
     rsLevelL = rsLevelR = -60;
     rsSlot = 0;
     for (int i = 0; i < 48; i++)
@@ -1581,6 +1585,7 @@ void App::resampleOpen()
 
 void App::resampleStart()
 {
+    resampleStopPreview();
     if (session.loopFrames() == 0) { showPopup(Popup::Message, 7); return; }
     if (!hal.sdPresent()) { showPopup(Popup::SdMissing); return; }
     const uint32_t frames = session.loopFrames() * (uint32_t)rsLoops;
@@ -1623,6 +1628,19 @@ void App::resampleKey(int k)
         if (k == kB1) { job = Job::None; rsState = Rs::Ready; }
         return;
     }
+    if (rsState == Rs::Saved)
+    {
+        // Bloom's saved-state row: Hear, Again, Name, ..., Done (reuses Back).
+        switch (k)
+        {
+            case kB1: if (rsPreviewing) resampleStopPreview(); else { hal.previewFile(rsPath, true); rsPreviewing = true; } return;
+            case kB2: resampleStart(); return;
+            case kB3: nameForResample = true; nameForSaveAs = false; fmt(nameEdit, sizeof(nameEdit), "%s", rsName); nameCursor = 0; nameChar = 0; open(Screen::NameEntry); return;
+            case kB8:
+            case kSampleRec: back(); return;
+            default: return;
+        }
+    }
     switch (k)
     {
         case kB1: resampleStart(); break;
@@ -1636,13 +1654,17 @@ void App::resampleKey(int k)
     }
 }
 
+void App::resampleStopPreview()
+{
+    if (rsPreviewing) { hal.previewFile("", false); rsPreviewing = false; }
+}
+
 void App::resampleJog(int delta)
 {
     if (rsState == Rs::Recording) return;
     const int d = delta > 0 ? 1 : -1;
     if (rsJogSlot) rsSlot = clampi(rsSlot + d, 0, 47);
     else rsLoops = clampi(rsLoops + d, 1, 4);
-    if (rsState == Rs::Saved) rsState = Rs::Ready;
 }
 
 //--------------------------------------------------------------------------------------------

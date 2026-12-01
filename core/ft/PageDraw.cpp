@@ -567,7 +567,7 @@ static int levelPx(int db)
 
 void App::drawResample(Pen& p)
 {
-    heading(p, model, "Resample", 41);
+    heading(p, model, "Resample");
     const uint32_t rate = hal.sampleRate() ? hal.sampleRate() : 44100;
     const uint32_t loop = session.loopFrames();
     const uint32_t frames = loop * (uint32_t)rsLoops;
@@ -577,110 +577,133 @@ void App::drawResample(Pen& p)
     Rs st = rsState;
     if ((st == Rs::Ready || st == Rs::Full)) st = (loop > 0 && frames * 2 > freeB) ? Rs::Full : Rs::Ready;
     const bool rec = st == Rs::Recording, full = st == Rs::Full, saved = st == Rs::Saved;
-    char b[96];
-    // the state tag next to the title
+    char b[96], old[28];
+    const bool hasOld = hal.sampleName(rsSlot, old, sizeof old);
+    auto mb1 = [](uint32_t bytes, char* out, size_t n) { const uint32_t t = bytes / 100000; fmt(out, n, "%u.%u", t / 10, t % 10); };
+
+    // the left card: the mix source, its meters and length
+    p.round(16, 44, 372, 340, pal.panel, 18);
+    if (rec) { p.ring(16, 44, 372, 340, pal.text); p.ring(17, 45, 370, 338, pal.text); }
+    p.text(32, 52, "Mix", F17B, pal.text);
+    p.text(32, 76, "After the lo-fi master - stereo", F12, pal.dim);
     {
-        const char* t = rec ? "RECORDING" : saved ? "SAVED" : full ? "MEMORY FULL" : "READY";
-        const int w = p.width(t, F12) + 6;
-        if (rec)
-        {
-            p.dot(113, 50, 5, pal.rec);
-            p.rect(121, 41, w, 18, pal.rec);
-            p.text(124, 43, t, F12, pal.bg);
-        }
-        else if (saved || full)
-        {
-            p.rect(108, 41, w, 18, saved ? pal.meter : pal.warn);
-            p.text(111, 43, t, F12, pal.bg);
-        }
+        const char* t = rec ? "Recording" : saved ? "Saved" : full ? "Memory full" : "Ready";
+        const int w = p.width(t, F14B) + (rec ? 30 : 20);
+        const int x = 388 - w - 6;
+        if (saved) { p.round(x, 50, w, 22, pal.text, 11); p.textMid(x, w, 53, t, F14B, pal.bg); }
+        else if (full) { p.round(x, 50, w, 22, pal.warn, 11); p.textMid(x, w, 53, t, F14B, pal.bg); }
         else
         {
-            p.frame(108, 41, w, 18, pal.dim);
-            p.text(111, 43, t, F12, pal.text);
+            p.round(x, 50, w, 22, mixColor(pal.bg, pal.text, 10), 11);
+            if (rec) { p.dot(x + 12, 61, 4, pal.rec); p.text(x + 22, 53, t, F14B, pal.text); }
+            else p.textMid(x, w, 53, t, F14B, pal.text);
         }
     }
-    // source, slot, name
-    char old[28];
-    const bool used_ = hal.sampleName(rsSlot, old, sizeof old);
-    for (int c = 0; c < 3; c++)
+    // L/R meters, -48 to 0 dB over a 300px scale
+    for (int i = 0; i < 2; i++)
     {
-        const int x = 14 + c * 258;
-        p.cell(x, 72, 254, 68, c == 1 && !rec, pal.panel);
-        p.text(x + 12, 83, c == 0 ? "Source" : c == 1 ? "To slot" : "Name", F12, pal.dim);
+        const int y = 100 + i * 28;
+        int dl = -60;
+        if (rec) dl = i ? rsLevelR : rsLevelL;
+        else if (!saved && !full && hal.playerPlaying())
+        {
+            for (int t = 0; t < 4; t++) if (session.hasPart(t) && trackDb[t] > dl) dl = trackDb[t];
+        }
+        const int mw = (dl + 48) * 300 / 48;
+        p.text(32, y, i ? "R" : "L", F14B, pal.text);
+        p.rect(52, y + 2, 300, 10, pal.track);
+        p.rect(52, y + 2, mw < 0 ? 0 : (mw > 300 ? 300 : mw), 10, rec ? pal.rec : pal.meter);
     }
-    p.text(26, 101, "Mix", F17B, pal.text);
-    p.text(26, 123, "After the lo-fi master", F12, pal.dim);
-    fmt(b, sizeof b, "%d", rsSlot + 1);
-    p.text(284, 101, b, F17B, pal.text);
-    if (used_ && !saved) p.text(284, 123, old, F12, pal.warn);
-    else p.text(284, 123, used_ ? old : "Empty", F12, pal.dim);
-    p.text(542, 101, rsName, F17B, pal.text);
-    p.text(542, 123, "B3 renames", F12, pal.dim);
-    // length
-    p.text(14, 159, "Length", F12, pal.dim);
+    p.rect(32, 166, 340, 1, mixColor(pal.bg, pal.text, 15));
+    p.text(32, 182, "Length", F12, pal.dim);
     {
         const uint32_t secT = (uint32_t)((uint64_t)frames * 100 / rate);
         const uint32_t doneT = (uint32_t)((uint64_t)jobDone * 100 / rate);
         if (rec) fmt(b, sizeof b, "%u.%02u of %u.%02u s", doneT / 100, doneT % 100, secT / 100, secT % 100);
         else if (saved)
         {
-            const uint32_t t10 = rsBytesSaved / 100000;
-            fmt(b, sizeof b, "%u.%02u s - %u.%u MB", secT / 100, secT % 100, t10 / 10, t10 % 10);
+            char t10[16];
+            mb1(rsBytesSaved, t10, sizeof t10);
+            fmt(b, sizeof b, "%u.%02u s - %s MB", secT / 100, secT % 100, t10);
         }
         else fmt(b, sizeof b, "%d Loop%s - %u.%02u s", rsLoops, rsLoops == 1 ? "" : "s", secT / 100, secT % 100);
-        p.text(14, 177, b, F17B, pal.text);
+        p.text(32, 200, b, F17B, pal.text);
     }
-    if (!rec && !saved) p.text(320, 180, rsJogSlot ? "Jog: slot" : "Jog: 1 to 4 Loops", F12, pal.dim);
-    p.rect(14, 206, 772, 6, pal.track);
-    if (rec) p.rect(14, 206, (int)((uint64_t)jobDone * 772 / (jobTotal ? jobTotal : 1)), 6, pal.rec);
-    else if (saved) p.rect(14, 206, 772, 6, pal.text);
-    // level: both channels, from -48 to 0 dB
-    p.text(14, 227, "Level", F12, pal.dim);
-    int dl = -60, dr = -60;
-    if (rec) { dl = rsLevelL; dr = rsLevelR; }
-    else if (!saved && !full && hal.playerPlaying())
+    p.rect(32, 230, 340, 10, pal.track);
+    if (rec) p.rect(32, 230, (int)((uint64_t)jobDone * 340 / (jobTotal ? jobTotal : 1)), 10, pal.rec);
+    else if (saved) p.rect(32, 230, 340, 10, pal.text);
+    if (!rec && !saved) p.text(32, 254, rsJogSlot ? "Jog: slot" : "Jog: 1 to 4 Loops", F12, pal.dim);
+
+    // the right side: a sentence, then tiles for slot, length and name
+    if (rec)
     {
-        for (int t = 0; t < 4; t++) if (session.hasPart(t) && trackDb[t] > dl) dl = dr = trackDb[t];
+        fmt(b, sizeof b, "Recording the mix into slot %d.", rsSlot + 1);
+        p.text(404, 52, b, F17B, pal.text);
+        p.text(404, 78, "It stops by itself at the loop end.", F12, pal.dim);
+        p.round(404, 112, 380, 12, mixColor(pal.bg, pal.text, 18), 6);
+        p.round(404, 112, (int)((uint64_t)jobDone * 380 / (jobTotal ? jobTotal : 1)), 12, pal.rec, 6);
+        const uint32_t pct = jobTotal ? (uint32_t)((uint64_t)jobDone * 100 / jobTotal) : 0;
+        const uint32_t leftT = (uint32_t)(((uint64_t)jobTotal - jobDone) * 100 / rate);
+        fmt(b, sizeof b, "%u%% - %u.%02u s left", pct, leftT / 100, leftT % 100);
+        p.text(404, 132, b, F14, pal.text);
     }
-    p.rect(14, 244, 772, 10, pal.track);
-    p.rect(14, 258, 772, 10, pal.track);
-    p.rect(14, 244, levelPx(dl), 10, rec ? pal.rec : pal.meter);
-    p.rect(14, 258, levelPx(dr), 10, rec ? pal.rec : pal.meter);
-    p.rect(690, 240, 1, 32, pal.dim);
-    p.text(696, 277, "-6", F12, pal.dim);
-    // memory
-    p.text(14, 303, "Memory left", F12, pal.dim);
+    else
     {
-        const uint32_t secF = freeB / (rate * 2);
-        char a[16];
-        const uint32_t t1 = freeB / 100000, t2 = total / 100000;
-        if (secF >= 60) fmt(a, sizeof a, "%u min %02u s", secF / 60, secF % 60);
-        else fmt(a, sizeof a, "%u.%u s", secF, (uint32_t)((uint64_t)freeB * 10 / (rate * 2)) % 10);
-        if (full) fmt(b, sizeof b, "%u.%u MB - fits %s", t1 / 10, t1 % 10, a);
-        else fmt(b, sizeof b, "%u.%u of %u.%u MB - fits %s", t1 / 10, t1 % 10, t2 / 10, t2 % 10, a);
-        p.text(14, 321, b, F14, full ? pal.warn : pal.text);
+        p.text(404, 52, saved ? "Saved to the pads." : "Records the next loop into a pad.", F17B, pal.text);
+        p.text(404, 78, saved ? "Hear plays it back; Again records over it." : "Starts on bar 1, stops at the loop end.", F12, pal.dim);
+        char slotVal[32];
+        fmt(slotVal, sizeof slotVal, saved ? "%d" : (hasOld ? "%d - over" : "%d - empty"), rsSlot + 1);
+        p.tile(404, 112, 186, "Pad slot", slotVal, !saved);
+        char lenVal[24];
+        const uint32_t secT = (uint32_t)((uint64_t)frames * 100 / rate);
+        if (saved) fmt(lenVal, sizeof lenVal, "%u.%02u s", secT / 100, secT % 100);
+        else fmt(lenVal, sizeof lenVal, "%d loop%s", rsLoops, rsLoops == 1 ? "" : "s");
+        p.tile(598, 112, 186, "Length", lenVal, false);
+        p.tile(404, 180, 380, "Name", rsName, false);
+        char need[16], free_[16];
+        mb1(frames * 2, need, sizeof need);
+        mb1(freeB, free_, sizeof free_);
+        if (saved)
+        {
+            char usedMb[16];
+            mb1(rsBytesSaved, usedMb, sizeof usedMb);
+            fmt(b, sizeof b, "%s MB used - %s MB free", usedMb, free_);
+        }
+        else fmt(b, sizeof b, full ? "Needs %s MB - only %s MB free" : "Needs %s MB - %s MB free", need, free_);
+        p.text(404, 256, b, F14, full ? pal.warn : pal.text);
     }
-    p.rect(14, 346, 772, 6, pal.track);
-    if (total > 0) p.rect(14, 346, full ? 772 : (int)((uint64_t)(total - (freeB < total ? freeB : total)) * 772 / total), 6, full ? pal.warn : pal.text);
-    // hint
-    if (rec) fmt(b, sizeof b, "Recording the mix into slot %d. B1 cancels and keeps nothing.", rsSlot + 1);
-    else if (saved) fmt(b, sizeof b, "Saved to slot %d as %s. It plays on the pads now.", rsSlot + 1, rsName);
-    else if (full)
-    {
-        const uint32_t t = (uint32_t)((uint64_t)loop * 100 / rate);
-        fmt(b, sizeof b, "One Loop needs %u.%02u s. Free memory in Load samples or Memory.", t / 100, t % 100);
-    }
-    else fmt(b, sizeof b, "B1 records the mix from the loop start to the loop end.");
+
+    // the mandatory sentence
+    if (rec) fmt(b, sizeof b, "Recording bar by bar. Everything you hear, after the master, goes into pad %d.", rsSlot + 1);
+    else if (saved) fmt(b, sizeof b, "Pad %d now holds %s. Again records over it.", rsSlot + 1, rsName);
+    else if (full) fmt(b, sizeof b, "One loop needs more memory than is free. Free some in Load samples or Memory.");
+    else fmt(b, sizeof b, "Ready. Rec starts at the next bar 1 and records %d loop%s of what you hear into pad %d.", rsLoops, rsLoops == 1 ? "" : "s", rsSlot + 1);
     p.rect(0, 400, 800, 1, pal.frame);
-    p.text(14, 413, b, F14, full ? pal.warn : pal.text);
-    // buttons: Record or Stop, Slot, Name, Back
-    const char* l[8] = { "", "Slot", "Name", "", "", "", "", "Back" };
-    uint8_t dim = 0;
-    if (rec) dim = (1u << 1) | (1u << 2) | (1u << 7);
-    p.buttons(l, rec ? 1 : 0, -1, dim);
-    const bool b1dim = full;
-    if (rec) { p.rect(17, 455, 10, 10, pal.text); p.text(35, 451, "Cancel", F14, pal.text); }
-    else { if (!b1dim) p.dot(22, 460, 5, pal.rec); p.text(35, 451, "Record", F14, b1dim ? pal.dim : pal.text); }
+    p.text(16, 413, b, F14, full ? pal.warn : pal.text);
+
+    // buttons: Stop while recording; Hear/Again/Name/Done once saved; otherwise Rec/Slot/Name/Back
+    if (rec)
+    {
+        const char* l[8] = { "", "", "", "", "", "", "", "Back" };
+        p.buttons(l, 0, -1, (1u << 1) | (1u << 2) | (1u << 7));
+        p.rect(17, 455, 10, 10, pal.text);
+        p.text(35, 451, "Cancel", F14, pal.text);
+    }
+    else if (saved)
+    {
+        const char* l[8] = { "", "", "Name", "", "", "", "", "Done" };
+        p.buttons(l, rsPreviewing ? 1 : 0);
+        p.glyph(3, 16, 455, pal.tD[2]);
+        p.text(35, 451, "Hear", F14B, rsPreviewing ? pal.tD[2] : pal.text);
+        p.text(135, 451, "Again", F14B, pal.text);
+    }
+    else
+    {
+        const char* l[8] = { "", "Slot", "Name", "", "", "", "", "Back" };
+        p.buttons(l, 0, -1, full ? (1u << 0) : 0);
+        if (!full) p.dot(22, 460, 5, pal.rec);
+        p.text(35, 451, "Record", F14, full ? pal.dim : pal.text);
+    }
 }
 
 //--------------------------------------------------------------------------------------------
@@ -1281,55 +1304,91 @@ void App::drawExport(Pen& p)
 // 4.11 Pads
 void App::drawPads(Pen& p)
 {
-    heading(p, model, "Pads");
-    const int slot = hal.currentSample();
-    char name[32] = "No sample";
-    const bool has = hal.sampleName(slot, name, sizeof name);
-    p.rect(0, 70, 800, 60, pal.sel);
-    p.rect(0, 70, 800, 2, pal.text);
-    p.text(14, 80, "Sample on the pads", F12, pal.dim);
-    p.text(14, 98, has ? name : "No sample", F17B, has ? pal.text : pal.dim);
-    p.rect(0, 132, 800, 60, pal.panel);
-    p.text(14, 142, "Pad mode", F12, pal.dim);
+    p.topBar(model, true, "Pads");
+    p.text(16, 48, "Pad mode", F17B, pal.text);
+    p.text(16, 72, "What the 48 pads play when a track uses samples.", F14, pal.dim);
     const bool keys = padsKeysMode;
-    p.text(14, 160, keys ? "Keys" : "Pad", F17B, pal.text);
-    p.text(100, 163, keys ? "One sample across the 48 pads at different pitches. Select it with Up and Down." : "Pad N plays sample N at its own pitch. Select the sample with Up and Down.", F12, pal.dim);
-    uint32_t used = 0, total = 0;
-    hal.sampleMemory(used, total);
-    char b[48];
-    p.text(14, 214, "Samples loaded", F12, pal.dim);
-    fmt(b, sizeof b, "%d", hal.sampleCount());
-    p.text(14, 232, b, F17B, pal.text);
-    p.text(200, 214, "Memory used", F12, pal.dim);
-    fmt(b, sizeof b, "%u.%u of %u.%u MB", used / 1000000, (used % 1000000) / 100000, total / 1000000, (total % 1000000) / 100000);
-    p.text(200, 232, b, F17B, pal.text);
-    p.bar(14, 266, 772, 6, total ? (int)((uint64_t)used * 100 / total) : 0, pal.text, pal.track);
-    p.text(14, 290, "MIDI controllers play the same sounds as the pads.", F12, pal.dim);
-    const char* l[8] = { "Keys", "Pad", "", "", "", "", "", "Back" };
-    p.buttons(l, keys ? 1 : 2);
+    char nm[32], b[64];
+    for (int k = 0; k < 2; k++)
+    {
+        const int x = 16 + k * 388;
+        const bool active = ((k == 1) == keys);
+        p.round(x, 104, 380, 270, pal.panel, 18);
+        if (active) { p.ring(x, 104, 380, 270, pal.text); p.ring(x + 1, 105, 378, 268, pal.text); }
+        p.text(x + 18, 120, k ? "Keys mode" : "Pad mode", F17B, pal.text);
+        p.text(x + 18, 144, k ? "One sample across all 48, a semitone apart" : "Each pad plays its own sample", F12, pal.dim);
+        int loaded = 0;
+        for (int i = 0; i < 48; i++)
+        {
+            const int cx = x + 18 + (i % 12) * 29, cy = 172 + (i / 12) * 26;
+            uint32_t col;
+            if (k == 1) col = (i % 12 == 0) ? pal.text : mixColor(pal.bg, pal.text, 45);
+            else
+            {
+                const bool has = hal.sampleName(i, nm, sizeof nm);
+                if (has) loaded++;
+                col = i == hal.currentSample() ? pal.text : has ? mixColor(pal.bg, pal.text, 45) : mixColor(pal.bg, pal.text, 10);
+            }
+            p.rect(cx, cy, 24, 21, col);
+        }
+        if (k == 0)
+        {
+            const bool has = hal.sampleName(hal.currentSample(), nm, sizeof nm);
+            fmt(b, sizeof b, "Pad %d - %s", hal.currentSample() + 1, has ? nm : "empty");
+            p.text(x + 18, 290, b, F14B, pal.text);
+            fmt(b, sizeof b, "%d of 48 loaded - Shift + pad opens its settings", loaded);
+            p.text(x + 18, 312, b, F12, pal.dim);
+        }
+        else
+        {
+            p.text(x + 18, 290, "The root note repeats on pads 1, 13, 25 and 37", F14B, pal.text);
+            p.text(x + 18, 312, "Each row is an octave, the root on the left", F12, pal.dim);
+        }
+    }
+    p.text(16, 396, keys ? "Keys mode is on for the whole pad set: one sample plays across all 48." : "Pad mode is on for the whole pad set: each pad plays its own sample.", F14B, pal.text);
+    p.text(16, 418, "Switching keeps every sample loaded.", F12, pal.dim);
+    const char* l[8] = { "Pad mode", "Keys mode", "", "", "", "", "Memory", "Back" };
+    p.buttons(l, (uint8_t)((keys ? 2 : 1) | 64));
 }
 
 //--------------------------------------------------------------------------------------------
-// 4.12 Memory
+// N2 Memory (Sample Play/Config, B7 from Pads)
 void App::drawMemory(Pen& p)
 {
-    heading(p, model, "Memory");
-    char b[64];
-    p.text(14, 76, "Recording time left for the next Part", F12, pal.dim);
-    const uint32_t secs = hal.regionFrames() / hal.sampleRate();
-    fmt(b, sizeof b, "%u.0 s", (unsigned)(secs > kMaxTakeSeconds ? kMaxTakeSeconds : secs));
-    p.text(14, 94, b, F17B, pal.text);
-    p.text(14, 120, "The limit for one Part.", F12, pal.dim);
-    p.text(420, 76, "Samples loaded", F12, pal.dim);
-    fmt(b, sizeof b, "%d", hal.sampleCount());
-    p.text(420, 94, b, F17B, pal.text);
+    p.topBar(model, true, "Memory");
+    p.text(16, 48, "Memory", F17B, pal.text);
+    p.text(16, 72, "Recording time, samples and the project on the card.", F14, pal.dim);
+    p.text(16, 108, "Tracks", F14B, pal.text);
+    const uint32_t rate = hal.sampleRate() ? hal.sampleRate() : 1;
+    const uint32_t loopSec = session.loopFrames() / rate;
+    const uint32_t trackSec = loopSec > kMaxTakeSeconds ? kMaxTakeSeconds : loopSec;
+    char b[80];
+    int usedTracks = 0;
+    for (int t = 0; t < 4; t++) if (session.hasPart(t)) usedTracks++;
+    fmt(b, sizeof b, "%u.0 s of %u s", (unsigned)(usedTracks * trackSec), (unsigned)(kMaxTakeSeconds * 4));
+    p.textRight(784, 108, b, F14B, pal.text);
+    for (int t = 0; t < 4; t++)
+    {
+        const int y = 134 + t * 30;
+        const uint32_t sec = session.hasPart(t) ? trackSec : 0;
+        p.text(16, y, model.lane[t].name, F14, pal.text);
+        p.bar(140, y + 6, 520, 10, (int)(sec * 100 / (kMaxTakeSeconds ? kMaxTakeSeconds : 1)), pal.tD[t], pal.track);
+        fmt(b, sizeof b, "%u.0 of %u s", (unsigned)sec, (unsigned)kMaxTakeSeconds);
+        p.textRight(784, y, b, F14, pal.dim);
+    }
+    p.text(16, 270, "Samples", F14B, pal.text);
     uint32_t used = 0, total = 0;
     hal.sampleMemory(used, total);
-    p.text(14, 166, "Memory used", F12, pal.dim);
-    p.bar(14, 186, 772, 14, total ? (int)((uint64_t)used * 100 / total) : 0, pal.text, pal.track);
+    p.bar(140, 276, 520, 10, total ? (int)((uint64_t)used * 100 / total) : 0, pal.text, pal.track);
     fmt(b, sizeof b, "%u.%u of %u.%u MB", used / 1000000, (used % 1000000) / 100000, total / 1000000, (total % 1000000) / 100000);
-    p.text(14, 208, b, F14, pal.text);
-    const char* l[8] = { "", "", "", "", "", "", "", "Back" };
+    p.textRight(784, 270, b, F14, pal.dim);
+    p.text(16, 310, "Project", F14B, pal.text);
+    fmt(b, sizeof b, "%s - saved on the card", projectName);
+    p.text(140, 310, b, F14, pal.text);
+    fmt(b, sizeof b, "%d of 4 tracks used, %u.%u of %u.%u MB of samples.", usedTracks, used / 1000000, (used % 1000000) / 100000, total / 1000000, (total % 1000000) / 100000);
+    p.text(16, 396, b, F14B, pal.text);
+    p.text(16, 418, "A take stops by itself when its track is full. Clearing a pad frees its sample memory.", F12, pal.dim);
+    const char* l[8] = { "", "", "", "", "", "", "Pads", "Back" };
     p.buttons(l);
 }
 

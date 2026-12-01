@@ -580,10 +580,11 @@ class App
     void resampleStart();
     void resampleFinish();
     void resamplePickName();
+    void resampleStopPreview();
     uint32_t rsFreeBytes() const;
     Rs rsState = Rs::Ready;
     int rsLoops = 1, rsSlot = 0;
-    bool rsJogSlot = false, rsNameAuto = true, nameForResample = false;
+    bool rsJogSlot = false, rsNameAuto = true, nameForResample = false, rsPreviewing = false;
     char rsName[17] = "Resample 01";
     char rsPath[64] = {};
     int rsLevelL = -60, rsLevelR = -60;

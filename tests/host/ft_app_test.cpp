@@ -521,10 +521,11 @@ static void pagesAndProjects()
         CHECK(hal.fileSize("/Samples/Resamples/Resample 01.wav") == 44 + loop * 2 * 2, "two loops are written as a WAV");
         CHECK(hal.loaded.count(0) && hal.loaded[0] == "Resample 01.wav", "the WAV is loaded into the first empty slot");
         for (int st = 0; st < app.stagesOf(4); st++) app.draw(4, st, gfx);
-        app.key(kB1);
+        // Bloom's saved-state row is Hear (B1, preview), Again (B2), Name (B3), Done (B8).
+        app.key(kB2);
         for (int i = 0; i < 4000 && hal.loaded.size() < 2; i++) hal.advance(app, 128);
         CHECK(hal.fileSize("/Samples/Resamples/Resample 02.wav") > 44, "a second resample gets the next name");
-        app.key(kB1);
+        app.key(kB2);
         app.key(kB8);
         CHECK(app.screen() == Screen::Resample, "Back is off while recording");
         app.key(kB1);
