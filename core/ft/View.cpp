@@ -97,6 +97,18 @@ class Painter
         else g.rect(x, y, w, h);
         if (a != 255) g.alpha(255);
     }
+    // a rounded rectangle at any explicit radius, the Bloom card primitive Pen::round also offers
+    void round(int x, int y, int w, int h, uint32_t color, int r)
+    {
+        if (w <= 0 || h <= 0) return;
+        g.color(color);
+        const int half = (w < h ? w : h) / 2;
+        if (r > half) r = half;
+        if (r >= 2) g.roundRect(x, y, w, h, r);
+        else g.rect(x, y, w, h);
+    }
+    void textMid(int x, int w, int y, const char* s, int font, uint32_t color) { drawText(x + (w - textWidth(s, font)) / 2, y, s, font, color); }
+    void textRight(int xRight, int y, const char* s, int font, uint32_t color) { drawText(xRight - textWidth(s, font), y, s, font, color); }
     void laneGeom(int i, int& y, int& h) const; // legacy (focus/strip) geometry
     void columns(const Lane& L, int x, int y, int h, int cols, uint32_t color);
     void drawTop();
@@ -630,20 +642,21 @@ void Painter::drawPrompt()
     const bool big = P.count <= 5;
     const int top = big ? 160 : 120;
 
-    rect(0, top, 800, big ? 280 : 280, pal.panel);
-    rect(0, top, 800, 1, pal.frame);
-    rect(0, top + 1, 800, 2, pal.text);
+    rect(0, top, 800, 280, pal.panel);
+    rect(0, top, 800, 2, pal.text);
 
     int x = T(14, top + 14, "How many bars?", kF17Bold, pal.text);
     if (P.memoryFull)
     {
-        rect(x + 20, top + 15, textWidth("MEMORY FULL", kF12) + 11, 18, pal.warn);
-        x = T(x + 25, top + 17, "MEMORY FULL", kF12, pal.bg);
-        T(x + 20, top + 15, P.note, kF14, pal.warn);
+        const int w = textWidth("MEMORY FULL", kF12) + 16;
+        round(x + 16, top + 13, w, 20, pal.warn, 10);
+        textMid(x + 16, w, top + 17, "MEMORY FULL", kF12, pal.bg);
+        T(x + 16 + w + 10, top + 15, P.note, kF14, pal.warn);
     }
-    T(14, top + 42, P.played, kF14, pal.text);
+    T(14, top + 42, P.played, kF14, pal.dim);
 
-    const int ry = top + (big ? 76 : 76);
+    const int ry = top + 76;
+    round(600, ry - 12, 184, 132, pal.sel, 14);
     const uint32_t bpm = P.bpm10[P.selected];
     char big_[16];
     fmt(big_, sizeof(big_), "%u.%u BPM", (unsigned)(bpm / 10), (unsigned)(bpm % 10));
@@ -657,12 +670,17 @@ void Painter::drawPrompt()
     T(616, ry + 62, lm, kF12, pal.dim);
     T(616, ry + 80, P.suggestion, kF12, pal.dim);
 
-    T(14, top + 252, "Jog or Left/Right chooses.  B8 OK sets the Loop and tempo.  B7 Cancel discards the take.", kF12, pal.dim);
+    T(14, top + 232, "Jog or Left and Right picks another.", kF14Bold, pal.text);
+    T(14, top + 254, "B8 OK sets the loop and tempo; B7 Cancel discards the take.", kF12, pal.dim);
 
-    rect(0, kButtonsY, 800, 40, pal.frame);
-    for (int b = 0; b < 8; b++) rect(b * 100 + 1, 441, 97, 39, pal.cell);
-    T(601 + (97 - textWidth("Cancel", kF14)) / 2, 451, "Cancel", kF14, pal.text);
-    T(701 + (97 - textWidth("OK", kF14)) / 2, 451, "OK", kF14, pal.text);
+    for (int b = 0; b < 8; b++)
+    {
+        const bool ok = b == 7;
+        const bool cancel = b == 6;
+        round(b * 100 + 4, 442, 92, 34, ok ? pal.text : pal.panel, 12);
+        if (ok) textMid(b * 100 + 4, 92, 453, "OK", kF14Bold, pal.bg);
+        else if (cancel) textMid(b * 100 + 4, 92, 453, "Cancel", kF14Bold, pal.text);
+    }
 }
 
 void Painter::drawPromptChoices()
@@ -674,19 +692,19 @@ void Painter::drawPromptChoices()
 
     for (int i = 0; i < P.count; i++)
     {
-        const int x0 = 1 + (i % kCellsPerRow) * 100;
+        const int x0 = 4 + (i % kCellsPerRow) * 100;
         const int y0 = top + 72 + (i / kCellsPerRow) * (big ? 100 : 76);
         const bool selected = (i == P.selected);
-        rect(x0, y0, 97, cellH, selected ? pal.sel : pal.cell);
-        if (selected) rect(x0, y0, 97, 2, pal.text);
+        const uint32_t fg = selected ? pal.bg : pal.text;
+        round(x0, y0, 92, cellH, selected ? pal.text : pal.panel, 14);
         char n[8];
         fmt(n, sizeof(n), "%u", (unsigned)P.bars[i]);
-        const int x = T(x0 + 12, y0 + 10, n, kF17Bold, pal.text);
-        T(x + 8, y0 + 13, "bars", kF12, pal.dim);
+        const int x = T(x0 + 12, y0 + 10, n, kF17Bold, fg);
+        T(x + 8, y0 + 13, "bars", kF12, selected ? fg : pal.dim);
         char t[12];
         fmt(t, sizeof(t), "%u.%u", (unsigned)(P.bpm10[i] / 10), (unsigned)(P.bpm10[i] % 10));
-        T(x0 + 12, y0 + (big ? 50 : 38), t, kF17, pal.text);
-        if (big) T(x0 + 12, y0 + 74, "BPM", kF12, pal.dim);
+        T(x0 + 12, y0 + (big ? 50 : 38), t, kF17, fg);
+        if (big) T(x0 + 12, y0 + 74, "BPM", kF12, selected ? fg : pal.dim);
     }
 }
 

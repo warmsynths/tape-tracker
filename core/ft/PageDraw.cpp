@@ -124,46 +124,51 @@ void App::drawTempo(Pen& p)
 {
     const bool set_ = set.tempoTenths > 0;
     p.rect(0, 228, 800, 172, pal.panel);
-    p.rect(0, 228, 800, 1, pal.frame);
-    p.rect(0, 229, 800, 2, pal.text);
-    p.text(14, 242, "Starting tempo", F17B, pal.text);
-    p.cell(1, 274, 97, 40, !set_, pal.cell);
-    p.textMid(1, 97, 285, "Free", F14, pal.text);
-    p.cell(101, 274, 97, 40, set_, pal.cell);
-    p.textMid(101, 97, 285, "Set", F14, pal.text);
+    p.rect(0, 228, 800, 2, pal.text);
+    p.text(14, 240, "Before the first take", F17B, pal.text);
+    p.text(14, 262, "Set once per project. Free lets the first take decide the tempo.", F12, pal.dim);
+    const char* freeSet[2] = { "Free", "Set" };
+    p.pills(14, 284, freeSet, 2, set_ ? 1 : 0, 70);
     const bool tempoFocus = set_ && sRow == 0;
-    p.cell(220, 270, 280, 58, tempoFocus, pal.cell);
-    p.text(232, 278, "Tempo", F12, pal.dim);
+    p.round(166, 280, 280, 58, tempoFocus ? mixColor(pal.panel, pal.text, 14) : pal.panel, 14);
+    if (tempoFocus) { p.ring(166, 280, 280, 58, pal.text); p.ring(167, 281, 278, 56, pal.text); }
+    p.text(178, 288, "Tempo", F12, pal.dim);
     char b[24];
     if (set_) fmt(b, sizeof b, "%u.%u BPM", set.tempoTenths / 10, set.tempoTenths % 10);
     else fmt(b, sizeof b, "Free");
-    p.text(232, 296, b, F17B, set_ ? pal.text : pal.dim);
-    if (tempoFocus) p.text(452, 278, "JOG", F12, pal.text);
+    p.text(178, 306, b, F17B, set_ ? pal.text : pal.dim);
     static const char* const countName[5] = { "Off", "1 beat", "2 beats", "4 beats", "8 beats" };
-    p.cell(516, 270, 270, 58, sRow == 1, pal.cell);
-    p.text(528, 278, "Count-in", F12, pal.dim);
-    p.text(528, 296, countName[set.countIdx > 4 ? 4 : set.countIdx], F17B, pal.text);
-    if (sRow == 1) p.text(740, 278, "JOG", F12, pal.text);
-    p.text(528 + 90, 299, "clicks before the first take", F12, pal.dim);
-    p.cell(1, 322, 197, 52, sRow == 2, pal.cell);
-    p.text(13, 328, "Wait for sound", F12, pal.dim);
+    p.round(462, 280, 280, 58, sRow == 1 ? mixColor(pal.panel, pal.text, 14) : pal.panel, 14);
+    if (sRow == 1) { p.ring(462, 280, 280, 58, pal.text); p.ring(463, 281, 278, 56, pal.text); }
+    p.text(474, 288, "Count-in", F12, pal.dim);
+    p.text(474, 306, countName[set.countIdx > 4 ? 4 : set.countIdx], F17B, pal.text);
+    p.round(14, 344, 197, 52, sRow == 2 ? mixColor(pal.panel, pal.text, 14) : pal.panel, 14);
+    if (sRow == 2) { p.ring(14, 344, 197, 52, pal.text); p.ring(15, 345, 195, 50, pal.text); }
+    p.text(26, 350, "Wait for sound", F12, pal.dim);
     char w[24];
     if (set.waitSound) fmt(w, sizeof w, "On at %d dB", (int)set.waitDb);
     else fmt(w, sizeof w, "Off");
-    p.text(13, 344, w, F17B, pal.text);
-    if (sRow == 2) p.text(150, 328, "JOG", F12, pal.text);
+    p.text(26, 368, w, F17B, pal.text);
     const bool barsOn = set_;
-    p.cell(220, 322, 150, 52, set_ && sRow == 3, pal.cell);
-    p.text(232, 328, "Bars", F12, pal.dim);
+    p.round(226, 344, 150, 52, set_ && sRow == 3 ? mixColor(pal.panel, pal.text, 14) : pal.panel, 14);
+    if (set_ && sRow == 3) { p.ring(226, 344, 150, 52, pal.text); p.ring(227, 345, 148, 50, pal.text); }
+    p.text(238, 350, "Bars", F12, pal.dim);
     char bb[24];
     if (!set_) fmt(bb, sizeof bb, "-");
     else if (set.bars == 0) fmt(bb, sizeof bb, "Off");
-    else fmt(bb, sizeof bb, "%d  (%d s)", (int)set.bars, (int)((set.bars * 2400u + set.tempoTenths / 2) / set.tempoTenths));
-    p.text(232, 344, bb, F17B, barsOn ? pal.text : pal.dim);
-    if (set_ && sRow == 3) p.text(330, 328, "JOG", F12, pal.text);
-    p.text(386, 330, "Auto-stop: records the bars from your first sound.", F12, pal.dim);
-    p.text(386, 348, "Off: Stop ends it, rounded to whole bars at the tempo.", F12, pal.dim);
-    p.text(386, 366, "B3 switches Wait for sound. Left/Right choose a box, jog changes it.", F12, pal.dim);
+    else fmt(bb, sizeof bb, "%d (%d s)", (int)set.bars, (int)((set.bars * 2400u + set.tempoTenths / 2) / set.tempoTenths));
+    p.text(238, 368, bb, F17B, barsOn ? pal.text : pal.dim);
+    char s1[110];
+    if (set_)
+    {
+        char barsPhrase[32];
+        if (set.bars == 0) fmt(barsPhrase, sizeof barsPhrase, "Stop ends it");
+        else fmt(barsPhrase, sizeof barsPhrase, "%d bars", (int)set.bars);
+        fmt(s1, sizeof s1, "Tempo %u.%u, a %s count-in, then %s.", set.tempoTenths / 10, set.tempoTenths % 10, countName[set.countIdx > 4 ? 4 : set.countIdx], barsPhrase);
+    }
+    else fmt(s1, sizeof s1, "Free tempo - the first take sets it.");
+    p.text(394, 346, s1, F14B, pal.text);
+    p.text(394, 368, "Left and Right pick a box, jog changes it. B3 switches Wait for sound.", F12, pal.dim);
 }
 
 //--------------------------------------------------------------------------------------------
