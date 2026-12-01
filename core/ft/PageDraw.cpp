@@ -182,7 +182,7 @@ void App::drawEditor(Pen& p)
     const TrackCfg& c = hal.bank().cfg[editTrack];
     const uint32_t rate = hal.sampleRate();
     const uint32_t loop = session.loopFrames();
-    char b[64];
+    char b[100];
     const int tw = p.tag(16, 41, sourceName(trackSource[editTrack]), false, 0, 0);
     static const char* const zoomName[4] = { "whole loop", "1/4", "1/16", "1/64" };
     fmt(b, sizeof b, "Grid %s - Snap 0 %s - Zoom %s", gridName(set.gridIdx), set.snapZero ? "on" : "off", editFieldIdx >= 4 ? zoomName[0] : zoomName[editZoom]);
@@ -259,7 +259,7 @@ void App::drawEditor(Pen& p)
     if (set.loopOnce) fmt(b, sizeof b, "Offset %s%d ms. In Play once, anything past the loop end is cut off.", off < 0 ? "-" : "+", offMs);
     else fmt(b, sizeof b, "Offset %s%d ms. In Repeat, the end of the part wraps to the start.", off < 0 ? "-" : "+", offMs);
     p.text(16, 336, b, F14B, pal.text);
-    fmt(b, sizeof b, "Jog moves the focused field; Shift+jog moves it by 1 ms. Left and Right pick the next one. Undo steps: %d.", editHist);
+    fmt(b, sizeof b, "Jog moves it, Shift+jog by 1 ms. Left/Right pick the field. Undo steps: %d.", editHist);
     p.text(16, 358, b, F12, pal.dim);
     const char* l[8] = { "Audition", "Normalize", "Undo", "Redo", set.snapZero ? "Snap 0 on" : "Snap 0 off", "Trim silence", "Cancel", "Done" };
     p.buttons(l, auditioning ? 1 : 0);
@@ -317,7 +317,7 @@ void App::drawGlitch(Pen& p)
     const FxSlot& gf = gc.slot[gSlot];
     char b1[80], b2[100];
     fmt(b1, sizeof b1, "Track %d, slot %d: %s. Pitch style: %s.", gTrack + 1, gSlot + 1, kFxName[(int)gf.type], gc.granular ? "Grain" : "Tape");
-    fmt(b2, sizeof b2, "Hold B1-B4 to play a slot, Shift+B1-B4 to latch it. Up/Down picks the track, Left/Right the slot.");
+    fmt(b2, sizeof b2, "Hold B1-B4 to play, Shift+B1-B4 to latch. Up/Down picks the track, Left/Right the slot.");
     p.text(16, 396, b1, F14B, pal.text);
     p.text(16, 418, b2, F12, pal.dim);
     const char* l[8] = { "Slot 1", "Slot 2", "Slot 3", "Slot 4", "Clear", "Clear all", "Pitch", "Back" };
@@ -1035,7 +1035,7 @@ void App::drawInput(Pen& p)
     if (acting)
     {
         fmt(b1, sizeof b1, "Mic high at +%d dB. The guard is pulling the input down %d dB to stop a howl.", hal.gain(s) * 44 / 100, -red);
-        fmt(b2, sizeof b2, "Turn the gain or the speakers down and it lets go by itself. The top bar shows it on every screen.");
+        fmt(b2, sizeof b2, "Turn the gain or the speakers down and it lets go. Shown in the top bar on every screen.");
     }
     else
     {
