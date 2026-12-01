@@ -1115,7 +1115,7 @@ void App::drawProject(Pen& p)
 // Rename and Save as: a row of character cells and a picker
 void App::drawNameEntry(Pen& p)
 {
-    heading(p, model, seqNameFor == 1 ? "Search the library" : seqNameFor == 2 ? "Save pattern as" : nameForResample ? "Name the sample" : nameForSet >= 0 ? "Rename the set" : nameForSaveAs ? "Save project as" : "Rename project");
+    heading(p, model, seqNameFor == 1 ? "Search the library" : seqNameFor == 2 ? "Save pattern as" : nameForResample ? "Name the sample" : nameForSet >= 0 ? "Rename the set" : nameForExport ? "Name the export" : nameForSaveAs ? "Save project as" : "Rename project");
     p.text(14, 70, "Name", F12, pal.dim);
     char b[24];
     fmt(b, sizeof b, "%d of 16", nameCursor + 1);
@@ -1151,6 +1151,7 @@ void App::drawNameEntry(Pen& p)
     p.text(14, 312, seqNameFor == 1 ? "Finds" : nameForSet >= 0 ? "Shown as" : "Saves to", F12, pal.dim);
     char path[48];
     if (nameForSet >= 0) fmt(path, sizeof path, "Set %d in Chords - Sets", nameForSet + 1);
+    else if (nameForExport) fmt(path, sizeof path, "SD / FourTrack / Exports / %s.wav", nameEdit);
     else fmt(path, sizeof path, seqNameFor == 1 ? "beats whose name, artist or drummer has %s" : seqNameFor == 2 ? "SD / FourTrack / Drums / Patterns / %s" : nameForResample ? "SD / Samples / Resamples / %s" : "SD / FourTrack / Projects / %s", nameEdit);
     p.text(14, 330, path, F14, pal.text);
     const char* l[8] = { "Delete", "Space", "", "", "", "", "Cancel", "Save" };
@@ -1217,35 +1218,58 @@ void App::drawSettings(Pen& p)
 void App::drawExport(Pen& p)
 {
     const bool saving = job == Job::Save, loading = job == Job::Load;
-    heading(p, model, saving ? "Saving project" : loading ? "Opening project" : "Export WAV");
-    const uint32_t rate = hal.sampleRate();
+    p.topBar(model, true, saving ? "Save project" : loading ? "Open project" : "Export");
+    const uint32_t rate = hal.sampleRate() ? hal.sampleRate() : 1;
     const uint32_t loop = session.loopFrames();
-    char b[64];
+    const char* base = exportName[0] != 0 ? exportName : projectName;
+    char b[100], s1[110], s2[110];
+
+    // A 4-segment strip of "Loop N" blocks: a stand-in for the file as repeats, filling as they
+    // are picked or written (always 4 slots shown, even past 4 repeats - a preview, not a 1:1 count).
+    auto blocks = [&](int y, int fill)
+    {
+        p.round(16, y, 768, 40, pal.panel, 12);
+        for (int i = 0; i < 4; i++)
+        {
+            char lbl[12];
+            fmt(lbl, sizeof lbl, "Loop %d", i + 1);
+            p.round(20 + i * 191, y + 4, 187, 32, i < fill ? mixColor(pal.bg, pal.text, 35) : mixColor(pal.bg, pal.text, 10), 10);
+            p.textMid(20 + i * 191, 187, y + 11, lbl, F12, pal.text);
+        }
+    };
+    auto fmtMB = [&](uint32_t bytes, char* out, int sz)
+    {
+        const uint32_t tenths = (uint32_t)((uint64_t)bytes * 10 / (1024 * 1024));
+        fmt(out, sz, "%u.%u MB", tenths / 10, tenths % 10);
+    };
+
     if (job == Job::None)
     {
-        p.text(14, 72, "Loop repeats", F12, pal.dim);
-        p.textRight(786, 72, "Default 1", F12, pal.dim);
+        p.text(16, 48, "Export the loop as a WAV", F17B, pal.text);
+        p.text(16, 72, "Pick how many times it repeats. The mix and the master are included.", F14, pal.dim);
+        p.text(16, 104, "Repeats", F14B, pal.text);
         for (int i = 0; i < 16; i++)
         {
-            const int x = 14 + i * 48;
-            const bool focus = i + 1 == exportRepeats;
-            p.rect(x, 90, 44, 40, focus ? pal.sel : pal.cell);
-            if (focus) p.rect(x, 90, 44, 2, pal.text);
+            const int x = 16 + i * 48;
+            const bool on = i + 1 == exportRepeats;
+            p.round(x, 128, 44, 44, on ? pal.text : pal.panel, 12);
             fmt(b, sizeof b, "%d", i + 1);
-            p.textMid(x, 44, 101, b, focus ? F17B : F14, focus ? pal.text : pal.dim);
+            p.textMid(x, 44, 140, b, F14B, on ? pal.bg : pal.text);
         }
-        p.text(14, 152, "Length", F12, pal.dim);
-        const uint32_t hund = (uint32_t)((uint64_t)loop * 100 / (rate ? rate : 1));
+        blocks(192, exportRepeats < 4 ? exportRepeats : 4);
+        const uint32_t hund = (uint32_t)((uint64_t)loop * 100 / rate);
         const uint32_t tot = hund * (uint32_t)exportRepeats;
-        fmt(b, sizeof b, "%d x %u.%02u s = %u.%u s", exportRepeats, hund / 100, hund % 100, tot / 100, (tot % 100) / 10);
-        p.text(14, 170, b, F17B, pal.text);
-        p.text(14, 210, "File", F12, pal.dim);
-        fmt(b, sizeof b, "SD / FourTrack / Exports / %s.wav", projectName);
-        p.text(14, 228, b, F14, pal.text);
-        p.text(14, 270, "Jog chooses the repeats. B1 starts.", F12, pal.dim);
-        p.text(14, 292, "Record mix (B2) records everything you hear, live, until you stop it. No length limit.", F12, pal.dim);
-        const char* l[8] = { "Start", "Record mix", "", "", "", "", "", "Cancel" };
-        p.buttons(l);
+        char wav[64], len[32];
+        fmt(wav, sizeof wav, "/EXPORT/%s x%d.wav", base, exportRepeats);
+        fmt(len, sizeof len, "%u.%u s", tot / 100, (tot % 100) / 10);
+        p.tile(16, 254, 520, "Writes to", wav);
+        p.tile(544, 254, 240, "Length", len);
+        fmt(s1, sizeof s1, "%d repeats of the %u.%02u s loop, %u.%u s. Start writes it to the card.", exportRepeats, hund / 100, hund % 100, tot / 100, (tot % 100) / 10);
+        fmt(s2, sizeof s2, "Jog picks 1 to 16 repeats. Name changes the file name. Record mix (B7) records live instead.");
+        p.text(16, 396, s1, F14B, pal.text);
+        p.text(16, 418, s2, F12, pal.dim);
+        const char* l[8] = { "Start", "Name", "", "", "", "", "Record mix", "Cancel" };
+        p.buttons(l, 1u << 0);
         return;
     }
     if (job == Job::MixRec || job == Job::MixFinish)
@@ -1253,20 +1277,25 @@ void App::drawExport(Pen& p)
         const uint32_t secs = rate ? mixFrames / rate : 0;
         if (job == Job::MixRec)
         {
-            p.rect(14, 80, 10, 10, pal.rec);
-            p.text(32, 76, "Recording the mix", F17B, pal.text);
+            p.text(16, 48, "Recording the mix", F17B, pal.text);
             fmt(b, sizeof b, "%u:%02u", secs / 60, secs % 60);
-            p.text(14, 112, b, F17B, pal.text);
-            p.text(14, 150, "Play, jam and change things. Everything you hear is recorded.", F14, pal.dim);
-            p.text(14, 172, "Stop ends it and saves the file.", F12, pal.dim);
+            p.text(16, 72, b, F14, pal.dim);
+            p.tile(16, 104, 240, "Elapsed", b, true);
+            fmt(s1, sizeof s1, "Recording the mix, %u:%02u so far. Play, jam and change things - everything you hear is recorded.", secs / 60, secs % 60);
+            fmt(s2, sizeof s2, "No length limit. Stop ends it and saves the file.");
+            p.text(16, 396, s1, F14B, pal.text);
+            p.text(16, 418, s2, F12, pal.dim);
             const char* l[8] = { "", "", "", "", "", "", "", "Stop" };
             p.buttons(l);
         }
         else
         {
-            p.text(14, 80, "Saving the file", F17B, pal.text);
+            p.text(16, 48, "Saving the mix", F17B, pal.text);
+            p.bar(16, 120, 768, 16, exportPercent, pal.text, pal.track);
             fmt(b, sizeof b, "%d%%", exportPercent);
-            p.text(14, 112, b, F14, pal.text);
+            p.text(16, 146, b, F14, pal.text);
+            fmt(s1, sizeof s1, "Writing the mix to the card, %d%% done.", exportPercent);
+            p.text(16, 396, s1, F14B, pal.text);
             const char* l[8] = {};
             p.buttons(l);
         }
@@ -1274,38 +1303,74 @@ void App::drawExport(Pen& p)
     }
     if (job == Job::Done)
     {
-        p.rect(14, 80, 10, 10, pal.meter);
-        p.text(32, 76, "Done", F17B, pal.text);
         if (mixFrames > 0 && mixCopied >= mixFrames * 4)
         {
             const uint32_t secs = rate ? mixFrames / rate : 0;
-            p.text(14, 106, mixWav + 8, F14, pal.text);
-            fmt(b, sizeof b, "SD / FourTrack / Exports - %u:%02u, stereo", secs / 60, secs % 60);
-            p.text(14, 128, b, F12, pal.dim);
+            fmt(b, sizeof b, "Saved %s", mixWav + 8);
+            p.text(16, 48, b, F17B, pal.text);
+            p.text(16, 72, "In /EXPORT on the card.", F14, pal.dim);
+            char dur[24], size[24];
+            fmt(dur, sizeof dur, "%u:%02u", secs / 60, secs % 60);
+            fmtMB(mixFrames * 4 + 44, size, sizeof size);
+            p.tile(16, 184, 372, "File", mixWav + 8);
+            p.tile(396, 184, 186, "Length", dur);
+            p.tile(590, 184, 194, "Size", size);
+            p.text(16, 396, "Done. Copy it from /EXPORT on the card to any computer.", F14B, pal.text);
+            p.text(16, 418, "Close goes back to Projects.", F12, pal.dim);
             const char* l2[8] = { "", "", "", "", "", "", "", "Close" };
-            p.buttons(l2);
+            p.buttons(l2, 1u << 7);
             return;
         }
-        fmt(b, sizeof b, "%s.wav", projectName);
-        p.text(14, 106, b, F14, pal.text);
-        const uint32_t tot = (uint32_t)((uint64_t)loop * exportRepeats * 10 / (rate ? rate : 1));
-        fmt(b, sizeof b, "SD / FourTrack / Exports - %u.%u s - %d repeats", tot / 10, tot % 10, exportRepeats);
-        p.text(14, 128, b, F12, pal.dim);
+        fmt(b, sizeof b, "Saved %s x%d.wav", base, exportRepeats);
+        p.text(16, 48, b, F17B, pal.text);
+        p.text(16, 72, "In /EXPORT on the card.", F14, pal.dim);
+        blocks(120, exportRepeats < 4 ? exportRepeats : 4);
+        char file[48], len[24], size[24];
+        fmt(file, sizeof file, "%s x%d.wav", base, exportRepeats);
+        const uint32_t tot10 = (uint32_t)((uint64_t)loop * exportRepeats * 10 / rate);
+        fmt(len, sizeof len, "%u.%u s", tot10 / 10, tot10 % 10);
+        fmtMB((uint32_t)((uint64_t)loop * exportRepeats * 2) + 44, size, sizeof size);
+        p.tile(16, 184, 372, "File", file);
+        p.tile(396, 184, 186, "Length", len);
+        p.tile(590, 184, 194, "Size", size);
+        p.text(16, 396, "Done. Copy it from /EXPORT on the card to any computer.", F14B, pal.text);
+        p.text(16, 418, "Close goes back to Projects.", F12, pal.dim);
         const char* l[8] = { "", "", "", "", "", "", "", "Close" };
+        p.buttons(l, 1u << 7);
+        return;
+    }
+    if (job == Job::Export)
+    {
+        const uint32_t loopLen = loop ? loop : 1;
+        int curRepeat = (int)(jobDone / loopLen) + 1;
+        if (curRepeat > exportRepeats) curRepeat = exportRepeats;
+        fmt(b, sizeof b, "Writing %s x%d.wav", base, exportRepeats);
+        p.text(16, 48, b, F17B, pal.text);
+        fmt(b, sizeof b, "Repeat %d of %d", curRepeat, exportRepeats);
+        p.text(16, 72, b, F14, pal.dim);
+        p.bar(16, 120, 768, 16, exportPercent, pal.text, pal.track);
+        const uint32_t remain = jobTotal > jobDone ? jobTotal - jobDone : 0;
+        const uint32_t remainS = remain / rate;
+        fmt(b, sizeof b, "%d%% - about %u s left", exportPercent, remainS);
+        p.text(16, 146, b, F14, pal.text);
+        blocks(192, curRepeat < 4 ? curRepeat : 4);
+        fmt(s1, sizeof s1, "Writing repeat %d of %d. About %u s left.", curRepeat, exportRepeats, remainS);
+        fmt(s2, sizeof s2, "Cancel stops and deletes the half-written file.");
+        p.text(16, 396, s1, F14B, pal.text);
+        p.text(16, 418, s2, F12, pal.dim);
+        const char* l[8] = { "", "", "", "", "", "", "", "Cancel" };
         p.buttons(l);
         return;
     }
-    fmt(b, sizeof b, "%s %s", job == Job::Export ? "Writing" : (saving ? "Saving" : "Opening"), projectName);
-    p.text(14, 80, b, F14, pal.text);
-    if (job == Job::Export)
-    {
-        const uint32_t tot = (uint32_t)((uint64_t)loop * exportRepeats * 10 / (rate ? rate : 1));
-        fmt(b, sizeof b, "%d repeats - %u.%u s", exportRepeats, tot / 10, tot % 10);
-        p.text(14, 100, b, F12, pal.dim);
-    }
-    p.bar(14, 132, 680, 10, exportPercent, pal.text, pal.track);
+    // Save / Load: not in the Bloom frames (they cover Export only), so this keeps the same
+    // card/tile/sentence language rather than guessing at a frame that was never drawn.
+    fmt(b, sizeof b, "%s %s", saving ? "Saving" : "Opening", projectName);
+    p.text(16, 48, b, F17B, pal.text);
+    p.bar(16, 120, 768, 16, exportPercent, pal.text, pal.track);
     fmt(b, sizeof b, "%d%%", exportPercent);
-    p.text(710, 126, b, F17B, pal.text);
+    p.text(16, 146, b, F14, pal.text);
+    fmt(s1, sizeof s1, "%s %s, %d%% done.", saving ? "Saving" : "Opening", projectName, exportPercent);
+    p.text(16, 396, s1, F14B, pal.text);
     const char* l[8] = { "", "", "", "", "", "", "", "Cancel" };
     p.buttons(l);
 }

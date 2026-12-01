@@ -714,6 +714,8 @@ class App
     int jobTrack = 0;
     int exportRepeats = 1;
     char exportFile[40] = {};
+    char exportName[17] = {}; // the WAV's base name; starts out as the project name, Name (B2) can change it
+    bool nameForExport = false;
     int exportPercent = 0;
     TrackBank exportBank;
     Lofi exportLofi;

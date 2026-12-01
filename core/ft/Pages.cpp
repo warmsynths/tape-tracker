@@ -347,7 +347,8 @@ void App::keyScreen(int k)
             else if (job == Job::Export) { if (k == kB8) { job = Job::None; back(); } }
             else if (job == Job::Done) { if (k == kB8) { job = Job::None; back(); } }
             else if (k == kB1) startExport();
-            else if (k == kB2) startMixRec();
+            else if (k == kB2) { nameForExport = true; fmt(nameEdit, sizeof(nameEdit), "%s", exportName); nameCursor = 0; nameChar = 0; open(Screen::NameEntry); }
+            else if (k == kB7) startMixRec();
             else if (k == kB8) back();
             else if (k == kLeft) exportRepeats = clampi(exportRepeats - 1, 1, 16);
             else if (k == kRight) exportRepeats = clampi(exportRepeats + 1, 1, 16);
@@ -844,7 +845,7 @@ void App::projectKey(int k)
         case kB3: startSave(); break;
         case kB4: nameForSaveAs = true; fmt(nameEdit, sizeof(nameEdit), "%s", projectName); nameCursor = 0; nameChar = 0; open(Screen::NameEntry); break;
         case kB5: nameForSaveAs = false; fmt(nameEdit, sizeof(nameEdit), "%s", projectName); nameCursor = 0; nameChar = 0; open(Screen::NameEntry); break;
-        case kB6: exportRepeats = 1; job = Job::None; open(Screen::Export); break;
+        case kB6: exportRepeats = 1; job = Job::None; fmt(exportName, sizeof exportName, "%s", projectName); open(Screen::Export); break;
         case kB7: sRow = 0; open(Screen::Settings); break;
         case kB8: back(); return;
         default: break;
@@ -879,7 +880,7 @@ void App::nameKey(int k)
         case kB2:
             if (len < 16) { for (int i = len; i >= nameCursor; i--) nameEdit[i + 1] = nameEdit[i]; nameEdit[nameCursor] = ' '; nameCursor = clampi(nameCursor + 1, 0, 15); }
             break;
-        case kB7: if (seqNameFor) { const int w = seqNameFor; seqNameFor = 0; open(w == 1 ? Screen::SeqLib : Screen::SeqPat); } else if (nameForResample) { nameForResample = false; open(Screen::Resample); } else if (nameForSet >= 0) { nameForSet = -1; open(Screen::Sets); } else open(Screen::Project); return;
+        case kB7: if (seqNameFor) { const int w = seqNameFor; seqNameFor = 0; open(w == 1 ? Screen::SeqLib : Screen::SeqPat); } else if (nameForResample) { nameForResample = false; open(Screen::Resample); } else if (nameForSet >= 0) { nameForSet = -1; open(Screen::Sets); } else if (nameForExport) { nameForExport = false; open(Screen::Export); } else open(Screen::Project); return;
         case kB8:
         {
             int e = 0;
@@ -923,6 +924,13 @@ void App::nameKey(int k)
                 fmt(setNames[slot], sizeof setNames[slot], "%s", nameEdit);
                 setsFileWrite();
                 open(Screen::Sets);
+                return;
+            }
+            if (nameForExport)
+            {
+                nameForExport = false;
+                fmt(exportName, sizeof exportName, "%s", nameEdit);
+                open(Screen::Export);
                 return;
             }
             fmt(projectName, sizeof(projectName), "%s", nameEdit);
@@ -1164,7 +1172,7 @@ void App::startExport()
     if (!hal.sdPresent()) { showPopup(Popup::SdMissing); return; }
     if (session.loopFrames() == 0) { showPopup(Popup::Message, 4); return; }
     mixFrames = 0; mixCopied = 0;
-    fmt(exportFile, sizeof(exportFile), "Exports/%s.wav", projectName);
+    fmt(exportFile, sizeof(exportFile), "Exports/%s x%d.wav", exportName[0] != 0 ? exportName : projectName, exportRepeats);
     exportBank = hal.bank();
     exportLofi.cfg = hal.lofi().cfg;
     exportLofi.reset();

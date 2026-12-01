@@ -964,7 +964,7 @@ static void pagesAndProjects()
         CHECK(app2.state().loopFrames() == loop && app2.state().hasPart(0), "opening restores the loop and the Part");
         CHECK(std::memcmp(hal.mem[0].data(), hal2.mem[0].data(), loop * 2) == 0, "the audio is the same");
     }
-    {   // export writes a WAV of the right length
+    {   // export writes a WAV of the right length, and B2 can rename the file first
         FakeHal hal;
         App app(hal, palette());
         app.setMeasure(&gfx);
@@ -973,10 +973,30 @@ static void pagesAndProjects()
         const uint32_t loop = app.state().loopFrames();
         app.key(kFile);
         app.key(kB6);
+        CHECK(app.screen() == Screen::Export, "B6 on Projects opens Export");
+        auto bytes = [&]()
+        {
+            int total = 0;
+            for (int layer = 0; layer < 6; layer++)
+                if (app.layerVisible(layer))
+                for (int st = 0; st < app.stagesOf(layer); st++) { Canvas c; c.setMeasure(&gfx); app.draw(layer, st, c); total += c.estimatedBytes(); }
+            return total;
+        };
+        CHECK(bytes() < 7500, "Export, picking repeats, is under 7.5 KB");
+        app.key(kB2);
+        CHECK(app.screen() == Screen::NameEntry, "B2 opens the name entry to rename the export");
+        for (int i = 0; i < 8; i++) app.key(kRight); // to the end of "Untitled"
+        for (int i = 0; i < 8; i++) app.key(kB1); // delete it all
+        app.jog(1); // 'A'
+        app.key(kRight);
+        app.jog(1); app.jog(1); // 'A' then 'B'
+        app.key(kB8); // Save
+        CHECK(app.screen() == Screen::Export, "Save returns to Export");
         app.key(kRight);
         app.key(kB1);
-        for (int i = 0; i < 2000 && hal.fileSize("Exports/Untitled.wav") < 44 + loop * 4; i++) hal.advance(app, 128);
-        CHECK(hal.fileSize("Exports/Untitled.wav") == 44 + loop * 4, "two repeats make a WAV twice the loop long");
+        for (int i = 0; i < 2000 && hal.fileSize("Exports/AB x2.wav") < 44 + loop * 4; i++) hal.advance(app, 128);
+        CHECK(hal.fileSize("Exports/AB x2.wav") == 44 + loop * 4, "two repeats of the renamed export make a WAV twice the loop long");
+        CHECK(bytes() < 7500, "Export, done, is under 7.5 KB");
     }
     {   // Record mix: the live output goes to a stereo WAV on the card
         FakeHal hal;
@@ -985,8 +1005,8 @@ static void pagesAndProjects()
         app.enter();
         app.key(kFile);
         app.key(kB6);
-        app.key(kB2);
-        CHECK(hal.mixOpen, "B2 on the Export screen starts Record mix");
+        app.key(kB7);
+        CHECK(hal.mixOpen, "B7 on the Export screen starts Record mix");
         for (int i = 0; i < 20; i++) hal.advance(app, 128);
         for (int st = 0; st < app.stagesOf(4); st++) app.draw(4, st, gfx);
         CHECK(!app.pageOverflowed(), "the recording page fits");
