@@ -1557,7 +1557,7 @@ void App::drawPopup(Pen& p)
             const Choice ch[2] = { { "Cancel", false }, { "Retry", false } };
             popChoices(p, c, ch, 2, 1);
             const char* l[8] = { "", "", "", "", "", "", "Cancel", "Retry" };
-            p.buttons(l, 2, 7);
+            p.buttons(l, 1u << 7);
             return;
         }
         case Popup::NotArmed:
@@ -1567,7 +1567,7 @@ void App::drawPopup(Pen& p)
             const Choice ch[1] = { { "OK", false } };
             popChoices(p, c, ch, 1, 0);
             const char* l[8] = { "", "", "", "", "", "", "", "OK" };
-            p.buttons(l, 0, 7);
+            p.buttons(l, 1u << 7);
             return;
         }
         case Popup::SdMissing:
@@ -1578,7 +1578,7 @@ void App::drawPopup(Pen& p)
             const Choice ch[2] = { { "Back", false }, { "Retry", false } };
             popChoices(p, c, ch, 2, 1);
             const char* l[8] = { "", "", "", "", "", "", "Back", "Retry" };
-            p.buttons(l, 2, 7);
+            p.buttons(l, 1u << 7);
             return;
         }
         case Popup::Unsaved:
@@ -1588,7 +1588,7 @@ void App::drawPopup(Pen& p)
             const Choice ch[3] = { { "Cancel", false }, { "Don't save", false }, { "Save", false } };
             popChoices(p, c, ch, 3, 2);
             const char* l[8] = { "", "", "", "", "", "Cancel", "Don't save", "Save" };
-            p.buttons(l, 0, 7);
+            p.buttons(l, 1u << 7);
             return;
         }
         case Popup::Message:
@@ -1600,7 +1600,7 @@ void App::drawPopup(Pen& p)
             const Choice ch[1] = { { "OK", false } };
             popChoices(p, c, ch, 1, 0);
             const char* l[8] = { "", "", "", "", "", "", "", "OK" };
-            p.buttons(l, 0, 7);
+            p.buttons(l, 1u << 7);
             return;
         }
         case Popup::ReplaceSlot:
@@ -1620,7 +1620,7 @@ void App::drawPopup(Pen& p)
             const Choice ch[2] = { { "Cancel", false }, { "Replace", false } };
             popChoices(p, c, ch, 2, 1);
             const char* l[8] = { "", "", "", "", "", "", "Cancel", "Replace" };
-            p.buttons(l, 0, 7);
+            p.buttons(l, 1u << 7);
             return;
         }
         case Popup::Busy:
@@ -1700,7 +1700,7 @@ void App::drawPopup(Pen& p)
             const Choice ch[2] = { { "Cancel", false }, { "Clear", false } };
             popChoices(p, c, ch, 2, 1);
             const char* lc[8] = { "", "", "", "", "", clearAll ? "Reset all" : "", "Cancel", "Clear" };
-            p.buttons(lc, 0, 7);
+            p.buttons(lc, 1u << 7);
             return;
         }
         default: return;
@@ -2046,7 +2046,7 @@ void App::drawSets(Pen& p)
     uint8_t blob[138];
     packSet(blob);
     setsSummary(blob, cur, sizeof cur);
-    if (setUsed[setSel]) fmt(s1, sizeof s1, "Set %d holds %s. Save overwrites it with the pads as they are now: %s.", setSel + 1, setNames[setSel], cur);
+    if (setUsed[setSel]) fmt(s1, sizeof s1, "Set %d holds %s. Save overwrites it with the chords as they are now.", setSel + 1, setNames[setSel]);
     else fmt(s1, sizeof s1, "Set %d is empty. Save stores the chords as they are now: %s.", setSel + 1, cur);
     fmt(s2, sizeof s2, "Load asks first if the chords have unsaved changes. Recorded Parts are never stored in a set.");
     p.text(16, 396, s1, F14B, pal.text);
@@ -2199,7 +2199,7 @@ void App::drawSoundAdv(Pen& p)
         fmt(s1, sizeof s1, "%s, edited: %s is %s.", synthPreset(sndPreset).name, synthParamName(advField), vv);
     }
     else fmt(s1, sizeof s1, "%s. Up and Down pick a row, jog changes it.", synthPreset(sndPreset).name);
-    fmt(s2, sizeof s2, "Left and Right switch column. Patch returns to the patch page; Reset all puts the patch back as saved.");
+    fmt(s2, sizeof s2, "Left and Right switch column. Reset all puts the patch back as saved.");
     p.text(16, 396, s1, F14B, pal.text);
     p.text(16, 418, s2, F12, pal.dim);
     const char* l[8] = { "Hear", "Rec", "Reset one", "Reset all", "", "", "Patch", "Back" };
