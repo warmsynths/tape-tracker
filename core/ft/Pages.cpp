@@ -1745,7 +1745,7 @@ void App::deviceRow(int g, int r, char* name, char* value, char* help, int size)
             if (r == 0) { n = "Alignment window"; fmt(value, size, "%s", wins[set.windowIdx % 5]); h = "A new Part whose first sound lands this close to the loop start is moved onto it."; }
             else if (r == 1) { n = "Pre-roll"; fmt(value, size, "%s", rolls[set.preRollIdx % 5]); h = "How long before the loop start a Part begins recording, so nothing is missed."; }
             else if (r == 2) { n = "Tempo rounding"; fmt(value, size, "%s", rounds[set.roundIdx % 3]); h = "The tempo worked out from the first take is rounded to this step."; }
-            else if (r == 3) { n = "Wait level"; fmt(value, size, "%d dB", (int)set.waitDb); h = "How loud the input must get before a waiting first take starts. B1 opens a page with the live input to set it against."; }
+            else if (r == 3) { n = "Wait level"; fmt(value, size, "%d dB", (int)set.waitDb); h = "How loud the input must get before a waiting first take starts. B5 opens a page with the live input to set it against."; }
             else if (r == 6) { n = "Later Parts"; fmt(value, size, "%s", set.layer ? "Layer" : "Replace"); h = "Layer adds each new take on top of the Part already on the track. Replace records over it. Undo brings the last one back."; }
             else if (r == 7) { n = "Fade"; fmt(value, size, "%d%%", (int)set.fadePct); h = "When layering, the older audio stays at this level under each new pass. 100% is a plain overdub. Shift + jog changes it while recording."; }
             else if (r == 8) { n = "Tape speed"; fmt(value, size, "%s%d%%", tapeSpeed < 0 ? "-" : (tapeSpeed > 0 ? "+" : ""), tapeSpeed < 0 ? -tapeSpeed : tapeSpeed); h = "Plays all four tracks faster or slower, and the pitch follows, like the speed knob of a tape machine. Resets to 0 when you record."; }
@@ -1761,7 +1761,7 @@ void App::deviceRow(int g, int r, char* name, char* value, char* help, int size)
                 const uint32_t rate = hal.sampleRate() ? hal.sampleRate() : 44100;
                 const int t10 = (int)((int64_t)latencyFrames * 10000 / (int64_t)rate);
                 fmt(value, size, "%d.%d ms", t10 / 10, t10 % 10);
-                h = "How late line and mic recordings arrive. B1 measures it with a cable from output to line input. Jog sets it by hand.";
+                h = "How late line and mic recordings arrive. B6 measures it with a cable from output to line input. Jog sets it by hand.";
             }
             break;
         case 6:
@@ -2396,7 +2396,7 @@ void App::soundLoad()
 }
 
 //--------------------------------------------------------------------------------------------
-// Input latency: Config, Four-Track, Input latency, B1 Calibrate
+// Input latency: Config, Four-Track, Input latency, B6 Measure
 
 bool App::calibrateAllowed() const
 {
