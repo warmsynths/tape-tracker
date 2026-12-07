@@ -220,13 +220,50 @@ int App::roleCurrentChord(uint8_t* out) const
     return chords.lastChord(out);
 }
 
+int App::chordEvAt(uint32_t frame) const
+{
+    if (chordEvCount == 0) return -1;
+    if (session.loopFrames() == 0) return chordEvCount - 1;
+    const uint32_t pos = frame % session.loopFrames();
+    int idx = chordEvCount - 1; // before the first change: the last chord is still ringing from the end of the loop
+    for (int i = 0; i < chordEvCount; i++) if (chordEv[i].frame <= pos) idx = i;
+    return idx;
+}
+
+// The recorded chord progression (chordEv), as a thin strip of coloured blocks over one loop, with
+// a playhead tick. Shares the Home/Harmony hue convention: Home mint, Away sky, Tension orange.
+void App::drawChordStrip(Pen& p, int x, int y, int w, int h, uint32_t nowFrame)
+{
+    static const int famHue[3] = { 2, 3, 0 };
+    p.round(x, y, w, h, pal.panel, h / 2 < 8 ? h / 2 : 8);
+    const uint32_t loop = session.loopFrames();
+    if (chordEvCount == 0 || loop == 0 || w <= 0) return;
+    for (int i = 0; i < chordEvCount; i++)
+    {
+        const uint32_t start = chordEv[i].frame;
+        const uint32_t end = (i + 1 < chordEvCount) ? chordEv[i + 1].frame : loop;
+        if (end <= start) continue;
+        const int sx = x + (int)((uint64_t)start * w / loop);
+        const int ex = x + (int)((uint64_t)end * w / loop);
+        const int bw = (ex - sx - 2) > 1 ? (ex - sx - 2) : 1;
+        const int fam = (int)chords.family(chordEv[i].pad);
+        char name[16];
+        chords.label(chordEv[i].pad, name, sizeof name);
+        p.round(sx + 1, y, bw, h, pal.tL[famHue[fam < 0 || fam > 2 ? 0 : fam]], h / 2 < 6 ? h / 2 : 6);
+        if (bw > 22) p.text(sx + 6, y + (h - 14) / 2, name, F12, pal.text);
+    }
+    const uint32_t pos = nowFrame % loop;
+    const int hx = x + (int)((uint64_t)pos * w / loop);
+    p.rect(hx, y - 2, 2, h + 4, pal.text);
+}
+
 void App::chordEventsWrite(const char* name)
 {
     char path[64];
     fmt(path, sizeof path, "Projects/%s.crd", name);
     if (chordEvCount == 0) return;
-    uint8_t b[8 + kMaxChordEvents * 11];
-    b[0] = 'C'; b[1] = 'R'; b[2] = '0'; b[3] = '1';
+    uint8_t b[8 + kMaxChordEvents * 12];
+    b[0] = 'C'; b[1] = 'R'; b[2] = '0'; b[3] = '2'; // v2 adds the pad (for the chord strip's name/family)
     b[4] = (uint8_t)chordEvCount; b[5] = b[6] = b[7] = 0;
     int o = 8;
     for (int i = 0; i < chordEvCount; i++)
@@ -235,6 +272,7 @@ void App::chordEventsWrite(const char* name)
         b[o++] = (uint8_t)(e.frame & 255); b[o++] = (uint8_t)((e.frame >> 8) & 255); b[o++] = (uint8_t)((e.frame >> 16) & 255); b[o++] = (uint8_t)((e.frame >> 24) & 255);
         b[o++] = e.count;
         for (int k = 0; k < kMaxChordNotes && k < 6; k++) b[o++] = e.notes[k];
+        b[o++] = e.pad;
     }
     hal.fileWrite(path, b, (uint32_t)o, false);
 }
@@ -244,19 +282,20 @@ void App::chordEventsRead(const char* name)
     chordEvCount = 0;
     char path[64];
     fmt(path, sizeof path, "Projects/%s.crd", name);
-    uint8_t b[8 + kMaxChordEvents * 11];
+    uint8_t b[8 + kMaxChordEvents * 12];
     const uint32_t size = hal.fileSize(path);
     if (size < 8 || size > sizeof b || hal.fileRead(path, 0, b, size) != size) return;
-    if (b[0] != 'C' || b[1] != 'R' || b[2] != '0' || b[3] != '1') return;
+    if (b[0] != 'C' || b[1] != 'R' || b[2] != '0' || b[3] != '2') return; // older CR01 files have no pad: dropped rather than mislabelled
     const int n = b[4] > kMaxChordEvents ? kMaxChordEvents : b[4];
     int o = 8;
-    for (int i = 0; i < n && o + 11 <= (int)size; i++)
+    for (int i = 0; i < n && o + 12 <= (int)size; i++)
     {
         ChordEv& e = chordEv[i];
         e.frame = (uint32_t)b[o] | ((uint32_t)b[o + 1] << 8) | ((uint32_t)b[o + 2] << 16) | ((uint32_t)b[o + 3] << 24);
         e.count = b[o + 4] > kMaxChordNotes ? (uint8_t)kMaxChordNotes : b[o + 4];
         for (int k = 0; k < 6; k++) e.notes[k] = b[o + 5 + k];
-        o += 11;
+        e.pad = b[o + 11];
+        o += 12;
         chordEvCount = i + 1;
     }
 }

@@ -1897,9 +1897,20 @@ void App::drawPlayView(Pen& p)
         case 3: p.dot(19, 43, 5, pal.sel); break;
         default: p.rect(14, 38, 10, 10, pal.text); break;
     }
+    const int sel = session.selected();
+    const Lane& L = model.lane[sel];
+    const TrackRole selRole = selectedRole();
+    // Bloom's chord strip: when this track is Bass, Melody, or the Chords track itself, and a
+    // progression has been recorded, the plain bar ruler becomes the recorded chords, coloured by
+    // family, with a now/next readout in place of the ordinary status note.
+    const bool chordAware = chordEvCount > 0 && model.loopFrames > 0 &&
+        (selRole == TrackRole::Bass || selRole == TrackRole::Melody || selRole == TrackRole::Chords);
     p.text(32, 36, model.status, F14, model.statusKind == 2 ? pal.rec : pal.text);
-    if (model.statusNote[0] != 0) p.text(174, 36, model.statusNote, F12, pal.dim);
-    if (model.loopFrames > 0 && model.barCount > 0)
+    if (!chordAware && model.statusNote[0] != 0) p.text(174, 36, model.statusNote, F12, pal.dim);
+    // The strip takes the ordinary status-note/bar-ruler row: each block is the chord's own name,
+    // the playhead tick shows which one is sounding now, so no separate "now" readout is needed.
+    if (chordAware) drawChordStrip(p, 170, 34, 600, 14, model.posFrames);
+    else if (model.loopFrames > 0 && model.barCount > 0)
     {
         for (int b = 0; b < model.barCount; b++)
         {
@@ -1911,8 +1922,6 @@ void App::drawPlayView(Pen& p)
         }
     }
     p.text(720 + (64 - p.width(model.pos, F14B)) / 2, 11, model.pos, F14B, pal.text);
-    const int sel = session.selected();
-    const Lane& L = model.lane[sel];
     const int ly = 58, lh = 80, wx = 170, ww = 600;
     const uint32_t tdk = pal.tD[sel & 3], tlt = pal.tL[sel & 3];
     p.card(14, ly, 772, lh, tlt);

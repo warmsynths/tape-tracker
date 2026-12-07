@@ -542,6 +542,7 @@ void App::chordSteer(int p)
         e.frame = m == FourTrackSession::Mode::RecordingFirst ? (hal.recordLength() > takeOffset ? hal.recordLength() - takeOffset : 0) : hal.playerPosition();
         e.count = (uint8_t)count;
         for (int i = 0; i < count; i++) e.notes[i] = n[i];
+        e.pad = (uint8_t)p;
     }
     fmt(noteHint, sizeof noteHint, "Following %s. Shift + a chord pad changes it; nothing is played or recorded.", lastChordName);
     refresh(true);
@@ -616,6 +617,7 @@ void App::chordPad(int p, bool down, int velocity)
                 e.frame = m == FourTrackSession::Mode::RecordingFirst ? (hal.recordLength() > takeOffset ? hal.recordLength() - takeOffset : 0) : hal.playerPosition();
                 e.count = (uint8_t)count;
                 for (int i = 0; i < count; i++) e.notes[i] = n[i];
+                e.pad = (uint8_t)p;
             }
         }
         const bool chord = pi.role == Role::Chord;

@@ -224,12 +224,16 @@ class App
     int roleLight(int p) const;
     // The chord changes recorded with a Chords take (the chord track): Bass and Melody follow them
     static constexpr int kMaxChordEvents = 64;
-    struct ChordEv { uint32_t frame; uint8_t count; uint8_t notes[kMaxChordNotes]; };
+    // `pad` is the chord pad that was played (Chords::info/label/family all key off it), so the
+    // strip can show the same name and family the live engine would have shown at the time.
+    struct ChordEv { uint32_t frame; uint8_t count; uint8_t notes[kMaxChordNotes]; uint8_t pad; };
     ChordEv chordEv[kMaxChordEvents] = {};
     int chordEvCount = 0;
     int roleCurrentChord(uint8_t* out) const;
     void chordEventsWrite(const char* name);
     void chordEventsRead(const char* name);
+    int chordEvAt(uint32_t frame) const; // the event sounding at `frame`, or -1 if none has been recorded yet
+    void drawChordStrip(class Pen& p, int x, int y, int w, int h, uint32_t nowFrame); // the recorded progression, as coloured blocks
     void drawRole(class Pen& p);
     void drawRoleSound(class Pen& p);
     void drawRolePad(class Pen& p, int pad, int px, int py, int pw, int ph);
