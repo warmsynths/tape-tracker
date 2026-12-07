@@ -112,6 +112,7 @@ class Painter
     void laneGeom(int i, int& y, int& h) const; // legacy (focus/strip) geometry
     void columns(const Lane& L, int x, int y, int h, int cols, uint32_t color);
     void drawTop();
+    void drawTopOverlay(); // Bloom: the grid lines, loop bounds and start/end tabs that sit over the lanes
     void drawRuler(int x0, int w, int y, int h, int bars);
     void drawLane(int index);
     void drawLaneRow(int index);    // Bloom: the shared-timeline row
@@ -184,9 +185,21 @@ void Painter::drawTop()
         return;
     }
 
-    // ---- Bloom: the ruler card and the grid lines over the lane area, drawn once ----
+    // ---- Bloom: the ruler card, drawn once (the grid lines, loop bounds and start/end tabs
+    // that sit OVER the lane area are drawn after the lanes themselves, in drawTopOverlay) ----
     card(kTX, 42, kTW, 26, pal.panel);
     drawRuler(kX0, kXW, kRulerY, kRulerH, v.barCount > 0 ? v.barCount : 4);
+}
+
+// Bloom: the bar/beat grid over the lanes, the loop-bounds lines and the start/end tabs. These
+// sit visually on top of the four lane rows (the frames draw them last, after the tracks), so
+// this runs as layer 0's last stage, after drawLane has drawn all four rows - drawing them from
+// drawTop instead (stage 0, before the lanes) left every one of them painted over by each lane's
+// opaque fill: pixel-sampling a lane's background showed the grid's alpha-blended tick lines
+// missing entirely, and the "start"/"end" tabs cut off a few pixels in, under track 1's row.
+void Painter::drawTopOverlay()
+{
+    if (v.focusLane >= 0) return; // the legacy layout has no shared-timeline grid or loop tabs
 
     const int bars = v.barCount > 0 ? v.barCount : 4;
     for (int st = 4; st < bars * 16; st += 4)
@@ -716,7 +729,7 @@ int layerStages(int layer)
 {
     switch (layer)
     {
-        case 0: return 5;
+        case 0: return 6;
         case 2:
         case 3: return 2;
         default: return 1;
@@ -731,6 +744,7 @@ void drawLayer(int layer, int stage, const View& view, const Palette& palette, G
         case 0:
             if (stage == 0) p.drawTop();
             else if (stage >= 1 && stage <= 4) p.drawLane(stage - 1);
+            else p.drawTopOverlay(); // stage 5: drawn last, so it sits on top of all four lanes
             break;
         case 1:
             p.drawDynamic();

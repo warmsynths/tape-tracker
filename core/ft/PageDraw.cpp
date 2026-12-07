@@ -1897,7 +1897,7 @@ void App::drawChords(Pen& p)
     for (int pad = 0; pad < 48; pad++)
     {
         const int col = pad % 12, row = pad / 12;
-        drawChordPad(p, pad, kPadX[col], kPadY[row], 57, kPadH[row] - 4);
+        drawChordPad(p, pad, kPadX[col], kPadY[row], 57, kPadH[row]); // full 58px tall, as kPadY's own pitch assumes (a stale "- 4" here used to shrink every pad 4px short and widen every row gap by 4px past the frames' 6/10/6)
     }
     p.text(16, 412, "Left hand: chords on rows 1 and 2, notes below. Right hand: hold a modifier (double-tap latches), tap a style.", F12, pal.dim);
     const char* l[8] = { "Play", "Rec", "Harmony", "Sound", "Sets", "", padsChords ? "Pads: on" : "Pads: off", "Back" };
@@ -1907,8 +1907,18 @@ void App::drawChords(Pen& p)
 // 6.4 Play view: the selected Part's lane, the other tracks in one line, and the chord pads
 void App::drawPlayView(Pen& p)
 {
-    static const int px[12] = { 14, 77, 139, 202, 264, 327, 389, 452, 536, 599, 661, 724 };
-    static const int py[4] = { 172, 230, 298, 350 };
+    // 65 px pitch (59 wide, 6 apart): the frames' own 63-pitch pad grid widened the row-label-free
+    // way, kept within this screen's existing right edge. This used to be a 63-wide pad at roughly
+    // the same pitch (62 or 63) - touching, even overlapping by 1px in places - confirmed by
+    // pixel-sampling a row of it; same for the 0px gaps the old py/ph pitch left between rows 0-1
+    // and 2-3 (only row 1-2 had the frames' extra note-row gap).
+    // kept inside the same 172-402 band the screen already budgets for this grid (the shared
+    // sentence/hint line below it is fixed at y 378, and this grid sits alongside the big lane
+    // card and the other-tracks row above it, so there is no room to grow past 402 the way the
+    // frames' own, more spacious T2/C1 grids do) - 10px to split across 3 row gaps instead of the
+    // frames' 6/10/6, still a real flat band at each, not the 0px the old py/ph pitch left.
+    static const int px[12] = { 14, 79, 144, 209, 274, 339, 404, 469, 534, 599, 664, 729 };
+    static const int py[4] = { 172, 233, 295, 350 };
     static const int ph[4] = { 58, 58, 52, 52 };
     // The top bar and a plain bar ruler at its own 170/600, not Home's new shared-timeline one
     // (Home's stage0 now draws that timeline's grid and loop tabs, which do not apply here).
@@ -2018,24 +2028,32 @@ void App::drawPlayView(Pen& p)
     const bool roleMap = role == TrackRole::Bass || role == TrackRole::Melody || role == TrackRole::Drums;
     if (roleMap)
     {
-        // the role's own pad map: row labels at the left, 57 px pads (design 6.5)
-        static const int rx[12] = { 84, 141, 197, 254, 311, 367, 424, 481, 559, 616, 673, 729 };
-        static const int ry[4] = { 172, 224, 276, 338 };
+        // the role's own pad map: row labels at the left, pads 6 px apart both ways (design 6.5's
+        // grid48 convention), inside the width this row-labelled layout actually has. This had
+        // (a) 57-wide columns at a 57 pitch - col 0..11 literally touching with no gap at all,
+        // confirmed by pixel-sampling a row: a hard colour-to-colour edge, not even the 1px
+        // antialiasing a true gap leaves - the same stale pitch the Chords pad grid (C1/C2) was
+        // fixed away from in a463429 but this copy of it was never updated; and (b) 52-tall rows
+        // at the same 52 pitch, leaving rows 0-1 and 1-2 touching too (confirmed the same way).
+        // Columns are narrowed from the frames' 57 px to 53 so a real 6 px gap fits in the span
+        // this screen already gives the grid (x 84 to 786, left of x 84 reserved for the row
+        // labels the frames don't draw).
+        static const int rx[12] = { 84, 143, 202, 261, 320, 379, 438, 497, 556, 615, 674, 733 };
+        constexpr int kRoleColW = 53;
+        constexpr int kRoleRowH = 46, kRoleRowY0 = 172;
+        static const int ry[4] = { kRoleRowY0, kRoleRowY0 + 52, kRoleRowY0 + 104, kRoleRowY0 + 160 };
         char st[40];
         fmt(st, sizeof st, "%s - %s", roleName((int)role), roleSoundName(role, roleSound[(int)role]));
         p.text(590, 148, st, F12, pal.dim);
         static const char* const labels[3][4] = { { "HIGH", "MID", "LOW", "SAFE" }, { "HIGH", "MID", "LOW", "SAFE" }, { "HIP-HOP", "DANCE", "LIVE", "REPEAT" } };
         const int li = role == TrackRole::Bass ? 0 : role == TrackRole::Melody ? 1 : 2;
-        for (int r = 0; r < 4; r++) p.text(14, ry[r] + 20, labels[li][r], F12, pal.dim);
-        // The hand divider used to sit at x 534, inside column 7's own cell (481 to 538), so the pad's
-        // fill painted over it and it never showed; move it into the actual gap before the right hand.
-        p.rect(547, 172, 1, 218, pal.frame);
-        // Each cell is 57 x 52, but the pad itself is inset 3px from its cell so a real gap of the
-        // panel background shows between pads (the grid48 convention, Bloom.dc.html roleRec()): at
-        // this size plain 1-2px insets get eaten by antialiasing the way the chord strip's did.
-        const int padGap = 3;
-        for (int pad = 0; pad < 48; pad++)
-            drawRolePad(p, pad, rx[pad % 12] + padGap, ry[pad / 12] + padGap, 57 - padGap * 2, 52 - padGap * 2);
+        for (int r = 0; r < 4; r++) p.text(14, ry[r] + 16, labels[li][r], F12, pal.dim);
+        // the divider between the note columns and the right-hand function columns: col 7 (the
+        // last note column) used to reach past the old divider's x, so it sat under the pad and
+        // was fully painted over, confirmed invisible by pixel-sampling; now centred in the real
+        // 6 px gap between col 7 and col 8.
+        p.rect((rx[7] + kRoleColW + rx[8]) / 2, kRoleRowY0, 1, ry[3] + kRoleRowH - kRoleRowY0, pal.frame);
+        for (int pad = 0; pad < 48; pad++) drawRolePad(p, pad, rx[pad % 12], ry[pad / 12], kRoleColW, kRoleRowH);
     }
     else
     {
@@ -2045,8 +2063,8 @@ void App::drawPlayView(Pen& p)
             p.text(670, 148, lastFamily == 2 ? "Tension" : lastFamily == 1 ? "Away" : "Home", F12, pal.dim);
         }
         else p.text(590, 148, "Play a chord", F12, pal.dim);
-        p.rect(524, 172, 1, 230, pal.frame);
-        for (int pad = 0; pad < 48; pad++) drawChordPad(p, pad, px[pad % 12], py[pad / 12], 63, ph[pad / 12]);
+        p.rect((px[7] + 59 + px[8]) / 2, 172, 1, py[3] + ph[3] - 172, pal.frame);
+        for (int pad = 0; pad < 48; pad++) drawChordPad(p, pad, px[pad % 12], py[pad / 12], 59, ph[pad / 12]);
     }
     drawLayer(2, 0, model, pal, p.g);
     drawLayer(2, 1, model, pal, p.g);
