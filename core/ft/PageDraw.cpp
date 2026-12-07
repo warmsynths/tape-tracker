@@ -527,14 +527,25 @@ void App::drawLoad(Pen& p)
         p.text(494, 309, b, F14, pal.text);
     }
     else p.text(494, 309, "-", F14, pal.text);
+    const int usedPx = (ldCard && totalBytes > 0) ? (int)((uint64_t)usedBytes * 292 / totalBytes) : 0;
     p.rect(494, 334, 292, 6, pal.track);
-    if (ldCard && totalBytes > 0) p.rect(494, 334, (int)((uint64_t)usedBytes * 292 / totalBytes), 6, pal.text);
+    if (usedPx > 0) p.rect(494, 334, usedPx, 6, pal.text);
+    bool doesNotFit = false;
     if (ldCard && haveFile && ldChannels[ldSel] != 0)
     {
         PadSample was;
         const uint32_t freed = hal.padSample(ldSlot, was) ? was.bytes : 0;
         const uint32_t need = ldMs[ldSel] * 88u;
         const int64_t left = (int64_t)totalBytes - (int64_t)usedBytes + (int64_t)freed - (int64_t)need;
+        doesNotFit = left < 0;
+        // the memory this file would add, right after the current usage: apricot if it overflows the bar, else the meter tint
+        if (totalBytes > 0 && need > 0)
+        {
+            int needPx = (int)((uint64_t)need * 292 / totalBytes);
+            if (needPx < 2) needPx = 2;
+            if (usedPx + needPx > 292) needPx = 292 - usedPx;
+            if (needPx > 0) p.rect(494 + usedPx, 334, needPx, 6, doesNotFit ? pal.warn : pal.meter);
+        }
         if (left >= 0) { tenthsMb(l1, sizeof l1, (uint32_t)left); fmt(b, sizeof b, "After loading: %s MB", l1); p.text(494, 349, b, F12, pal.dim); }
         else p.text(494, 349, "Does not fit", F12, pal.warn);
     }
@@ -544,6 +555,7 @@ void App::drawLoad(Pen& p)
     const char* l[8] = { "Load", "", "Up folder", "Load next", "", "To track", "", "Back" };
     uint8_t dim = 1u << 5;
     if (!haveFile) dim |= (1u << 0) | (1u << 1) | (1u << 3);
+    if (doesNotFit) dim |= (1u << 0) | (1u << 3); // A2: "Load goes dim" when the file does not fit
     p.buttons(l, ldPreviewing ? 2 : 0, -1, dim);
     p.glyph(3, 116, 455, pal.meter);
     p.text(135, 453, "Hear", F14B, (dim >> 1) & 1 ? pal.dim : (ldPreviewing ? pal.meter : pal.text));
@@ -715,10 +727,15 @@ void App::drawDevice(Pen& p)
     char name[100], val[100], help[100];
     const int rows = deviceRowCount(dvGroup);
     char focusName[80] = "", focusHelp[100] = "";
+    // Four-Track (10 rows, the longest group) must still land above the divider at y=376: at the
+    // group list's own 34px pitch the 10th row's text ran past the divider into the sentence below
+    // it (a real overlap, not just tight spacing), so content rows use a slightly tighter pitch than
+    // the group sidebar's; 31px keeps every group, including the longest, inside y=64..376.
+    const int rowPitch = 31;
     for (int r = 0; r < rows; r++)
     {
         deviceRow(dvGroup, r, name, val, help, 100);
-        const int y = 64 + r * 34;
+        const int y = 64 + r * rowPitch;
         const bool focus = dvRows && r == dvRow;
         if (focus) p.round(208, y, 584, 32, mixColor(pal.bg, pal.text, 12), 14);
         p.text(216, y + 8, name, focus ? F14B : F14, pal.text);
