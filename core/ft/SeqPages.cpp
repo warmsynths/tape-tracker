@@ -670,14 +670,16 @@ void App::drawSeqImpl(Pen& p, int mode)
     }
     if (sq.extras)
     {
-        // the extra voices stand in for the first-bar words below the grid
+        // the extra voices stand in for the first-bar words below the grid. Sized (and started) so
+        // all 3 rows clear the two-line footer below (was 328 + i * 34 at height 30, which put the
+        // third row's name, "Hat alt" or similar, directly on top of the footer's first line).
         for (int lane = 0; lane < 4; lane++) laneRow(kPinned[lane], 102 + lane * 50, 44, sq.lane == lane);
-        p.text(16, 306, "More voices", F14B, c.text);
-        p.text(110, 308, "Up and Down scroll, Up past the first closes", F12, c.dim);
+        p.text(16, 298, "More voices", F14B, c.text);
+        p.text(110, 300, "Up and Down scroll, Up past the first closes", F12, c.dim);
         for (int i = 0; i < 3; i++)
         {
             const int voice = kExtraOrder[clampv(sq.exTop + i, 0, 11)];
-            laneRow(voice, 328 + i * 34, 30, sq.lane == 4 + i);
+            laneRow(voice, 320 + i * 24, 20, sq.lane == 4 + i);
         }
     }
     else
