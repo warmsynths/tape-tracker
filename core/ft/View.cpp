@@ -696,7 +696,9 @@ void Painter::drawPromptChoices()
         const int y0 = top + 72 + (i / kCellsPerRow) * (big ? 100 : 76);
         const bool selected = (i == P.selected);
         const uint32_t fg = selected ? pal.bg : pal.text;
-        round(x0, y0, 92, cellH, selected ? pal.text : pal.panel, 14);
+        // Unselected cells need a fill that actually shows against the panel backdrop behind them
+        // (both are pal.panel otherwise, so the "pad" disappears - only the text would be visible).
+        round(x0, y0, 92, cellH, selected ? pal.text : mixColor(pal.panel, pal.text, 10), 14);
         char n[8];
         fmt(n, sizeof(n), "%u", (unsigned)P.bars[i]);
         const int x = T(x0 + 12, y0 + 10, n, kF17Bold, fg);

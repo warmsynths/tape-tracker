@@ -127,10 +127,14 @@ void App::drawTempo(Pen& p)
     p.rect(0, 228, 800, 2, pal.text);
     p.text(14, 240, "Before the first take", F17B, pal.text);
     p.text(14, 262, "Set once per project. Free lets the first take decide the tempo.", F12, pal.dim);
+    // The overlay's own backdrop is pal.panel, so an unfocused tile or pill drawn in plain pal.panel
+    // would be invisible against it (only the focused ink-wash tile would show). A light wash over
+    // panel keeps every one of them a real, visible card at rest; the focused tile stands out more.
+    const uint32_t cellFill = mixColor(pal.panel, pal.text, 10);
     const char* freeSet[2] = { "Free", "Set" };
-    p.pills(14, 284, freeSet, 2, set_ ? 1 : 0, 70);
+    p.pills(14, 284, freeSet, 2, set_ ? 1 : 0, 70, 30, cellFill);
     const bool tempoFocus = set_ && sRow == 0;
-    p.round(166, 280, 280, 58, tempoFocus ? mixColor(pal.panel, pal.text, 14) : pal.panel, 14);
+    p.round(166, 280, 280, 58, tempoFocus ? mixColor(pal.panel, pal.text, 14) : cellFill, 14);
     if (tempoFocus) { p.ring(166, 280, 280, 58, pal.text); p.ring(167, 281, 278, 56, pal.text); }
     p.text(178, 288, "Tempo", F12, pal.dim);
     char b[24];
@@ -138,11 +142,11 @@ void App::drawTempo(Pen& p)
     else fmt(b, sizeof b, "Free");
     p.text(178, 306, b, F17B, set_ ? pal.text : pal.dim);
     static const char* const countName[5] = { "Off", "1 beat", "2 beats", "4 beats", "8 beats" };
-    p.round(462, 280, 280, 58, sRow == 1 ? mixColor(pal.panel, pal.text, 14) : pal.panel, 14);
+    p.round(462, 280, 280, 58, sRow == 1 ? mixColor(pal.panel, pal.text, 14) : cellFill, 14);
     if (sRow == 1) { p.ring(462, 280, 280, 58, pal.text); p.ring(463, 281, 278, 56, pal.text); }
     p.text(474, 288, "Count-in", F12, pal.dim);
     p.text(474, 306, countName[set.countIdx > 4 ? 4 : set.countIdx], F17B, pal.text);
-    p.round(14, 344, 197, 52, sRow == 2 ? mixColor(pal.panel, pal.text, 14) : pal.panel, 14);
+    p.round(14, 344, 197, 52, sRow == 2 ? mixColor(pal.panel, pal.text, 14) : cellFill, 14);
     if (sRow == 2) { p.ring(14, 344, 197, 52, pal.text); p.ring(15, 345, 195, 50, pal.text); }
     p.text(26, 350, "Wait for sound", F12, pal.dim);
     char w[24];
@@ -150,7 +154,7 @@ void App::drawTempo(Pen& p)
     else fmt(w, sizeof w, "Off");
     p.text(26, 368, w, F17B, pal.text);
     const bool barsOn = set_;
-    p.round(226, 344, 150, 52, set_ && sRow == 3 ? mixColor(pal.panel, pal.text, 14) : pal.panel, 14);
+    p.round(226, 344, 150, 52, set_ && sRow == 3 ? mixColor(pal.panel, pal.text, 14) : cellFill, 14);
     if (set_ && sRow == 3) { p.ring(226, 344, 150, 52, pal.text); p.ring(227, 345, 148, 50, pal.text); }
     p.text(238, 350, "Bars", F12, pal.dim);
     char bb[24];
