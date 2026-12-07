@@ -1912,14 +1912,15 @@ void App::drawPlayView(Pen& p)
     // the same pitch (62 or 63) - touching, even overlapping by 1px in places - confirmed by
     // pixel-sampling a row of it; same for the 0px gaps the old py/ph pitch left between rows 0-1
     // and 2-3 (only row 1-2 had the frames' extra note-row gap).
-    // kept inside the same 172-402 band the screen already budgets for this grid (the shared
-    // sentence/hint line below it is fixed at y 378, and this grid sits alongside the big lane
-    // card and the other-tracks row above it, so there is no room to grow past 402 the way the
-    // frames' own, more spacious T2/C1 grids do) - 10px to split across 3 row gaps instead of the
-    // frames' 6/10/6, still a real flat band at each, not the 0px the old py/ph pitch left.
+    // Rows end at y 378, the same budget the role-map grid below uses, so the grid never reaches
+    // the shared sentence/hint line fixed at y 378/400 (the old py/ph pitch ended at 402, running
+    // 24px into it - confirmed by pixel-sampling: the grid's last row and the hint text were
+    // genuinely interleaved, not just close). drawChordPad centres its own content on ph/2, so the
+    // shorter row still fits a chord name or note label at this size, the same way the role pad
+    // grid's own 46px rows already do.
     static const int px[12] = { 14, 79, 144, 209, 274, 339, 404, 469, 534, 599, 664, 729 };
-    static const int py[4] = { 172, 233, 295, 350 };
-    static const int ph[4] = { 58, 58, 52, 52 };
+    static const int py[4] = { 172, 224, 276, 332 };
+    static const int ph[4] = { 46, 46, 46, 46 };
     // The top bar and a plain bar ruler at its own 170/600, not Home's new shared-timeline one
     // (Home's stage0 now draws that timeline's grid and loop tabs, which do not apply here).
     p.topBar(model, true, "Play");
