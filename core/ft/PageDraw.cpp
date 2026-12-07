@@ -2004,8 +2004,15 @@ void App::drawPlayView(Pen& p)
         static const char* const labels[3][4] = { { "HIGH", "MID", "LOW", "SAFE" }, { "HIGH", "MID", "LOW", "SAFE" }, { "HIP-HOP", "DANCE", "LIVE", "REPEAT" } };
         const int li = role == TrackRole::Bass ? 0 : role == TrackRole::Melody ? 1 : 2;
         for (int r = 0; r < 4; r++) p.text(14, ry[r] + 20, labels[li][r], F12, pal.dim);
-        p.rect(534, 172, 1, 218, pal.frame);
-        for (int pad = 0; pad < 48; pad++) drawRolePad(p, pad, rx[pad % 12], ry[pad / 12], 57, 52);
+        // The hand divider used to sit at x 534, inside column 7's own cell (481 to 538), so the pad's
+        // fill painted over it and it never showed; move it into the actual gap before the right hand.
+        p.rect(547, 172, 1, 218, pal.frame);
+        // Each cell is 57 x 52, but the pad itself is inset 3px from its cell so a real gap of the
+        // panel background shows between pads (the grid48 convention, Bloom.dc.html roleRec()): at
+        // this size plain 1-2px insets get eaten by antialiasing the way the chord strip's did.
+        const int padGap = 3;
+        for (int pad = 0; pad < 48; pad++)
+            drawRolePad(p, pad, rx[pad % 12] + padGap, ry[pad / 12] + padGap, 57 - padGap * 2, 52 - padGap * 2);
     }
     else
     {
