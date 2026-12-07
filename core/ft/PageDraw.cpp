@@ -1534,7 +1534,9 @@ void popChoices(Pen& p, const Palette& c, const Choice* choices, int count, int 
         const bool on = i == selIndex;
         p.round(x, y, 156, 48, on ? c.text : mixColor(c.panel, c.text, 10), 14);
         const int tx0 = choices[i].dot ? x + 12 : x;
-        if (choices[i].dot) p.dot(x + 23, y + 19, 5, c.rec);
+        // the frames' red dot is a 10px circle at (x+18, y+19); its centre (what p.dot takes) is
+        // 5px lower than that corner, which the x side already added but the y side had not
+        if (choices[i].dot) p.dot(x + 23, y + 24, 5, c.rec);
         p.textMid(tx0, 156, y + 15, choices[i].label, F14B, on ? c.bg : c.text);
     }
 }
@@ -2066,13 +2068,18 @@ void App::drawSets(Pen& p)
         p.text(x + 16, y + 14, b, F12, pal.dim);
         if (setUsed[i])
         {
-            p.text(x + 16, y + 36, setNames[i], F17B, pal.text);
+            // the frames clip the name to a 156px box (overflow: hidden); p.text never clips, so a
+            // name wide enough (bold caps near the 13-char limit) ran past the card into the next one
+            char nmFit[16];
+            p.text(x + 16, y + 36, fitText2(p, setNames[i], F17B, 156, nmFit, sizeof nmFit), F17B, pal.text);
             char sm[64];
             setsSummary(setData[i], sm, sizeof sm);
             p.text(x + 16, y + 62, sm, F12, pal.dim);
             if (setLoaded == i)
             {
-                p.dot(x + 16, y + 86, 4, pal.marker);
+                // the frames' dot is an 8px circle at (x+16, y+86); p.dot takes a centre, so it needs
+                // its radius added on both axes, not just drawn straight from that top-left corner
+                p.dot(x + 20, y + 90, 4, pal.marker);
                 p.text(x + 30, y + 82, "in use", F12, pal.text);
             }
         }
@@ -2301,9 +2308,12 @@ void App::drawCalibrate(Pen& p)
             p.textRight(786, 150, b, F14B, pal.text);
             p.bar(16, 176, 768, 14, calPercent, pal.meter, pal.track);
             const int lit = calPercent * 10 / 100;
-            for (int i = 0; i < 10; i++) p.dot(24 + i * 26, 206, 8, i < lit ? pal.text : mixColor(pal.bg, pal.text, 15));
+            // the frames' dots are a 16px box at y 206 (a circle, so its centre - what p.dot takes - is
+            // 8px, its radius, lower); drawing the centre at 206 put the whole row 8px high, half-closing
+            // the gap under the progress bar above
+            for (int i = 0; i < 10; i++) p.dot(24 + i * 26, 214, 8, i < lit ? pal.text : mixColor(pal.bg, pal.text, 15));
             fmt(b, sizeof b, "%d of 10 clicks came back", lit);
-            p.text(290, 197, b, F14, pal.text);
+            p.text(290, 205, b, F14, pal.text);
             p.text(16, 396, "Sending a click out and timing it back in, 10 times. Keep the cable in and stay quiet.", F14B, pal.text);
             p.text(16, 418, "About 5 s. Cancel keeps the old value.", F12, pal.dim);
             l[6] = "Cancel";
@@ -2314,9 +2324,9 @@ void App::drawCalibrate(Pen& p)
         {
             p.text(16, 150, "Measured", F14B, pal.dim);
             p.bar(16, 176, 768, 14, 100, pal.meter, pal.track);
-            for (int i = 0; i < 10; i++) p.dot(24 + i * 26, 206, 8, i < calResult.count ? pal.text : mixColor(pal.bg, pal.text, 15));
+            for (int i = 0; i < 10; i++) p.dot(24 + i * 26, 214, 8, i < calResult.count ? pal.text : mixColor(pal.bg, pal.text, 15));
             fmt(b, sizeof b, "%d of 10 clicks came back", calResult.count);
-            p.text(290, 197, b, F14, pal.text);
+            p.text(290, 205, b, F14, pal.text);
             const int t10 = (int)((int64_t)calResult.frames * 10000 / (int64_t)rate);
             const int before10 = (int)((int64_t)latencyFrames * 10000 / (int64_t)rate);
             const int spread10 = (int)((int64_t)calResult.spread * 10000 / (int64_t)rate);
