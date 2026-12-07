@@ -245,12 +245,13 @@ void App::drawChordStrip(Pen& p, int x, int y, int w, int h, uint32_t nowFrame)
         if (end <= start) continue;
         const int sx = x + (int)((uint64_t)start * w / loop);
         const int ex = x + (int)((uint64_t)end * w / loop);
-        const int bw = (ex - sx - 2) > 1 ? (ex - sx - 2) : 1;
+        const int inset = 3; // a visible gap between blocks (the frames' chordRec/roleRec inset theirs 1-2px too, but at this h antialiasing eats a plain 2px gap down to nothing)
+        const int bw = (ex - sx - inset * 2) > 1 ? (ex - sx - inset * 2) : 1;
         const int fam = (int)chords.family(chordEv[i].pad);
         char name[16];
         chords.label(chordEv[i].pad, name, sizeof name);
-        p.round(sx + 1, y, bw, h, pal.tL[famHue[fam < 0 || fam > 2 ? 0 : fam]], h / 2 < 6 ? h / 2 : 6);
-        if (bw > 22) p.text(sx + 6, y + (h - 14) / 2, name, F12, pal.text);
+        p.round(sx + inset, y, bw, h, pal.tL[famHue[fam < 0 || fam > 2 ? 0 : fam]], h / 2 < 5 ? h / 2 : 5);
+        if (bw > 22) p.text(sx + inset + 4, y + (h - 14) / 2, name, F12, pal.text);
     }
     const uint32_t pos = nowFrame % loop;
     const int hx = x + (int)((uint64_t)pos * w / loop);
