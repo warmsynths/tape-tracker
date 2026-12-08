@@ -2177,7 +2177,8 @@ void App::drawSound(Pen& p)
         p.round(x, y, 122, 78, on ? pal.tL[1] : pal.panel, 14);
         if (on) { p.ring(x, y, 122, 78, pal.tD[1]); if (sndField == 0) p.ring(x + 1, y + 1, 120, 76, pal.tD[1]); }
         p.text(x + 12, y + 10, synthPreset(i).kind, F12, pal.dim);
-        p.text(x + 12, y + 25, synthPreset(i).name, F17B, pal.text);
+        char nmFit[24];
+        p.text(x + 12, y + 25, fitText2(p, synthPreset(i).name, F17B, 104, nmFit, sizeof nmFit), F17B, pal.text);
         if (art)
         {
             p.g.color(on ? pal.tD[1] : pal.wave);
