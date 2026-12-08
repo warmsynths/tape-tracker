@@ -717,6 +717,11 @@ void App::drawResample(Pen& p)
 
 //--------------------------------------------------------------------------------------------
 // C5 Device settings (Config button)
+namespace
+{
+const char* fitText2(Pen& p, const char* s, int font, int maxW, char* out, int cap);
+} // namespace
+
 void App::drawDevice(Pen& p)
 {
     heading(p, model, "Device settings", 39);
@@ -729,9 +734,13 @@ void App::drawDevice(Pen& p)
         p.text(30, y + 8, groups[g], g == dvGroup ? F14B : F14, (g == dvGroup && !dvRows) ? pal.bg : pal.text);
     }
     p.rect(200, 64, 1, 300, pal.frame);
-    char name[100], val[100], help[100];
+    // help needs real headroom: several of deviceRow's own sentences (e.g. Synth load's) run well
+    // past 100 chars, and a plain fmt() truncation at a too-small buffer cuts them off mid-word -
+    // confirmed by pixel-sampling the Theme row, whose help sentence rendered as "...Kept on the c".
+    // name and val share deviceRow's single size argument, so they grow too, though neither needs it.
+    char name[360], val[360], help[360];
     const int rows = deviceRowCount(dvGroup);
-    char focusName[80] = "", focusHelp[100] = "";
+    char focusName[80] = "", focusHelp[360] = "";
     // Four-Track (10 rows, the longest group) must still land above the divider at y=376: at the
     // group list's own 34px pitch the 10th row's text ran past the divider into the sentence below
     // it (a real overlap, not just tight spacing), so content rows use a slightly tighter pitch than
@@ -739,19 +748,32 @@ void App::drawDevice(Pen& p)
     const int rowPitch = 31;
     for (int r = 0; r < rows; r++)
     {
-        deviceRow(dvGroup, r, name, val, help, 100);
+        deviceRow(dvGroup, r, name, val, help, 360);
         const int y = 64 + r * rowPitch;
         const bool focus = dvRows && r == dvRow;
         if (focus) p.round(208, y, 584, 32, mixColor(pal.bg, pal.text, 12), 14);
         p.text(216, y + 8, name, focus ? F14B : F14, pal.text);
-        p.text(500, y + 9, val, F14, pal.text);
+        if (dvGroup == 4 && r == 3)
+        {
+            // Theme: the six palettes as small cards drawn in their own colours, the current one ringed.
+            for (int t = 0; t < kThemeCount; t++)
+            {
+                const int sx = 500 + t * 28;
+                p.round(sx, y - 1, 22, 22, themePalette(t).bg, 6);
+                if (t == set.theme) p.ring(sx - 2, y - 3, 26, 26, pal.text);
+            }
+        }
+        else p.text(500, y + 9, val, F14, pal.text);
         if (r == (dvRows ? dvRow : 0)) { fmt(focusName, sizeof focusName, "%s", name); fmt(focusHelp, sizeof focusHelp, "%s", help); }
     }
     p.rect(0, 376, 800, 1, pal.frame);
     char title[120];
     fmt(title, sizeof title, "%s - %s", focusName, groups[dvGroup]);
     p.text(14, 387, title, F17B, pal.text);
-    p.text(14, 411, focusHelp, F14, pal.text);
+    // Clipped to what the line actually has room for (786 - 14 margin), with the established
+    // ellipsis convention, rather than letting a long sentence run off the canvas edge unseen.
+    char helpClipped[140];
+    p.text(14, 411, fitText2(p, focusHelp, F14, 772, helpClipped, sizeof helpClipped), F14, pal.text);
     // Bloom's key rows: Firmware's Install stays on B1; Four-Track's Set level/Measure move to B5/B6.
     const char* l[8] = { dvGroup == 7 && fwCount > 0 ? "Install" : "", dvGroup == 8 ? "Clear peak" : "", "", "", dvGroup == 5 && dvRow == 3 ? "Set level" : "", dvGroup == 5 && dvRow == 4 ? "Measure" : "", "", "Back" };
     p.buttons(l);
