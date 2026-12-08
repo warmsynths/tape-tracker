@@ -229,8 +229,12 @@ void App::drawEditor(Pen& p)
         p.rect(20, 64, x0 - 20 > 0 ? x0 - 20 : 0, 200, pal.bg);
         p.rect(x1, 64, 780 - x1 > 0 ? 780 - x1 : 0, 200, pal.bg);
         p.g.alpha(255);
-        if (c.trimStart >= ws && c.trimStart <= ws + span) { p.rect(x0, 60, 3, 208, pal.text); p.pill(x0, 268, 46, 18, pal.text); p.textMid(x0, 46, 270, "start", F12, pal.bg); }
-        if (end >= ws && end <= ws + span) { p.rect(x1 - 3, 60, 3, 208, pal.text); p.pill(x1 - 40, 268, 40, 18, pal.text); p.textMid(x1 - 40, 40, 270, "end", F12, pal.bg); }
+        // the tab sits inside the card's own bottom edge, at y 238-256: the settings tiles start
+        // right at y 260, and the old y 268 put the tab's "start"/"end" text under them - the tile
+        // drawn afterward painted straight over it, confirmed by pixel-cropping the rendered canvas
+        // (no pill or text survived at the old position, just the tile's own label).
+        if (c.trimStart >= ws && c.trimStart <= ws + span) { p.rect(x0, 60, 3, 178, pal.text); p.pill(x0, 238, 46, 18, pal.text); p.textMid(x0, 46, 240, "start", F12, pal.bg); }
+        if (end >= ws && end <= ws + span) { p.rect(x1 - 3, 60, 3, 178, pal.text); p.pill(x1 - 40, 238, 40, 18, pal.text); p.textMid(x1 - 40, 40, 240, "end", F12, pal.bg); }
         if (c.fadeIn > 0 && c.trimStart + c.fadeIn <= ws + span && c.trimStart + c.fadeIn >= ws) p.rect(xOf(c.trimStart + c.fadeIn), 64, 2, 24, td);
         if (c.fadeOut > 0 && end > c.fadeOut && end - c.fadeOut >= ws && end - c.fadeOut <= ws + span) p.rect(xOf(end - c.fadeOut), 64, 2, 24, td);
     }
@@ -940,7 +944,7 @@ void App::drawMixer(Pen& p)
         trackLabel(mxTrack, nm, sizeof nm);
         fmt(s1, sizeof s1, "%s%s is in focus: %s. Jog changes it%s.", nm, sc.mute ? " (muted)" : "", (mxView == 0 ? names0 : names1)[mxField & 3], mxField == 0 ? "; Shift + jog moves in 0.1 dB steps" : "");
     }
-    fmt(s2, sizeof s2, "Up and Down pick the track, Left and Right the control. B5 switches between the sends and the tone controls.");
+    fmt(s2, sizeof s2, "Up and Down pick the track, Left and Right the control. B5 switches sends and tone.");
     p.text(16, 384, fitText2(p, s1, F14, 768, f1, sizeof f1), F14, c.text);
     p.text(16, 406, fitText2(p, s2, F12, 768, f1, sizeof f1), F12, c.dim);
     const char* l[8] = { "Play", "Rec", "Level", "Pan", mxView == 0 ? "Tone" : "Sends", "Effects", "Reset", "Back" };
@@ -1143,7 +1147,15 @@ void App::drawProject(Pen& p)
         p.textRight(756, y + 6, dur, F12, session.hasPart(t) ? c.text : c.dim);
     }
     char b[64];
-    if (session.bars() > 0) fmt(b, sizeof b, "%d bars - %s BPM", session.bars(), model.tempo); else fmt(b, sizeof b, "No loop yet");
+    char free_[16];
+    {
+        // the true current free space, not rsFreeBytes()'s resample-slot-overwrite figure
+        uint32_t used = 0, total = 0;
+        hal.sampleMemory(used, total);
+        const uint32_t t = (total > used ? total - used : 0) / 100000;
+        fmt(free_, sizeof free_, "%u.%u", t / 10, t % 10);
+    }
+    if (session.bars() > 0) fmt(b, sizeof b, "%d bars - %s BPM - %s MB free", session.bars(), model.tempo, free_); else fmt(b, sizeof b, "No loop yet - %s MB free", free_);
     p.text(448, 262, b, F14, c.text);
     p.text(448, 284, "Export writes a WAV of the loop, 1 to 16 repeats.", F12, c.dim);
     char s1[120], f1[120];
