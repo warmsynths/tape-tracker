@@ -596,15 +596,16 @@ void App::drawResample(Pen& p)
     p.text(32, 76, "After the lo-fi master - stereo", F12, pal.dim);
     {
         const char* t = rec ? "Recording" : saved ? "Saved" : full ? "Memory full" : "Ready";
-        const int w = p.width(t, F14B) + (rec ? 30 : 20);
+        const int w = p.width(t, F14B) + ((saved || full) ? 20 : 30);
         const int x = 388 - w - 6;
         if (saved) { p.round(x, 50, w, 22, pal.text, 11); p.textMid(x, w, 53, t, F14B, pal.bg); }
         else if (full) { p.round(x, 50, w, 22, pal.warn, 11); p.textMid(x, w, 53, t, F14B, pal.bg); }
         else
         {
+            // Ready and Recording both carry the dot in the design, not just Recording.
             p.round(x, 50, w, 22, mixColor(pal.bg, pal.text, 10), 11);
-            if (rec) { p.dot(x + 12, 61, 4, pal.rec); p.text(x + 22, 53, t, F14B, pal.text); }
-            else p.textMid(x, w, 53, t, F14B, pal.text);
+            p.dot(x + 12, 61, 4, pal.rec);
+            p.text(x + 22, 53, t, F14B, pal.text);
         }
     }
     // L/R meters, -48 to 0 dB over a 300px scale
