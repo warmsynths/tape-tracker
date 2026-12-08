@@ -1577,7 +1577,10 @@ void App::drawPopup(Pen& p)
             fmt(l1, sizeof l1, "Nothing has reached the input for 8 seconds.");
             const char* lines[2] = { l1, "Check the cable, the source and the gain." };
             popPanel(p, c, "No sound on the input", lines, 2);
-            for (int i = 0; i < 16; i++) p.round(136 + i * 26, 212, 18, 40, mixColor(c.bg, c.text, 10), 6);
+            // the frames' empty meter is meter(136, 212, 26, 0, 16, 18): 26 square cells, 16x18, 20px
+            // pitch - this drew 16 cells at 18x40 on a 26px pitch with rounded corners, more than
+            // double the real height and 10 cells short
+            for (int i = 0; i < 26; i++) p.rect(136 + i * 20, 212, 16, 18, mixColor(c.bg, c.text, 10));
             const Choice ch[2] = { { "Cancel", false }, { "Retry", false } };
             popChoices(p, c, ch, 2, 1);
             const char* l[8] = { "", "", "", "", "", "", "Cancel", "Retry" };
@@ -2239,12 +2242,21 @@ void App::drawSoundAdv(Pen& p)
     const SynthPatch& orig = synthPreset(sndPreset);
     const int rows = kSynthParams / 2; // the real synth (28 settings) has more rows than the frames'
                                        // 24-setting example; kept at the frames' row pitch (24 px)
+    // The frames mark each cluster of related rows with a bold label in the chord colour at the row's
+    // left edge (Osc 1/Filter/Amp, Filter env/LFO/Drive/Voice) - missing entirely before this, since
+    // the real 28-param layout doesn't share the mock's exact row count per group.
+    static const struct { int col, row; const char* label; } kGroups[] = {
+        { 0, 0, "Osc" }, { 0, 6, "Filter" }, { 0, 10, "Amp" },
+        { 1, 0, "Filter env" }, { 1, 4, "LFO" }, { 1, 8, "FX" }, { 1, 12, "Voice" },
+    };
     bool anyChanged = false;
     for (int i = 0; i < kSynthParams; i++)
     {
-        const int x = 16 + (i / rows) * 392, y = 50 + (i % rows) * 24;
+        const int col = i / rows, row = i % rows;
+        const int x = 16 + col * 392, y = 50 + row * 24;
         const bool focus = i == advField;
         if (focus) p.card(x - 8, y - 4, 384, 26, mixColor(pal.bg, pal.text, 10));
+        for (const auto& g : kGroups) if (g.col == col && g.row == row) { p.text(x, y, g.label, F14B, pal.tD[1]); break; }
         const bool changed = synthParamGet(orig, i) != synthParamGet(sndBase, i);
         if (changed) anyChanged = true;
         p.text(x + 88, y, synthParamName(i), F14, pal.text);
