@@ -1585,12 +1585,14 @@ void App::serviceCountIn()
     {
         hal.click(true);
         countInBeats = 1;
+        countInFlashAt = hal.millis();
     }
     const int total = set.countBeats();
     while (countInBeats <= beats && countInBeats < total)
     {
         hal.click(false);
         countInBeats++;
+        countInFlashAt = hal.millis();
     }
     if (beats >= total)
     {
@@ -1979,6 +1981,7 @@ void App::fillView()
         L.warn = false;
         L.msg1[0] = 0;
         L.msg2[0] = 0;
+        L.countInPulse = 0;
         L.hasPart = session.hasPart(t);
         L.muted = bank.cfg[t].mute;
         L.glitch = false;
@@ -2063,6 +2066,11 @@ void App::fillView()
         {
             fmt(L.msg1, sizeof(L.msg1), "Count-in");
             fmt(L.msg2, sizeof(L.msg2), "Beat %d of %d", countInBeats > set.countBeats() ? set.countBeats() : (countInBeats < 1 ? 1 : countInBeats), set.countBeats());
+            // The lane card flashes on each count-in beat and fades, the same shape as the pad
+            // lights' own flash-and-fade (serviceLights above), so a beat is as visible on the
+            // card as it is on the pads: a clear "now" to start playing, not just the click.
+            const uint32_t sinceFlash = hal.millis() - countInFlashAt;
+            L.countInPulse = sinceFlash < 220 ? (uint8_t)(100 * (220 - sinceFlash) / 220) : 0;
         }
         else if (!L.hasPart)
         {

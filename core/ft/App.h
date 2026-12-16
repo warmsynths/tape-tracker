@@ -815,6 +815,7 @@ class App
     uint32_t tailWant = 0;       // how many frames of tail to record
     uint32_t countInStart = 0;
     int countInBeats = 0;
+    uint32_t countInFlashAt = 0; // millis of the last count-in beat, for the lane card's beat pulse
     bool replaceConfirmed = false;
     int lastClickBeat = -1;
 

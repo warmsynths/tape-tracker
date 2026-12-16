@@ -20,6 +20,7 @@ struct Lane
     bool selected;
     bool glitch;
     bool active; // being recorded or armed
+    uint8_t countInPulse; // 0..100: how bright the count-in beat flash on this lane's card is right now, 0 when none
     uint8_t waveCount;
     uint8_t wave[120]; // 0..255 height of each waveform column
     uint8_t meter;     // 0..100

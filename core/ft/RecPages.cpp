@@ -267,8 +267,16 @@ void App::drawReady(Pen& p)
     p.topBar(model, true, "Record");
     // the track
     const int x = 16, y = 44;
-    p.card(x, y, 372, 352, tl);
-    if (busy) { p.ring(x, y, 372, 352, td); p.ring(x + 1, y + 1, 370, 350, td); }
+    const Lane& preL = model.lane[t];
+    // A count-in beat flashes the card toward the track colour and fades, matching the pad
+    // lights' own flash-and-fade, so the beat is as visible here as it is on the pads.
+    p.card(x, y, 372, 352, preL.countInPulse > 0 ? mixColor(tl, td, preL.countInPulse * 2 / 5) : tl);
+    if (busy)
+    {
+        const uint32_t ringColor = preL.countInPulse > 0 ? mixColor(td, c.text, preL.countInPulse) : td;
+        p.ring(x, y, 372, 352, ringColor);
+        p.ring(x + 1, y + 1, 370, 350, ringColor);
+    }
     p.dot(x + 30, y + 30, 14, td);
     { char n[2] = { (char)('1' + t), 0 }; p.textMid(x + 16, 28, y + 21, n, F14B, c.bg); }
     char name[24];

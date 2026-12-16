@@ -1996,8 +1996,16 @@ void App::drawPlayView(Pen& p)
     p.text(720 + (64 - p.width(model.pos, F14B)) / 2, 11, model.pos, F14B, pal.text);
     const int ly = 58, lh = 80, wx = 170, ww = 600;
     const uint32_t tdk = pal.tD[sel & 3], tlt = pal.tL[sel & 3];
-    p.card(14, ly, 772, lh, tlt);
+    // A count-in beat flashes the card toward the track's own darker tint and fades, matching the
+    // pad lights' flash-and-fade so the beat is as visible here as it is on the pads.
+    p.card(14, ly, 772, lh, L.countInPulse > 0 ? mixColor(tlt, tdk, L.countInPulse * 2 / 5) : tlt);
     if (L.active) { p.ring(14, ly, 772, lh, tdk); p.ring(15, ly + 1, 770, lh - 2, tdk); }
+    else if (L.countInPulse > 0)
+    {
+        const uint32_t ringColor = mixColor(tlt, tdk, L.countInPulse);
+        p.ring(14, ly, 772, lh, ringColor);
+        p.ring(15, ly + 1, 770, lh - 2, ringColor);
+    }
     char b[16];
     fmt(b, sizeof b, "%d", sel + 1);
     p.dot(32, ly + 20, 11, tdk);
