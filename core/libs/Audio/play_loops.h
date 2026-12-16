@@ -3,6 +3,7 @@
 
 #include "AudioStream.h"
 #include "dsp/Dsp.h"
+#include "interruptsControl.h"
 
 // Plays up to four mono 16-bit regions of memory as looping tracks that share one loop length
 // and one position, so they stay in sync. The tracks go through the shared four-track renderer
@@ -33,10 +34,10 @@ class AudioPlayLoops : public AudioStream
     // Plays only frames start to end of the loop, over and over (positions stay those of the whole loop); 0, 0 plays it all
     void setRegion(uint32_t start, uint32_t end)
     {
-        AudioNoInterrupts();
+        DISABLE_AUDIO_INTERRUPTS();
         if (end > start + 256 && end <= loopLength) { regionStart = start; regionEnd = end; if (currentPosition < start || currentPosition >= end) currentPosition = start; }
         else { regionStart = 0; regionEnd = 0; }
-        AudioInterrupts();
+        ENABLE_AUDIO_INTERRUPTS();
     }
     bool isPlaying() const { return playing; }
 
