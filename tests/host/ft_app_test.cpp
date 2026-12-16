@@ -198,7 +198,14 @@ struct FakeHal : Hal
     float lastCutoff = 0;
     void synthSetPatch(const SynthPatch& p) override { patches++; lastCutoff = p.cutoff; }
     int vmin = 127, vmax = 0;
-    void synthNote(int note, int vel, bool on) override { notesOn += on ? 1 : -1; noteEvents++; if (on) { lastNote = note; if (vel < vmin) vmin = vel; if (vel > vmax) vmax = vel; } }
+    struct NoteOnLogEntry { uint32_t atMs; int note; };
+    std::vector<NoteOnLogEntry> noteOnLog;
+    bool logNoteOns = false;
+    void synthNote(int note, int vel, bool on) override
+    {
+        notesOn += on ? 1 : -1; noteEvents++;
+        if (on) { lastNote = note; if (vel < vmin) vmin = vel; if (vel > vmax) vmax = vel; if (logNoteOns) noteOnLog.push_back({ nowMs, note }); }
+    }
     void synthAllOff() override { notesOn = 0; }
     int drumHits = 0, lastDrum = -1, kitSet = -1;
     seq::Pattern seqStore[seq::kSlots];
@@ -1405,6 +1412,51 @@ int main()
         CHECK(hal.noteEvents == before + 1 && hal.lastNote % 12 != 0, "Root now follows the chosen chord");
         app.pad(8, false);
     }
+    {   // Arp play styles actually stagger notes over time, instead of sounding a block chord
+        FakeHal hal;
+        hal.setDefaults = true;
+        App app(hal, palette());
+        app.enter();
+        app.key(kRec);
+        CHECK(app.screen() == Screen::Role, "Rec on an empty track opens the role choice");
+        app.key(kB1); // Chords role: applyRole() turns padsChords on right away
+        CHECK(app.screen() == Screen::RoleSound, "Chords opens its sound list next, padsChords is already on");
+        // Row 3 (0-based index 2), right-hand column 4: Style index 3 = Arp up (see Chords::info)
+        app.pad(24 + 11, true); app.pad(24 + 11, false);
+        hal.logNoteOns = true;
+        app.pad(0, true); // hold the tonic chord
+        hal.advance(app, FakeHal::kRate * 2); // 2 seconds
+        app.pad(0, false);
+        hal.logNoteOns = false;
+        CHECK(hal.noteOnLog.size() >= 4, "Arp up fires several notes over 2 seconds, not one block chord");
+        CHECK(hal.noteOnLog.size() < 2 || hal.noteOnLog.back().atMs > hal.noteOnLog.front().atMs + 100,
+              "the arp's notes are spread out over time, not all fired at once");
+    }
+    {   // A modifier reaches a chord that is already arpeggiating, not just the next chord pressed
+        FakeHal hal;
+        hal.setDefaults = true;
+        App app(hal, palette());
+        app.enter();
+        app.key(kRec);
+        app.key(kB1); // Chords role
+        app.pad(24 + 11, true); app.pad(24 + 11, false); // Arp up
+        hal.logNoteOns = true;
+        app.pad(13, true); // ii as a triad: Dm
+        hal.advance(app, FakeHal::kRate * 4 / 10); // 400 ms: a couple of steps on the unmodified chord
+        const size_t beforeMod = hal.noteOnLog.size();
+        uint32_t beforeClasses = 0;
+        for (size_t i = 0; i < beforeMod; i++) beforeClasses |= 1u << (hal.noteOnLog[i].note % 12);
+        app.pad(20, true); app.pad(20, false); // maj7, latched while the chord is still sounding
+        hal.advance(app, FakeHal::kRate * 8 / 10); // 800 ms: a couple more steps
+        app.pad(13, false);
+        hal.logNoteOns = false;
+        uint32_t afterClasses = 0;
+        for (size_t i = beforeMod; i < hal.noteOnLog.size(); i++) afterClasses |= 1u << (hal.noteOnLog[i].note % 12);
+        CHECK(beforeMod >= 2, "the arp is running before the modifier is applied");
+        CHECK(hal.noteOnLog.size() > beforeMod + 1, "the arp keeps running after the modifier is applied");
+        CHECK(afterClasses != beforeClasses,
+              "maj7 latched mid-arp changes the pitches the arp steps through, not just the next chord pressed");
+    }
     {   // the drum sequencer: reached from the Drums role card and Shift + Pattern, edited on the pads, a beat from the library
         FakeHal hal;
         hal.setDefaults = true;
@@ -1700,25 +1752,29 @@ int main()
         CHECK(hal.padsOn == 1, "with chord pads off, the pads are the normal pads again");
         app.pad(3, false);
     }
-    {   // the right hand: modifiers held and latched, octave, Hold
+    {   // the right hand: modifiers latch on a tap (the same as Style, Oct - / +, and Hold on the
+        // same grid), octave, Hold
         FakeHal hal;
         App app(hal, palette());
         app.enter();
         app.key(kNote);
-        app.pad(20, true); // maj7 held
+        app.pad(20, true); app.pad(20, false); // maj7: a tap latches it
         CHECK(hal.notesOn == 0, "a modifier makes no sound");
         app.pad(13, true); // ii as a triad becomes DmM7
-        CHECK(hal.notesOn == 4 && hal.lastNote == 61, "maj7 held: ii plays DmM7");
-        app.pad(13, false); app.pad(20, false);
-        app.pad(13, true);
-        CHECK(hal.notesOn == 3 && hal.lastNote == 57, "released: back to Dm");
+        CHECK(hal.notesOn == 4 && hal.lastNote == 61, "maj7 latched: ii plays DmM7");
         app.pad(13, false);
-        // a double tap latches a modifier
-        app.pad(8, true); app.pad(8, false); app.pad(8, true); app.pad(8, false); // sus2
+        app.pad(13, true);
+        CHECK(hal.notesOn == 4 && hal.lastNote == 61, "still latched on a fresh press: DmM7 again");
+        app.pad(13, false);
+        app.pad(20, true); app.pad(20, false); // tapped again: the latch is gone
+        app.pad(13, true);
+        CHECK(hal.notesOn == 3 && hal.lastNote == 57, "tapped again: back to Dm");
+        app.pad(13, false);
+        app.pad(8, true); app.pad(8, false); // sus2: one tap latches it
         app.pad(12, true);
         CHECK(hal.lastNote == 55 && hal.notesOn == 3, "latched sus2: C D G");
         app.pad(12, false);
-        app.pad(8, true); app.pad(8, false); // one tap lets it go
+        app.pad(8, true); app.pad(8, false); // tapped again: the latch is gone
         app.pad(12, true);
         CHECK(hal.lastNote == 55 && hal.notesOn == 3, "tapped again: the latch is gone");
         app.pad(12, false);

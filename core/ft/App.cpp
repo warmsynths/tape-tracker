@@ -435,6 +435,24 @@ void App::stopArp()
     arpPad = -1;
 }
 
+// A modifier or octave changed while a chord is arpeggiating: recompute that chord's notes under
+// the new modifiers and update the sequence the arp steps through. Timing (arpStep, arpDue, the
+// currently-sounding note) is untouched, so this takes effect on the next step, not as a click or
+// a restart - previously a modifier only ever reached the next chord you pressed, never one
+// already sounding.
+void App::refreshArp()
+{
+    if (arpPad < 0) return;
+    uint8_t n[kMaxChordNotes];
+    const int count = chords.notes(arpPad, n);
+    if (count == 0) return;
+    const int len = Chords::arpSequence(n, count, chords.cfg.playStyle, chords.cfg.arpRange, arpSeq, 24);
+    if (len == 0) return;
+    arpLen = len;
+    for (int i = 0; i < count && i < kMaxChordNotes; i++) heldNote[arpPad][i] = n[i];
+    heldCount[arpPad] = (uint8_t)count;
+}
+
 void App::startArp(int p, const uint8_t* chord, int count, int velocity)
 {
     stopArp();
@@ -518,13 +536,7 @@ void App::releaseLatched()
     for (int p = 0; p < 48; p++) if (latched[p]) releasePad(p);
 }
 
-void App::updateMods()
-{
-    uint8_t groupsHeld = 0;
-    for (int b = 0; b < kMods; b++)
-        if ((heldMods >> b) & 1) groupsHeld |= Chords::groupOf((uint8_t)(1u << b));
-    chords.mods = (uint8_t)(heldMods | (latchedMods & ~groupsHeld));
-}
+void App::updateMods() { chords.mods = latchedMods; }
 
 // Choose the chord that Bass and Melody follow, silently: nothing is played, so nothing reaches the take
 void App::chordSteer(int p)
@@ -563,37 +575,26 @@ void App::chordPad(int p, bool down, int velocity)
             hitAt[p] = now;
             if (pi.role == Role::Mod)
             {
+                // A tap latches it, the same as Style, Oct - / +, and Hold on the same grid: a
+                // modifier that visibly stays on (or off) when let go, not one that only ever
+                // reverts the instant you release it.
                 const uint8_t bit = (uint8_t)(1u << pi.index);
                 const uint8_t group = Chords::groupOf(bit);
-                if (latchedMods & bit) latchedMods &= (uint8_t)~bit;                    // tapping a latched one lets it go
-                else if (modTapAt[pi.index] != 0 && now - modTapAt[pi.index] < 350)       // a double tap latches it
-                {
-                    latchedMods = (uint8_t)((latchedMods & ~group) | bit);
-                    heldMods &= (uint8_t)~group;
-                }
-                else { heldMods = (uint8_t)((heldMods & ~group) | bit); latchedMods &= (uint8_t)~group; }
-                modTapAt[pi.index] = now;
+                if (latchedMods & bit) latchedMods &= (uint8_t)~bit; // tapping it again lets it go
+                else latchedMods = (uint8_t)((latchedMods & ~group) | bit);
                 updateMods();
+                refreshArp();
             }
             else if (pi.role == Role::Style) { c.playStyle = pi.index; soundMark(); }
-            else if (pi.role == Role::OctDown) { c.octave = (int8_t)(c.octave > -2 ? c.octave - 1 : c.octave); soundMark(); }
-            else if (pi.role == Role::OctUp) { c.octave = (int8_t)(c.octave < 2 ? c.octave + 1 : c.octave); soundMark(); }
+            else if (pi.role == Role::OctDown) { c.octave = (int8_t)(c.octave > -2 ? c.octave - 1 : c.octave); soundMark(); refreshArp(); }
+            else if (pi.role == Role::OctUp) { c.octave = (int8_t)(c.octave < 2 ? c.octave + 1 : c.octave); soundMark(); refreshArp(); }
             else if (pi.role == Role::Hold)
             {
                 chHold = !chHold;
                 if (!chHold) releaseLatched();
             }
         }
-        else
-        {
-            heldCount[p] = 0;
-            if (pi.role == Role::Mod)
-            {
-                const uint8_t bit = (uint8_t)(1u << pi.index);
-                heldMods &= (uint8_t)~bit;
-                updateMods();
-            }
-        }
+        else heldCount[p] = 0; // Mod/Style/Oct/Hold all take effect on the tap; only the pressed-light state ends here
         return;
     }
     if (down)
@@ -660,8 +661,6 @@ void App::chordsReleaseAll()
         if (r == Role::Chord || r == Role::Note) releasePad(p);
         else heldCount[p] = 0;
     }
-    heldMods = 0;
-    updateMods();
     hal.synthAllOff();
 }
 
