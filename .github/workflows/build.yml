@@ -38,10 +38,10 @@ jobs:
       - name: Check version configuration
         run: make version
 
-      - name: Build Original Tracker, Tracker+, and Tracker Mini firmware
+      - name: Build Original Tracker firmware
         run: |
           set -o pipefail
-          make all 2>&1 | tee build_output.log
+          make original 2>&1 | tee build_output.log
 
       - name: Build reference .ptfx Sample Editor plugins
         run: |
@@ -64,13 +64,13 @@ jobs:
             ls -lh editor-fx-sdk/build/Effects/*.ptfx || true
             echo "\`\`\`"
             echo ""
-            echo "### Linker Memory Usage (All 3 Devices)"
+            echo "### Linker Memory Usage (Original Tracker)"
             echo "\`\`\`text"
             grep -E "=== Building|Memory region|FLASH:|RAM:|EXTERNAL_RAM:|QSPI_FLASH:|SRAM_DTC:|SRAM_ITC:|SRAM_OC:" build_output.log || true
             echo "\`\`\`"
             echo ""
             echo "> **Downloads (Bottom of Summary Page)**:"
-            echo "> * **\`polyend-tracker-ce-firmware\`**: Ready-to-flash \`.ptf\` firmware files for **Original Tracker**, **Tracker+**, and **Tracker Mini**."
+            echo "> * **\`polyend-tracker-ce-firmware\`**: Ready-to-flash \`.ptf\` firmware file for the **Original Tracker** (the only device this fork's Four-Track Recorder targets)."
             echo "> * **\`polyend-tracker-ce-effects\`**: Unzip and copy the included **\`Effects/\`** folder directly to the root of your Tracker's microSD card."
           } >> "$GITHUB_STEP_SUMMARY"
 
