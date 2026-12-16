@@ -826,7 +826,7 @@ void App::drawSeqChain(Pen& p)
     f[1].cap = "At the end"; fmt(f[1].v, 28, "%s", sq.chainRepeat ? "Repeat" : "Stop"); f[1].w = 150;
     drawF(p, c, f, 2, 276, -1);
     p.text(14, 340, "The chain keeps its own count: the drums stay on the bar grid of the loop.", F14, c.text);
-    foot(p, c, "Left/Right choose a box; jog changes its slot.", "B3 sets its part (Intro, Main, Var, Fill). B4 sets what happens at the end.");
+    foot(p, c, "Left/Right choose a box; jog changes its slot.", "B3 sets its part (Intro, Main, Var, Fill). B4 sets what happens at the end. Then Print records this to a track.");
     const char* l[8] = { "Insert", "Delete", "Part", "At end", "", "", "Clear", "Done" };
     p.buttons(l);
 }
@@ -911,7 +911,7 @@ void App::drawSeqPrint(Pen& p)
     f[3].cap = "After printing"; fmt(f[3].v, 28, "Stop the drums"); f[3].w = 376;
     for (int i = 0; i < 4; i++) drawF(p, c, &f[i], 1, 84 + i * 52, -1, 410);
     if (has) foot(p, c, "The chosen track has audio.", "Mode offers Replace or Layer; Layer mixes the drums into the take.");
-    else foot(p, c, "The drums are recorded from the pad bus, like the chord pads.", "B6 Mode, B7 Cancel, B8 Print.");
+    else foot(p, c, "Prints whatever the sequencer is set to play now, from the pad bus.", "Want a variation first? Set Var every (Humanise) or build a Chain. B6 Mode, B7 Cancel, B8 Print.");
     const char* l[8] = { "Track 1", "Track 2", "Track 3", "Track 4", "Bars", "Mode", "Cancel", "Print" };
     p.buttons(l, (uint8_t)(1u << sq.printTrack));
 }
