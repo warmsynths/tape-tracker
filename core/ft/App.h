@@ -751,6 +751,8 @@ class App
     bool focusUser = false;       // the selected track is open in focus (pressed twice)
     uint8_t live600[600] = {};
     int liveDone = 0;             // columns of the take being recorded that are final
+    int liveMaskDone = 0;         // columns already written to the live display-chip bitmap (plan D), throttled separately from liveDone
+    uint32_t liveBitmapAt = 0;    // millis of the last live-bitmap rewrite
     // Copy and Clear (C8, C9), with one undo step for the last of either (Shift + Copy)
     struct LastOp
     {

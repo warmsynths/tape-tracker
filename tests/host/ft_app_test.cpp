@@ -167,9 +167,11 @@ struct FakeHal : Hal
     void padAudition(int, bool) override {}
     bool useMask = true;
     std::map<int, std::vector<uint8_t>> masks;
+    std::map<int, int> maskWriteCallsBySlot;
     bool maskDefault() override { return useMask; }
     void maskWrite(int slot, uint32_t off, const uint8_t* d, uint32_t n) override
     {
+        maskWriteCallsBySlot[slot]++;
         auto& m = masks[slot];
         if (m.size() < off + n) m.resize(off + n);
         std::memcpy(m.data() + off, d, n);
@@ -1262,9 +1264,28 @@ int main()
         CHECK(app.state().selected() == 1, "B6 selects track 2");
         app.key(kRec);
         CHECK(app.state().mode() == Mode::Armed, "Rec arms track 2");
-        hal.advance(app, hal.loop * 3);
+        const int liveSlot = maskSlot(1, 1);
+        const int maskCallsBefore = hal.maskWriteCallsBySlot[liveSlot];
+        const uint32_t advanceFrames = hal.loop * 3;
+        hal.advance(app, advanceFrames);
         CHECK(app.state().mode() == Mode::Idle && app.state().hasPart(1), "the second Part is recorded");
         CHECK(app.state().loopFrames() == hal.loop, "the loop length is unchanged");
+        {
+            // The live waveform bitmap (plan D) rewrites kMaskHeight[1] (250) rows with one
+            // maskWrite() call each. On a short loop like this one, a new column can arrive almost
+            // every tick, so without throttling this would fire on nearly every tick of the whole
+            // recording - the shape of the hang-then-catch-up bug a real recording hit. It is
+            // throttled to at most once every 60ms.
+            // calls is dominated by kMaskHeight[1]-call fires of the live rewrite; a handful of
+            // extra calls come from the one-time zero-fill and the finished Part's own upload
+            // (both their own small, fixed-size band writes), small enough to ignore here.
+            const int calls = hal.maskWriteCallsBySlot[liveSlot] - maskCallsBefore;
+            const int fires = calls / kMaskHeight[1];
+            const uint32_t ticks = advanceFrames / 128;
+            const uint32_t simMs = ticks * 3;
+            CHECK(fires <= (int)(simMs / 60) + 2, "the live bitmap rewrite is throttled to about once every 60ms");
+            CHECK((uint32_t)fires < ticks / 2, "nowhere near once per tick, the shape of the original hang");
+        }
 
         // Same track again opens it in focus, and again closes it; Stop closes it too.
         CHECK(app.view().focusLane == -1, "the overview shows four lanes");

@@ -1783,7 +1783,13 @@ void App::computeLive(int track)
         L.live[c] = m;
     }
     L.liveCount = (uint8_t)cols120;
-    // plan D: the lane's big picture grows with the take; only the new columns are sent
+    // plan D: the lane's big picture grows with the take; only the new columns are sent.
+    // The row loop below is kMaskHeight[1] (250) separate maskWrite() calls, each a blocking
+    // display-chip transaction: doing that on every tick stalls the main loop long enough to be
+    // heard as a hang, with everything else (audio position, the sequencer) catching up abruptly
+    // once it returns. Throttled the same way serviceLights() throttles the pad lights, with its
+    // own liveMaskDone cursor so a quiet tick (nothing new to draw) never has to wait, and no
+    // column is ever skipped - just drawn up to 60ms later than it was computed.
     L.liveBitmap = false;
     if (set.waveBitmap)
     {
@@ -1797,10 +1803,14 @@ void App::computeLive(int track)
                 hal.maskWrite(slot, (uint32_t)(r0 * kMaskStride), zero, (uint32_t)(rows * kMaskStride));
             }
             maskOk[track] = false; // the lane's finished picture is replaced when the take ends
+            liveMaskDone = 0;
         }
-        if (cols > from)
+        const uint32_t now = hal.millis();
+        const int maskFrom = liveMaskDone > 1 ? liveMaskDone - 1 : 0;
+        if (cols > maskFrom && now - liveBitmapAt >= 60)
         {
-            const int b0 = from >> 3, b1 = (cols - 1) >> 3;
+            liveBitmapAt = now;
+            const int b0 = maskFrom >> 3, b1 = (cols - 1) >> 3;
             const int mid = kMaskHeight[1] / 2;
             uint8_t row[kMaskStride];
             for (int r = 0; r < kMaskHeight[1]; r++)
@@ -1818,6 +1828,7 @@ void App::computeLive(int track)
                 }
                 hal.maskWrite(slot, (uint32_t)(r * kMaskStride + b0), row, (uint32_t)(b1 - b0 + 1));
             }
+            liveMaskDone = cols;
         }
         L.liveBitmap = true;
     }
@@ -2081,7 +2092,7 @@ void App::fillView()
 
     for (int t = 0; t < FourTrackSession::kTracks; t++) { v.lane[t].liveCount = 0; v.lane[t].liveBitmap = false; }
     if (recTrack >= 0 && (mode == FourTrackSession::Mode::RecordingFirst || mode == FourTrackSession::Mode::RecordingPart) && !waitingSound) computeLive(recTrack);
-    else liveDone = 0;
+    else { liveDone = 0; liveMaskDone = 0; }
 
     v.master = 0;
     for (int t = 0; t < FourTrackSession::kTracks; t++) if (v.lane[t].meter > v.master) v.master = v.lane[t].meter;
