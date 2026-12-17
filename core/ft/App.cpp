@@ -435,22 +435,55 @@ void App::stopArp()
     arpPad = -1;
 }
 
-// A modifier or octave changed while a chord is arpeggiating: recompute that chord's notes under
-// the new modifiers and update the sequence the arp steps through. Timing (arpStep, arpDue, the
-// currently-sounding note) is untouched, so this takes effect on the next step, not as a click or
-// a restart - previously a modifier only ever reached the next chord you pressed, never one
-// already sounding.
-void App::refreshArp()
+// A performance pad (Mod, Oct - / +, or Style itself) changed while a chord is still sounding:
+// carry that into the chord that is actually playing right now, not just the next one pressed.
+// Previously every one of these only ever reached a freshly pressed chord - touching a modifier,
+// the octave, or the style pad while a chord rang or arpeggiated did nothing you could hear, which
+// is no way to use pads billed as "performance pads" for live playing.
+void App::refreshHeldChord()
 {
-    if (arpPad < 0) return;
+    int p = arpPad;
+    if (p < 0)
+        for (int i = 0; i < 48 && p < 0; i++)
+        {
+            const Role r = Chords::info(i).role;
+            if ((r == Role::Chord || r == Role::Note) && heldCount[i] != 0) p = i;
+        }
+    if (p < 0) return;
     uint8_t n[kMaxChordNotes];
-    const int count = chords.notes(arpPad, n);
+    const int count = chords.notes(p, n);
     if (count == 0) return;
-    const int len = Chords::arpSequence(n, count, chords.cfg.playStyle, chords.cfg.arpRange, arpSeq, 24);
-    if (len == 0) return;
-    arpLen = len;
-    for (int i = 0; i < count && i < kMaxChordNotes; i++) heldNote[arpPad][i] = n[i];
-    heldCount[arpPad] = (uint8_t)count;
+    const int style = chords.cfg.playStyle;
+    if (Chords::isArp(style))
+    {
+        if (p == arpPad)
+        {
+            // Already arpeggiating this chord: rebuild the sequence it steps through in place.
+            // Timing (arpStep, arpDue, the currently-sounding note) is untouched, so the change
+            // takes effect on the next step, not as a click or a restart.
+            const int len = Chords::arpSequence(n, count, style, chords.cfg.arpRange, arpSeq, 24);
+            if (len == 0) return;
+            arpLen = len;
+        }
+        else
+        {
+            // Was sounding as a block or strummed chord: stop those notes and start arpeggiating.
+            for (int i = 0; i < heldCount[p]; i++) if ((soundMask[p] >> i) & 1) chordNote(p, i, heldNote[p][i], 0, false);
+            soundMask[p] = 0;
+            startArp(p, n, count, 100);
+        }
+    }
+    else if (p == arpPad)
+    {
+        // Was arpeggiating: stop it and sound the chord as a block instead.
+        stopArp();
+        for (int i = 0; i < count && i < kMaxChordNotes; i++) startNote(p, i, n[i], humanVelocity(100), 0);
+    }
+    // Block/Strum changing to a different Block/Strum mod combination while already sounding is a
+    // smaller, separate case (no arp to reconcile, but strum/humanise timing can have notes still
+    // pending) - left as a known follow-up rather than guessed at here.
+    for (int i = 0; i < count && i < kMaxChordNotes; i++) heldNote[p][i] = n[i];
+    heldCount[p] = (uint8_t)count;
 }
 
 void App::startArp(int p, const uint8_t* chord, int count, int velocity)
@@ -583,11 +616,11 @@ void App::chordPad(int p, bool down, int velocity)
                 if (latchedMods & bit) latchedMods &= (uint8_t)~bit; // tapping it again lets it go
                 else latchedMods = (uint8_t)((latchedMods & ~group) | bit);
                 updateMods();
-                refreshArp();
+                refreshHeldChord();
             }
-            else if (pi.role == Role::Style) { c.playStyle = pi.index; soundMark(); }
-            else if (pi.role == Role::OctDown) { c.octave = (int8_t)(c.octave > -2 ? c.octave - 1 : c.octave); soundMark(); refreshArp(); }
-            else if (pi.role == Role::OctUp) { c.octave = (int8_t)(c.octave < 2 ? c.octave + 1 : c.octave); soundMark(); refreshArp(); }
+            else if (pi.role == Role::Style) { c.playStyle = pi.index; soundMark(); refreshHeldChord(); }
+            else if (pi.role == Role::OctDown) { c.octave = (int8_t)(c.octave > -2 ? c.octave - 1 : c.octave); soundMark(); refreshHeldChord(); }
+            else if (pi.role == Role::OctUp) { c.octave = (int8_t)(c.octave < 2 ? c.octave + 1 : c.octave); soundMark(); refreshHeldChord(); }
             else if (pi.role == Role::Hold)
             {
                 chHold = !chHold;

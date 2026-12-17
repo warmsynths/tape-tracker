@@ -1457,6 +1457,26 @@ int main()
         CHECK(afterClasses != beforeClasses,
               "maj7 latched mid-arp changes the pitches the arp steps through, not just the next chord pressed");
     }
+    {   // Pressing an Arp style pad while a chord is already held starts it arpeggiating right
+        // then, instead of doing nothing until the next fresh chord press
+        FakeHal hal;
+        hal.setDefaults = true;
+        App app(hal, palette());
+        app.enter();
+        app.key(kRec);
+        app.key(kB1); // Chords role: Block style by default
+        hal.logNoteOns = true;
+        app.pad(13, true); // ii as a triad: Dm, sounded once as a block chord
+        hal.advance(app, FakeHal::kRate / 4); // 250 ms: nothing repeats on its own in Block style
+        const size_t beforeStyle = hal.noteOnLog.size();
+        app.pad(24 + 11, true); app.pad(24 + 11, false); // Arp up, pressed while Dm is still held
+        hal.advance(app, FakeHal::kRate * 2); // 2 seconds
+        app.pad(13, false);
+        hal.logNoteOns = false;
+        CHECK(beforeStyle >= 1, "the block chord sounds up front");
+        CHECK(hal.noteOnLog.size() - beforeStyle >= 4,
+              "switching to Arp up while the chord is still held starts it arpeggiating right away");
+    }
     {   // the drum sequencer: reached from the Drums role card and Shift + Pattern, edited on the pads, a beat from the library
         FakeHal hal;
         hal.setDefaults = true;

@@ -535,7 +535,7 @@ class App
     bool chHold = false;          // the Hold pad: chords keep sounding until the next one
     uint8_t latchedMods = 0; // which Mod pads are on; a tap toggles one, the same as Style, Oct - / +, and Hold
     void updateMods();
-    void refreshArp(); // a modifier or octave changed while a chord is arpeggiating: carry it into the notes still to come
+    void refreshHeldChord(); // a performance pad changed while a chord is still sounding: carry it into that chord, live
     bool latched[48] = {};
     uint8_t heldCount[48] = {};
     int8_t tapeSpeed = 0;         // varispeed in percent, -20 to +20 (Config > Four-Track)
