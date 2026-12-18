@@ -2156,6 +2156,51 @@ int main()
         CHECK(hal.notesOn == 0, "Stop mid-chord releases it instead of leaving it stuck on");
         hal.logNoteOns = false;
     }
+    {   // the Instrument Sequencer's own screens stay under the display chip's 8172-byte limit too -
+        // the design's own round-8 brief warned about exactly this (a 256-cell grid alone is ~5 KB)
+        FakeHal hal;
+        App app(hal, palette());
+        NullGfx gfx;
+        app.setMeasure(&gfx);
+        app.enter();
+        auto bytes = [&]()
+        {
+            int total = 0;
+            for (int layer = 0; layer < 6; layer++)
+                if (app.layerVisible(layer))
+                    for (int st = 0; st < app.stagesOf(layer); st++) { Canvas c; c.setMeasure(&gfx); app.draw(layer, st, c); total += c.estimatedBytes(); }
+            return total;
+        };
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        std::printf("Instrument Home, all empty: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "Instrument Home (all 8 slots empty) is under the display chip's limit");
+
+        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit
+        app.pad(0, true); app.pad(0, false);
+        std::printf("Instrument Seq, Drum kit: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "Drum kit's sequencer screen is under the display chip's limit");
+        app.key(kB8);
+
+        app.key(kB2);
+        std::printf("Instrument Pick: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "the machine picker is under the display chip's limit");
+        app.key(kB2); app.key(kB8); // slot 2: Chord synth
+        app.pad(0, true); app.pad(0, false);
+        std::printf("Instrument Seq, Chord synth: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "Chord synth's sequencer screen is under the display chip's limit");
+        app.key(kB8);
+
+        // fill every remaining slot too, alternating machines - an all-populated Home is the worst case
+        for (int i = 2; i < seq::kInstruments; i++)
+        {
+            app.key(kB1 + i);
+            app.key(i % 2 == 0 ? kB1 : kB2);
+            app.key(kB8);
+            app.key(kB8);
+        }
+        std::printf("Instrument Home, all 8 populated: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "Instrument Home with all 8 slots filled is under the display chip's limit");
+    }
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }

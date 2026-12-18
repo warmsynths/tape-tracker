@@ -16,6 +16,11 @@ namespace ft
 {
 namespace
 {
+// A plain file-scope constant, not a function-local static: a local static with a non-trivial
+// type needs the compiler's guard-variable machinery for thread-safe one-time init, which nothing
+// else in this freestanding/bare-metal codebase relies on (the wasm build even disables it
+// explicitly - see build_wasm.sh's -fno-threadsafe-statics). File-scope statics don't need it.
+const seq::Instrument kEmptyInstrument;
 // A small icon standing in for the design's four machine glyphs - simplified, not pixel-matched.
 void machineIcon(Pen& p, seq::Machine m, int x, int y, uint32_t col)
 {
@@ -39,14 +44,6 @@ void machineIcon(Pen& p, seq::Machine m, int x, int y, uint32_t col)
         default: break;
     }
 }
-// Whether any step in a Drum pattern's bar 1 fires at `step` (0-31), across every voice - a merged
-// summary for the Home thumbnail; the real per-voice grid is the sequencer screen (S1).
-bool drumStepLit(const seq::Pattern& pat, int step)
-{
-    for (int v = 0; v < seq::kVoices; v++)
-        if (pat.part[seq::Main].steps[v][step].strength() != seq::Rest) return true;
-    return false;
-}
 int countSteps(const seq::Instrument& ins)
 {
     int n = 0;
@@ -67,9 +64,9 @@ int countSteps(const seq::Instrument& ins)
 
 const seq::Instrument& App::instrumentAt(int slot) const
 {
-    static const seq::Instrument kEmpty; // Hal has no storage for this slot (yet, or on this build): read as empty
+    // Hal has no storage for this slot (yet, or on this build): read as empty
     seq::Instrument* p = hal.instrument(slot);
-    return p != nullptr ? *p : kEmpty;
+    return p != nullptr ? *p : kEmptyInstrument;
 }
 
 void App::drawInstrumentHome(Pen& p) const
@@ -93,8 +90,6 @@ void App::drawInstrumentHome(Pen& p) const
             p.text(x + 10, 159, press, F14B, c.text);
             p.text(x + 10, 179, "to pick a", F12, c.dim);
             p.text(x + 10, 195, "machine", F12, c.dim);
-            for (int j = 0; j < 32; j++)
-                p.rect(x + 6 + (j & 7) * 10 + ((j & 7) >= 4 ? 2 : 0), 116 + (j >> 3) * 10, 8, 8, mixColor(c.bg, c.text, 8));
             continue;
         }
 
@@ -105,14 +100,14 @@ void App::drawInstrumentHome(Pen& p) const
         p.text(x + 40, 50, ins.name, F14B, c.text);
         machineIcon(p, ins.machine, x + 10, 89, d);
         p.text(x + 30, 86, seq::Instrument::machineName(ins.machine), F12, c.dim);
-        for (int j = 0; j < 32; j++)
-        {
-            const bool lit = ins.machine == seq::Machine::Drum ? drumStepLit(ins.drum, j) : ins.lane.part[seq::Main].steps[j].strength() != seq::Rest;
-            p.rect(x + 6 + (j & 7) * 10 + ((j & 7) >= 4 ? 2 : 0), 116 + (j >> 3) * 10, 8, 8, lit ? m : mixColor(c.bg, c.text, 8));
-        }
+        // a plain fill bar instead of drawing all 32 steps individually - a full per-instrument grid
+        // here would be the exact ~5 KB-for-256-cells trap the round-8 brief warned about for Drums,
+        // multiplied by 8 instruments; the real per-step grid lives on the instrument's own sequencer.
+        const int used = countSteps(ins);
+        p.bar(x + 10, 130, 72, 6, used * 100 / 32, m, mixColor(c.bg, c.text, 10));
         p.text(x + 10, 166, "steps", F12, c.dim);
-        char used[16]; fmt(used, sizeof used, "%d", countSteps(ins));
-        p.text(x + 10, 182, used, F17B, c.text);
+        char usedStr[16]; fmt(usedStr, sizeof usedStr, "%d", used);
+        p.text(x + 10, 182, usedStr, F17B, c.text);
         p.round(x + 10, 354, 34, 22, mixColor(c.bg, c.text, 8), 11);
         p.textMid(x + 10, 34, 356, "M", F14B, c.text);
         p.round(x + 48, 354, 34, 22, mixColor(c.bg, c.text, 8), 11);
