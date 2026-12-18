@@ -177,7 +177,11 @@ void Synth::noteOff(int note)
 {
     for (Voice& v : voice)
     {
-        if (v.pendNote == note) v.pendNote = v.busy() ? kDying : kNoPending; // released before it ever started
+        // Released before it ever started (common for a fast arp, whose own note-off can land before
+        // the voice it is waiting for has freed up): give it a brief, properly released blip once it
+        // does start, rather than discarding it outright - a silently dropped step is what "the arp
+        // only plays a few notes" sounds like.
+        if (v.pendNote == note) { if (v.busy()) v.pendReleased = true; else v.pendNote = kNoPending; }
         if (v.gate && v.midi == note)
         {
             v.gate = false;
@@ -453,10 +457,16 @@ void Synth::render(float* left, float* right, int n)
         if (fading)
         {
             const int next = v.pendNote, vel = v.pendVel;
+            const bool released = v.pendReleased;
             v.pendNote = kNoPending;
+            v.pendReleased = false;
             v.amp.value = 0.0f; v.amp.stage = 0; v.flt.value = 0.0f; v.flt.stage = 0;
             for (float& s : v.y) s = 0.0f;
-            if (next >= 0) startVoice(v, next, vel);
+            if (next >= 0)
+            {
+                startVoice(v, next, vel);
+                if (released) { v.gate = false; v.amp.release(); v.flt.release(); }
+            }
         }
     }
 

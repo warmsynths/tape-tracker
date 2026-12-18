@@ -1006,6 +1006,13 @@ void App::pressStop()
         refresh(true);
         return;
     }
+    if ((session.mode() == FourTrackSession::Mode::RecordingFirst || session.mode() == FourTrackSession::Mode::RecordingPart) && (chHold || arpPad >= 0))
+    {
+        // Stop ends the take: a chord latched with Hold, or still arpeggiating, must not keep
+        // sounding into the recording that is about to play back - it would otherwise double up
+        // against the very notes just recorded and distort.
+        chordsReleaseAll();
+    }
     if (session.mode() == FourTrackSession::Mode::RecordingFirst)
     {
         const bool ring = set.tailWrap && hal.recordActive() && !hal.recordFull();

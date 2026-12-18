@@ -86,6 +86,7 @@ class Synth
         bool gate = false;
         int pendNote = -1;        // a note that waits for this voice to fade out (it was stolen), or -2: fade out and stop
         int pendVel = 0;
+        bool pendReleased = false; // the pending note's own note-off already arrived: give it a brief, released blip instead of dropping it
         uint32_t age = 0;
         bool busy() const { return amp.stage != 0; }
     };
