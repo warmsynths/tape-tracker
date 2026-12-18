@@ -1,0 +1,122 @@
+#ifndef FT_SEQ_INSTRUMENT_H_
+#define FT_SEQ_INSTRUMENT_H_
+
+#include "SeqTypes.h"
+
+// The Instrument Sequencer's project model: a project is 8 instrument slots ("machines"), each
+// with its own step sequence, played live - nothing is ever recorded as audio. Pure data, no
+// sound or screen in it, mirroring how SeqTypes.h holds the drum sequencer's data.
+//
+// A Drum kit instrument reuses the existing drum `Pattern` (SeqTypes.h) verbatim: a 16-voice grid,
+// unchanged. Chord synth, Mono synth and Sampler are single-lane instruments instead - one step
+// lane, where each step also carries a small payload (which chord, which scale degree, which
+// sample slice): `LanePattern` below, reusing `Step`'s existing strength/ratchet/condition/micro/
+// lock bit-packing and adding just the payload a drum step didn't need (its "voice" was implicit
+// in which of the 16 lanes it sat in; a single lane has nowhere to encode that, so it needs a
+// field for it).
+namespace ft
+{
+namespace seq
+{
+enum class Machine : uint8_t { Empty, Drum, Chord, Mono, Sampler };
+constexpr int kInstruments = 8;
+
+// A single-lane step's payload, on top of its Step (strength/ratchet/condition/micro/lock, reused
+// as-is). What `value` and `octave` mean depends on the owning Instrument's machine:
+//   Chord:   value is an index into the Instrument's own chord table (0 to chordCount - 1).
+//   Mono:    value is a scale degree (0 to 7); octave is the octave row shift from the base.
+//   Sampler: value is a slice index (0 to sliceCount - 1); octave unused.
+// A Drum machine never uses this - its payload is which of kVoices fired, already the array index.
+struct StepNote
+{
+    uint8_t value = 0;
+    int8_t octave = 0;
+};
+
+struct LanePart
+{
+    uint8_t bars = 0;               // 0: unused; else 1, 2 or 4 - matches PartData::bars
+    Step steps[kMaxSteps];
+    StepNote note[kMaxSteps];
+};
+
+// The single-lane analogue of `Pattern`, for Chord synth, Mono synth and Sampler instruments.
+struct LanePattern
+{
+    char name[24] = {};
+    uint16_t bpm = 120;
+    uint8_t swing = 50;
+    uint8_t human = 30;
+    uint8_t fillEvery = 0, varEvery = 0;
+    uint8_t lockCount = 0;
+    Lock locks[kLocks];
+    LanePart part[kParts];
+
+    void clear() { *this = LanePattern(); }
+    int steps(PartId p) const { return part[p].bars * 16; }
+};
+
+// A chord as Chord synth stores it: up to 4 tones (semitone offsets from the key's root), and the
+// job it plays in the key (drawn as 3 shades of the instrument's colour in the design).
+enum class ChordJob : uint8_t { Home, Away, Tension };
+struct ChordDef
+{
+    uint8_t tones[4] = { 0, 0, 0, 0 };
+    uint8_t count = 0;
+    ChordJob job = ChordJob::Home;
+};
+constexpr int kChordSlots = 8; // the 7 diatonic chords of a key plus one borrowed/extra
+
+struct Instrument
+{
+    Machine machine = Machine::Empty;
+    char name[16] = {};
+    uint8_t hue = 0; // which of the 8 instrument colours (HK in the design source)
+
+    // Drum kit: the existing 16-voice drum pattern, unchanged.
+    Pattern drum;
+
+    // Chord synth / Mono synth / Sampler: one lane.
+    LanePattern lane;
+
+    // Chord synth only.
+    uint8_t key = 0;   // 0-11, semitone of the key's root
+    uint8_t scale = 0; // 0 major, 1 minor, ... (meaning owned by the chord-theory code, not here)
+    ChordDef chords[kChordSlots];
+    uint8_t chordCount = 0;
+
+    // Mono synth only.
+    int8_t follows = -1; // index (0 to kInstruments-1) of a Chord synth instrument to follow, or -1
+
+    // Sampler only.
+    uint8_t sampleSlot = 255; // which loaded sample (255: none)
+    uint8_t sliceCount = 8;   // 4, 8, 16 or 32
+
+    bool empty() const { return machine == Machine::Empty; }
+
+    // Resets the slot to a freshly-chosen machine with sane defaults, clearing whatever the slot
+    // held before (a slot only ever holds one machine's worth of pattern data at a time, but both
+    // `drum` and `lane` are real members, not a union, so switching machines leaves the other one
+    // as it was - callers only ever read the one `machine` names).
+    void setMachine(Machine m)
+    {
+        machine = m;
+        drum.clear();
+        lane.clear();
+        key = 0; scale = 0; chordCount = 0;
+        for (auto& c : chords) c = ChordDef();
+        follows = -1;
+        sampleSlot = 255; sliceCount = 8;
+        if (m == Machine::Drum) drum.part[Main].bars = 1;
+        else if (m != Machine::Empty) lane.part[Main].bars = 2; // 32 steps, matching the design's examples
+    }
+};
+
+struct InstrumentBank
+{
+    Instrument ins[kInstruments];
+};
+} // namespace seq
+} // namespace ft
+
+#endif /* FT_SEQ_INSTRUMENT_H_ */

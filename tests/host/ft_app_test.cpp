@@ -1477,6 +1477,40 @@ int main()
         CHECK(hal.noteOnLog.size() - beforeStyle >= 4,
               "switching to Arp up while the chord is still held starts it arpeggiating right away");
     }
+    {   // Stop releases a chord left latched with Hold (or still arpeggiating), instead of letting
+        // it keep sounding into the recording that is about to play back and double up with it
+        FakeHal hal;
+        hal.setDefaults = true;
+        App app(hal, palette());
+        app.enter();
+        app.key(kRec);
+        app.key(kB1); // Chords role
+        app.key(kB8); // arms: the count-in starts
+        hal.advance(app, FakeHal::kRate * 4); // past the count-in (80 BPM default: up to ~3 s for 4 beats)
+        CHECK(app.state().mode() == Mode::RecordingFirst, "recording the first take");
+        app.pad(47, true); app.pad(47, false); // Hold
+        app.pad(12, true); app.pad(12, false); // a chord, latched by Hold
+        CHECK(hal.notesOn > 0, "the latched chord is sounding");
+        hal.advance(app, FakeHal::kRate / 2);
+        app.key(kStop);
+        CHECK(hal.notesOn == 0, "Stop releases the latched chord instead of leaving it sounding into the recording");
+    }
+    {   // The jog wheel and Up/Down change the sound on the sound-picker screen, not just the pads
+        FakeHal hal;
+        hal.setDefaults = true;
+        App app(hal, palette());
+        app.enter();
+        app.key(kRec);
+        app.key(kB1); // Chords role
+        CHECK(app.screen() == Screen::RoleSound, "Chords opens its sound list");
+        const int before = hal.patches;
+        app.jog(1);
+        CHECK(hal.patches == before + 1, "the jog wheel moves to the next sound");
+        app.key(kDown);
+        CHECK(hal.patches == before + 2, "Down also moves to the next sound");
+        app.key(kUp);
+        CHECK(hal.patches == before + 3, "Up moves to the previous sound");
+    }
     {   // the drum sequencer: reached from the Drums role card and Shift + Pattern, edited on the pads, a beat from the library
         FakeHal hal;
         hal.setDefaults = true;
