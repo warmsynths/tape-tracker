@@ -426,27 +426,36 @@ class App
     int instSelected = 0; // which slot Home opened into the picker or a sequencer for
     int pickFocus = 0;    // which of the 4 machine cards is focused on the picker (design I1)
     int seqVoiceSel = seq::Kick; // Drum kit sequencer: the voice in view (design S1)
-    // Stage 3: Play/Stop plays the one instrument currently being viewed - Drum kit through the
-    // real (sample-accurate) drum sequencer engine, Chord synth through a simpler, main-loop-timed
-    // scheduler (coarser, but real audio either way). All 8 instruments playing together at once
-    // is later work.
-    bool instPlaying = false;
-    bool instChordOn = false; // whether instrumentSeqAllNotesOff actually has something to release
-    uint32_t instStepMs = 0, instLastStepAt = 0;
-    int instLastStep = -1;
+    // All 8 instruments play together, each on its own clock, driven by the main loop (tick()) -
+    // not the audio-interrupt engine the old Drums role uses. That's a real step down in timing
+    // precision for Drum kit specifically (a few ms of main-loop jitter instead of sample-accurate),
+    // but it is the only practical way to run every machine type at once: the audio-interrupt path
+    // is one shared Engine/DrumKit, built for a single drum part, not eight independent machines of
+    // mixed kinds. One instrument alone still sounds right; this is the honest cost of "all eight
+    // play together" over "the one you're looking at plays perfectly."
+    struct InstPlayState
+    {
+        uint32_t stepMs = 0, lastStepAt = 0;
+        int lastStep = -1;
+        bool noteOn = false; // Chord/Mono only: something from the last step still needs releasing
+    };
+    bool instAllPlaying = false; // the shared Play/Stop transport: every instrument runs together
+    InstPlayState instPlay[seq::kInstruments];
     void instrumentHomeKey(int k);
     void instrumentPickKey(int k);
     void instrumentSeqKey(int k);
     void instrumentSeqPad(int pad, bool down, int velocity);
-    void instrumentSeqPlay();
-    void instrumentSeqStop();
+    void instrumentPlayAll();
+    void instrumentStopAll();
+    void instrumentTickAll();            // called from tick(): advances every playing instrument
+    void instrumentAdvanceOne(int slot); // one instrument's own step boundary: release, then trigger
+    void instrumentReleaseOne(int slot); // release whatever `slot` currently has sounding (Chord/Mono)
+    void instrumentStartClock(int slot); // (re)starts one slot's own instPlay[] clock from its pattern's bpm
     // Mono synth v1: every toggled step is the same root note (a plain major scale, matching Chord
     // synth's single fixed chord - per-step note choice is a later stage). Follow, once something
     // lets you choose a target, will transpose by the followed Chord instrument's key instead of
     // this one's own; the lookup already works, there is just no UI yet to set `follows`.
     int monoNote(const seq::Instrument& ins) const;
-    void instrumentSeqTick(); // called from tick(): drives the Chord synth's coarse step scheduler
-    void instrumentSeqAllNotesOff();
     static const char* seqVoiceName(int voice);
     void drawInstrumentHome(class Pen& p) const;
     void drawInstrumentPick(class Pen& p) const;

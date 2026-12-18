@@ -2129,10 +2129,14 @@ int main()
         CHECK(app.screen() == Screen::InstrumentSeq, "the new Drum kit opens its sequencer");
         app.pad(0, true); app.pad(0, false); // a hit on step 1 of the default voice (Kick)
         app.key(kPlay);
-        CHECK(hal.externalPattern == &hal.instrumentStore[0].drum, "Play points the real sequencer engine at this instrument's own pattern");
-        CHECK(hal.seqRunning, "Play starts the engine");
+        CHECK(hal.drumHits == 0, "nothing sounds until the scheduler actually reaches step 1");
+        // 120 BPM (the default) is a 16th note every 125 ms; land just past the first step boundary
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
+        CHECK(hal.drumHits == 1 && hal.lastDrum == seq::Kick, "Play actually sounds the Kick hit on step 1");
+        const int hitsAtStop = hal.drumHits;
         app.key(kStop);
-        CHECK(!hal.seqRunning, "Stop stops it");
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
+        CHECK(hal.drumHits == hitsAtStop, "Stop actually stops it - no more hits land afterward");
 
         app.key(kB8); // back to Home
         app.key(kB2); app.key(kB2); app.key(kB8); // slot 2: Chord synth
@@ -2174,6 +2178,59 @@ int main()
         app.key(kStop);
         CHECK(hal.notesOn == 0, "Stop with nothing sounding is a no-op");
         hal.logNoteOns = false;
+    }
+    {   // All instruments play together now - not just whichever one happens to be on screen
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit
+        app.pad(0, true); app.pad(0, false); // a Kick hit on step 1
+        app.key(kB8); // back to Home
+
+        app.key(kB2); app.key(kB2); app.key(kB8); // slot 2: Chord synth
+        app.pad(0, true); app.pad(0, false); // the chord on step 1
+        app.key(kB8); // back to Home - instSelected now points at slot 2, not slot 1
+
+        hal.logNoteOns = true;
+        app.key(kPlay); // Play from Home starts every instrument together, not just the viewed one
+        CHECK(app.screen() == Screen::InstrumentHome, "Play from Home doesn't navigate anywhere");
+        // 120 BPM (the default) is a 16th note every 125 ms; land just past the first step boundary
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
+        CHECK(hal.drumHits == 1 && hal.lastDrum == seq::Kick, "the Drum instrument sounds even though slot 2 is the one selected");
+        CHECK(hal.notesOn == 3, "the Chord instrument's triad sounds at the very same time, not instead of the drum");
+        app.key(kStop);
+        const int hitsAtStop = hal.drumHits;
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
+        CHECK(hal.drumHits == hitsAtStop, "Stop silences the Drum instrument too");
+        CHECK(hal.notesOn == 0, "Stop silences the Chord instrument too");
+        hal.logNoteOns = false;
+    }
+    {   // Configuring a new instrument while playback is already running makes it join in with a
+        // real clock, instead of sitting at stepMs == 0 and retriggering on every single tick
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit, so there's something to start playing
+        app.pad(0, true); app.pad(0, false); // a Kick hit on step 1
+        app.key(kB8); // back to Home
+        app.key(kPlay); // start playback with only slot 1 configured
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
+        const int hitsBeforeJoin = hal.drumHits;
+
+        app.key(kB2); app.key(kB1); app.key(kB8); // slot 2: Drum kit too, configured while already playing
+        app.pad(0, true); app.pad(0, false); // a Kick hit on step 1
+        app.key(kB8); // back to Home
+
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.03)); // well under one step (125 ms) - no flood of retriggers
+        CHECK(hal.drumHits == hitsBeforeJoin, "joining doesn't fire immediately or repeatedly before its own step boundary");
+        // slot 2 joined with its own clock starting from "now," not from slot 1's schedule, so its
+        // own first step lands a bit later than slot 1's (which only has one step and won't hit
+        // again until its pattern wraps around) - advance far enough to reach it, exactly once.
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
+        CHECK(hal.drumHits == hitsBeforeJoin + 1 && hal.lastDrum == seq::Kick, "the newly-joined slot 2 reaches its own step 1 on schedule, not immediately and not in a flood");
+        app.key(kStop);
     }
     {   // the Instrument Sequencer's own screens stay under the display chip's 8172-byte limit too -
         // the design's own round-8 brief warned about exactly this (a 256-cell grid alone is ~5 KB)

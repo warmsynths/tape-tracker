@@ -126,8 +126,8 @@ void App::drawInstrumentHome(Pen& p) const
         p.textMid(x + 48, 34, 356, "S", F14B, c.text);
     }
 
-    p.text(16, 396, "Instrument Sequencer preview, stage 3 of the rebuild.", F14B, c.text);
-    p.text(16, 418, "Drum kit, Chord synth and Mono synth are real; Sampler comes next.", F12, c.dim);
+    p.text(16, 396, instAllPlaying ? "Playing. Drum kit, Chord synth and Mono synth all run together." : "Stopped. Drum kit, Chord synth and Mono synth are real; Sampler comes next.", F14B, c.text);
+    p.text(16, 418, "Play/Stop play every instrument together. B1 to B8 open one to edit.", F12, c.dim);
 
     const char* labels[8];
     for (int i = 0; i < seq::kInstruments; i++) labels[i] = instrumentAt(i).empty() ? "Empty" : instrumentAt(i).name;
@@ -136,6 +136,13 @@ void App::drawInstrumentHome(Pen& p) const
 
 void App::instrumentHomeKey(int k)
 {
+    // Play is a real toggle, not just a start: the real hardware has no separate Stop key that
+    // reaches here (fFourTrack.cpp never sends kStop at all - only the old Main screen's B2 is
+    // wired to mean Stop, and B1-B8 are already spent here on slot-select, per the design's own
+    // rule that B1-B8 are never spent on transport). kStop is kept as a harmless synonym - useful
+    // for tests - but pressing Play again is the only way to stop this on real hardware.
+    if (k == kPlay) { if (instAllPlaying) instrumentStopAll(); else instrumentPlayAll(); refresh(true); return; }
+    if (k == kStop) { instrumentStopAll(); refresh(true); return; }
     for (int i = 0; i < seq::kInstruments; i++)
     {
         if (k != kB1 + i) continue;
@@ -208,6 +215,11 @@ void App::instrumentPickKey(int k)
         seq::Instrument* ins = instrumentSlot(instSelected);
         if (ins != nullptr) ins->setMachine((seq::Machine)(pickFocus + 1));
         seqVoiceSel = seq::Kick;
+        // If playback is already running, this freshly-configured instrument needs to join in with
+        // a real clock right away - otherwise it sits with a zero stepMs and floods instrumentTickAll
+        // (now - lastStepAt < 0 is never true, so it would "advance" on every single tick forever).
+        if (instAllPlaying && ins != nullptr && ins->machine != seq::Machine::Sampler)
+            instrumentStartClock(instSelected);
         open(Screen::InstrumentSeq);
         return;
     }
@@ -242,14 +254,7 @@ void App::drawInstrumentSeq(Pen& p) const
         return;
     }
 
-    // the playhead: Drum kit reads the real engine's live position; Chord synth reads this stage's
-    // own coarser scheduler (instLastStep) - both land on the same step numbering either way.
-    int playStep = -1;
-    if (instPlaying)
-    {
-        if (ins.machine == seq::Machine::Drum) { const Hal::SeqView v = hal.seqView(); if (v.running) playStep = v.bar * 16 + v.step; }
-        else playStep = instLastStep;
-    }
+    const int playStep = instAllPlaying ? instPlay[instSelected].lastStep : -1;
     static const char* const kNoteNames[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
     const char* monoLabel = ins.machine == seq::Machine::Mono ? kNoteNames[((monoNote(ins) % 12) + 12) % 12] : "I";
     for (int step = 0; step < 32; step++)
@@ -288,7 +293,7 @@ void App::drawInstrumentSeq(Pen& p) const
         p.text(16, 320, ins.follows >= 0 ? "Following another instrument's key." : "Choosing a note per step, and what to follow, come later.", F12, c.dim);
         p.text(16, 396, "Mono. Pads 1 to 32 add or remove the note on that step.", F14B, c.text);
     }
-    p.text(16, 418, "Play/Stop play this instrument alone. B8 goes back to the instruments.", F12, c.dim);
+    p.text(16, 418, "Play/Stop play every instrument together. B8 goes back to the instruments.", F12, c.dim);
     const char* labels[8] = { "", "", "", "", "", "", "", "Home" };
     p.buttons(labels);
 }
@@ -302,9 +307,13 @@ const char* App::seqVoiceName(int voice)
 void App::instrumentSeqKey(int k)
 {
     const seq::Instrument& ins = instrumentAt(instSelected);
-    if (k == kB8) { instrumentSeqStop(); open(Screen::InstrumentHome); return; }
-    if (k == kPlay) { if (instPlaying) instrumentSeqStop(); else instrumentSeqPlay(); refresh(true); return; }
-    if (k == kStop) { instrumentSeqStop(); refresh(true); return; }
+    // Playback is now the shared, global transport (instAllPlaying) - leaving this one
+    // instrument's screen no longer stops it; only pressing Play again, or backing all the way
+    // out to Main (App::back()), does. Real Play toggle, not a start-only key - see the same
+    // note on instrumentHomeKey about why there's no separate real Stop key reaching here.
+    if (k == kB8) { open(Screen::InstrumentHome); return; }
+    if (k == kPlay) { if (instAllPlaying) instrumentStopAll(); else instrumentPlayAll(); refresh(true); return; }
+    if (k == kStop) { instrumentStopAll(); refresh(true); return; }
     if (ins.machine == seq::Machine::Drum && (k == kUp || k == kDown))
     {
         int i = 0; for (; i < seq::kVoices; i++) if (seq::kUiOrder[i] == seqVoiceSel) break;
@@ -313,46 +322,51 @@ void App::instrumentSeqKey(int k)
     refresh(true);
 }
 
-void App::instrumentSeqPlay()
+// All 8 instruments play together on one shared, main-loop-driven clock, each at its own pattern's
+// tempo. This trades away Drum kit's previous sample-accurate timing (it used to run through the
+// real audio-interrupt engine, seq::Engine/DrumKit, which only exists once and can't represent 8
+// independent, possibly-mixed-type instruments at once without a much bigger DSP rearchitecture)
+// for genuine simultaneity - every instrument actually sounds together now, just on a coarser
+// (main-loop-tick) clock than the audio engine's own sample-accurate one.
+void App::instrumentStartClock(int slot)
 {
-    seq::Instrument* ins = instrumentSlot(instSelected);
-    if (ins == nullptr) return;
-    const uint32_t rate = hal.sampleRate() ? hal.sampleRate() : 44100;
-    if (ins->machine == seq::Machine::Drum)
-    {
-        const int bpm = ins->drum.bpm > 0 ? ins->drum.bpm : 120;
-        hal.seqBarFrames((uint32_t)((uint64_t)rate * 240u / (uint32_t)bpm));
-        hal.seqUseExternal(&ins->drum);
-        hal.seqStart(0, seq::Main);
-    }
-    else if (ins->machine == seq::Machine::Chord || ins->machine == seq::Machine::Mono)
-    {
-        const int bpm = ins->lane.bpm > 0 ? ins->lane.bpm : 120;
-        instStepMs = 60000u / (uint32_t)bpm / 4u; // a sixteenth note - coarse, main-loop timed (see App.h)
-        if (instStepMs == 0) instStepMs = 1;
-        instLastStepAt = hal.millis();
-        instLastStep = -1;
-        instChordOn = false;
-    }
-    else return; // Sampler: nothing to play yet
-    instPlaying = true;
+    const seq::Instrument& ins = instrumentAt(slot);
+    const int bpm = ins.machine == seq::Machine::Drum
+        ? (ins.drum.bpm > 0 ? ins.drum.bpm : 120)
+        : (ins.lane.bpm > 0 ? ins.lane.bpm : 120);
+    uint32_t stepMs = 60000u / (uint32_t)bpm / 4u; // a sixteenth note
+    instPlay[slot].stepMs = stepMs ? stepMs : 1;
+    instPlay[slot].lastStepAt = hal.millis();
+    instPlay[slot].lastStep = -1;
+    instPlay[slot].noteOn = false;
 }
 
-void App::instrumentSeqStop()
+void App::instrumentPlayAll()
 {
-    if (!instPlaying) return;
-    const seq::Instrument& ins = instrumentAt(instSelected);
-    if (ins.machine == seq::Machine::Drum) hal.seqStop();
-    else instrumentSeqAllNotesOff(); // Chord and Mono both share the coarse scheduler
-    instPlaying = false;
-    instLastStep = -1;
+    for (int i = 0; i < seq::kInstruments; i++)
+    {
+        const seq::Instrument& ins = instrumentAt(i);
+        if (ins.machine == seq::Machine::Empty || ins.machine == seq::Machine::Sampler) continue;
+        instrumentStartClock(i);
+    }
+    instAllPlaying = true;
 }
 
-void App::instrumentSeqAllNotesOff()
+void App::instrumentStopAll()
 {
-    if (!instChordOn) return; // nothing was actually sounding - don't send phantom note-offs
-    const seq::Instrument& ins = instrumentAt(instSelected);
-    instChordOn = false;
+    if (!instAllPlaying) return;
+    for (int i = 0; i < seq::kInstruments; i++) instrumentReleaseOne(i);
+    instAllPlaying = false;
+    for (int i = 0; i < seq::kInstruments; i++) instPlay[i].lastStep = -1;
+}
+
+// Releases whatever `slot` currently has sounding - only Chord/Mono ever hold a note open; a Drum
+// hit is a one-shot trigger with nothing to release.
+void App::instrumentReleaseOne(int slot)
+{
+    if (!instPlay[slot].noteOn) return;
+    const seq::Instrument& ins = instrumentAt(slot);
+    instPlay[slot].noteOn = false;
     if (ins.machine == seq::Machine::Chord)
     {
         if (ins.chordCount == 0) return;
@@ -362,31 +376,58 @@ void App::instrumentSeqAllNotesOff()
     else if (ins.machine == seq::Machine::Mono) hal.synthNote(monoNote(ins), 0, false);
 }
 
-void App::instrumentSeqTick()
+// One instrument's own step boundary: release whatever it last sounded, then trigger whatever its
+// new current step calls for.
+void App::instrumentAdvanceOne(int slot)
 {
-    if (!instPlaying) return;
-    const seq::Instrument& ins = instrumentAt(instSelected);
-    if (ins.machine != seq::Machine::Chord && ins.machine != seq::Machine::Mono) return; // Drum kit runs in the real engine, not here
-    if (hal.millis() - instLastStepAt < instStepMs) return;
-    instLastStepAt += instStepMs;
-    instrumentSeqAllNotesOff(); // one chord or note sounds at a time in this stage, so clear it before the next
-    instLastStep = (instLastStep + 1) % 32;
-    const seq::Step& s = ins.lane.part[seq::Main].steps[instLastStep];
-    if (s.strength() != seq::Rest)
+    const seq::Instrument& ins = instrumentAt(slot);
+    instrumentReleaseOne(slot);
+    InstPlayState& st = instPlay[slot];
+    st.lastStep = (st.lastStep + 1) % 32;
+    if (ins.machine == seq::Machine::Drum)
     {
-        if (ins.machine == seq::Machine::Chord && ins.chordCount > 0)
+        for (int v = 0; v < seq::kVoices; v++)
         {
-            const seq::ChordDef& ch = ins.chords[0];
-            for (int i = 0; i < ch.count; i++) hal.synthNote(60 + ins.key + ch.tones[i], 100, true);
-            instChordOn = true;
+            const seq::Step& s = ins.drum.part[seq::Main].steps[v][st.lastStep];
+            if (s.strength() == seq::Rest) continue;
+            hal.synthDrum(v, s.strength() == seq::Accent ? 118 : (s.strength() == seq::HitStep ? 92 : 38));
         }
-        else if (ins.machine == seq::Machine::Mono)
-        {
-            hal.synthNote(monoNote(ins), 100, true);
-            instChordOn = true;
-        }
+        return;
     }
-    refresh(true);
+    const seq::Step& s = ins.lane.part[seq::Main].steps[st.lastStep];
+    if (s.strength() == seq::Rest) return;
+    const int vel = s.strength() == seq::Accent ? 118 : (s.strength() == seq::HitStep ? 92 : 38);
+    if (ins.machine == seq::Machine::Chord && ins.chordCount > 0)
+    {
+        const seq::ChordDef& ch = ins.chords[0];
+        for (int i = 0; i < ch.count; i++) hal.synthNote(60 + ins.key + ch.tones[i], vel, true);
+        st.noteOn = true;
+    }
+    else if (ins.machine == seq::Machine::Mono)
+    {
+        hal.synthNote(monoNote(ins), vel, true);
+        st.noteOn = true;
+    }
+}
+
+// Called every App::tick(): advances every currently-playing instrument independently, each only
+// when its own clock reaches its next step.
+void App::instrumentTickAll()
+{
+    if (!instAllPlaying) return;
+    const uint32_t now = hal.millis();
+    bool any = false;
+    for (int i = 0; i < seq::kInstruments; i++)
+    {
+        const seq::Instrument& ins = instrumentAt(i);
+        if (ins.machine == seq::Machine::Empty || ins.machine == seq::Machine::Sampler) continue;
+        InstPlayState& st = instPlay[i];
+        if (now - st.lastStepAt < st.stepMs) continue;
+        st.lastStepAt += st.stepMs;
+        instrumentAdvanceOne(i);
+        any = true;
+    }
+    if (any) refresh(true);
 }
 
 void App::instrumentSeqPad(int pad, bool down, int velocity)
