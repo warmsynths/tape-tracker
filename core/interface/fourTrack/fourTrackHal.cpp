@@ -155,6 +155,24 @@ static void seqPrepare()
     engine.getSynthPlayer()->seqSelect(0);
 }
 ft::seq::Pattern* FourTrackHal::seqPattern(int slot) { seqPrepare(); return engine.getSynthPlayer()->seqPattern(slot); }
+
+// The Instrument Sequencer's 8 instrument slots: real backing storage in external RAM, the same
+// way the drum sequencer's own patterns are stored just above. This was missing entirely until
+// now - Hal::instrument() only ever had real storage in the web emulator and the host tests, so
+// on real hardware every slot silently stayed Machine::Empty no matter what the picker chose.
+__NOINIT(EXTERNAL_RAM) static uint8_t instrumentStoreRaw[sizeof(ft::seq::Instrument) * ft::seq::kInstruments] __attribute__((aligned(4)));
+static bool instrumentReady = false;
+static ft::seq::Instrument* instrumentPrepare()
+{
+    ft::seq::Instrument* p = reinterpret_cast<ft::seq::Instrument*>(instrumentStoreRaw);
+    if (!instrumentReady) { instrumentReady = true; for (int i = 0; i < ft::seq::kInstruments; i++) new (&p[i]) ft::seq::Instrument(); }
+    return p;
+}
+ft::seq::Instrument* FourTrackHal::instrument(int slot)
+{
+    ft::seq::Instrument* p = instrumentPrepare();
+    return slot >= 0 && slot < ft::seq::kInstruments ? &p[slot] : nullptr;
+}
 void FourTrackHal::seqLock() { AudioNoInterrupts(); }
 void FourTrackHal::seqUnlock() { AudioInterrupts(); }
 void FourTrackHal::seqSelect(int slot) { seqPrepare(); engine.getSynthPlayer()->seqSelect(slot); }
