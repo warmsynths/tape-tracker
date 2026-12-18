@@ -3,11 +3,11 @@
 // frames H1/H2, I1, S1, S2). Reached from Main with Shift + Instr (App::key()) - confirmed free on
 // real hardware (fFourTrack.cpp's button registration), unlike the Song key this used before.
 //
-// Staged: Drum kit and Chord synth are real - a slot can be set to either, and its steps actually
-// hold data. Mono synth and Sampler can be picked (the data model already supports them) but their
-// own sequencers aren't built yet, so opening one shows a plain placeholder. Home's "now"/level/
-// sound-name rows aren't drawn yet either - they need real synth integration (a later stage); the
-// step count shown instead is real, computed from the instrument's own data.
+// Staged: Drum kit, Chord synth and Mono synth are real - a slot can be set to any of them, and
+// its steps actually hold data and really play. Sampler can be picked (the data model already
+// supports it) but its own sequencer isn't built yet, so opening one shows a plain placeholder.
+// Home's "now"/level/sound-name rows aren't drawn yet either - they need real synth integration
+// (a later stage); the step count shown instead is real, computed from the instrument's own data.
 #include "App.h"
 #include "Pen.h"
 #include "seq/PadMap.h"
@@ -69,6 +69,18 @@ const seq::Instrument& App::instrumentAt(int slot) const
     return p != nullptr ? *p : kEmptyInstrument;
 }
 
+int App::monoNote(const seq::Instrument& ins) const
+{
+    static const int kMajor[7] = { 0, 2, 4, 5, 7, 9, 11 };
+    int key = ins.key;
+    if (ins.follows >= 0 && ins.follows < seq::kInstruments)
+    {
+        const seq::Instrument& f = instrumentAt(ins.follows);
+        if (f.machine == seq::Machine::Chord) key = f.key;
+    }
+    return 48 + key + kMajor[0]; // 48 = C3, a plain bass/lead register
+}
+
 void App::drawInstrumentHome(Pen& p) const
 {
     const Palette& c = pal;
@@ -114,8 +126,8 @@ void App::drawInstrumentHome(Pen& p) const
         p.textMid(x + 48, 34, 356, "S", F14B, c.text);
     }
 
-    p.text(16, 396, "Instrument Sequencer preview, stage 2 of the rebuild.", F14B, c.text);
-    p.text(16, 418, "Drum kit and Chord synth are real; Mono and Sampler come next.", F12, c.dim);
+    p.text(16, 396, "Instrument Sequencer preview, stage 3 of the rebuild.", F14B, c.text);
+    p.text(16, 418, "Drum kit, Chord synth and Mono synth are real; Sampler comes next.", F12, c.dim);
 
     const char* labels[8];
     for (int i = 0; i < seq::kInstruments; i++) labels[i] = instrumentAt(i).empty() ? "Empty" : instrumentAt(i).name;
@@ -221,7 +233,7 @@ void App::drawInstrumentSeq(Pen& p) const
     char title[32]; fmt(title, sizeof title, "%d %s - %s", instSelected + 1, ins.name, seq::Instrument::machineName(ins.machine));
     p.text(16, 9, title, F17B, c.text);
 
-    if (ins.machine != seq::Machine::Drum && ins.machine != seq::Machine::Chord)
+    if (ins.machine != seq::Machine::Drum && ins.machine != seq::Machine::Chord && ins.machine != seq::Machine::Mono)
     {
         p.text(16, 48, "This machine's sequencer isn't built yet.", F17B, c.text);
         p.text(16, 72, "The slot is really set to it - come back once this stage lands.", F14, c.dim);
@@ -238,12 +250,14 @@ void App::drawInstrumentSeq(Pen& p) const
         if (ins.machine == seq::Machine::Drum) { const Hal::SeqView v = hal.seqView(); if (v.running) playStep = v.bar * 16 + v.step; }
         else playStep = instLastStep;
     }
+    static const char* const kNoteNames[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    const char* monoLabel = ins.machine == seq::Machine::Mono ? kNoteNames[((monoNote(ins) % 12) + 12) % 12] : "I";
     for (int step = 0; step < 32; step++)
     {
         const int col = step & 7, row = step >> 3, x = stepX(col), y = kStepY0 + row * (kStepH + 6);
         bool on = false; const char* label = nullptr;
         if (ins.machine == seq::Machine::Drum) on = ins.drum.part[seq::Main].steps[seqVoiceSel][step].strength() != seq::Rest;
-        else { on = ins.lane.part[seq::Main].steps[step].strength() != seq::Rest; if (on) label = "I"; } // the one chord this stage has
+        else { on = ins.lane.part[seq::Main].steps[step].strength() != seq::Rest; if (on) label = monoLabel; } // Chord: its one chord; Mono: its one note
         p.round(x, y, kStepW, kStepH, on ? m : c.panel, 12);
         if (on && label) p.textMid(x, kStepW, y + (kStepH - 18) / 2, label, F14B, c.bg);
         else if (!on && step % 4 == 0) { char b[8]; fmt(b, sizeof b, "%d.%d", (step >> 4) + 1, ((step >> 2) & 3) + 1); p.text(x + 6, y + 4, b, F12, c.dim); }
@@ -259,12 +273,20 @@ void App::drawInstrumentSeq(Pen& p) const
         char hint1[64]; fmt(hint1, sizeof hint1, "%s in Drums. Pads 1 to 32 toggle a hit for this voice.", seqVoiceName(seqVoiceSel));
         p.text(16, 396, hint1, F14B, c.text);
     }
-    else
+    else if (ins.machine == seq::Machine::Chord)
     {
         p.text(16, 42, "Steps 1 to 32 - one chord, a plain major triad on the root", F12, c.dim);
         p.text(16, 300, "Chord: I (major triad)", F14B, c.text);
         p.text(16, 320, "Choosing a different chord per step comes in a later stage.", F12, c.dim);
         p.text(16, 396, "Chords. Pads 1 to 32 add or remove the chord on that step.", F14B, c.text);
+    }
+    else
+    {
+        p.text(16, 42, "Steps 1 to 32 - one note, a plain root in the instrument's key", F12, c.dim);
+        char nv[24]; fmt(nv, sizeof nv, "Note: %s", monoLabel);
+        p.text(16, 300, nv, F14B, c.text);
+        p.text(16, 320, ins.follows >= 0 ? "Following another instrument's key." : "Choosing a note per step, and what to follow, come later.", F12, c.dim);
+        p.text(16, 396, "Mono. Pads 1 to 32 add or remove the note on that step.", F14B, c.text);
     }
     p.text(16, 418, "Play/Stop play this instrument alone. B8 goes back to the instruments.", F12, c.dim);
     const char* labels[8] = { "", "", "", "", "", "", "", "Home" };
@@ -303,7 +325,7 @@ void App::instrumentSeqPlay()
         hal.seqUseExternal(&ins->drum);
         hal.seqStart(0, seq::Main);
     }
-    else if (ins->machine == seq::Machine::Chord)
+    else if (ins->machine == seq::Machine::Chord || ins->machine == seq::Machine::Mono)
     {
         const int bpm = ins->lane.bpm > 0 ? ins->lane.bpm : 120;
         instStepMs = 60000u / (uint32_t)bpm / 4u; // a sixteenth note - coarse, main-loop timed (see App.h)
@@ -312,7 +334,7 @@ void App::instrumentSeqPlay()
         instLastStep = -1;
         instChordOn = false;
     }
-    else return; // Mono/Sampler: nothing to play yet
+    else return; // Sampler: nothing to play yet
     instPlaying = true;
 }
 
@@ -321,7 +343,7 @@ void App::instrumentSeqStop()
     if (!instPlaying) return;
     const seq::Instrument& ins = instrumentAt(instSelected);
     if (ins.machine == seq::Machine::Drum) hal.seqStop();
-    else if (ins.machine == seq::Machine::Chord) instrumentSeqAllNotesOff();
+    else instrumentSeqAllNotesOff(); // Chord and Mono both share the coarse scheduler
     instPlaying = false;
     instLastStep = -1;
 }
@@ -331,26 +353,38 @@ void App::instrumentSeqAllNotesOff()
     if (!instChordOn) return; // nothing was actually sounding - don't send phantom note-offs
     const seq::Instrument& ins = instrumentAt(instSelected);
     instChordOn = false;
-    if (ins.machine != seq::Machine::Chord || ins.chordCount == 0) return;
-    const seq::ChordDef& ch = ins.chords[0];
-    for (int i = 0; i < ch.count; i++) hal.synthNote(60 + ins.key + ch.tones[i], 0, false);
+    if (ins.machine == seq::Machine::Chord)
+    {
+        if (ins.chordCount == 0) return;
+        const seq::ChordDef& ch = ins.chords[0];
+        for (int i = 0; i < ch.count; i++) hal.synthNote(60 + ins.key + ch.tones[i], 0, false);
+    }
+    else if (ins.machine == seq::Machine::Mono) hal.synthNote(monoNote(ins), 0, false);
 }
 
 void App::instrumentSeqTick()
 {
     if (!instPlaying) return;
     const seq::Instrument& ins = instrumentAt(instSelected);
-    if (ins.machine != seq::Machine::Chord) return; // Drum kit runs in the real engine, not here
+    if (ins.machine != seq::Machine::Chord && ins.machine != seq::Machine::Mono) return; // Drum kit runs in the real engine, not here
     if (hal.millis() - instLastStepAt < instStepMs) return;
     instLastStepAt += instStepMs;
-    instrumentSeqAllNotesOff(); // one chord sounds at a time in this stage, so clear it before the next
+    instrumentSeqAllNotesOff(); // one chord or note sounds at a time in this stage, so clear it before the next
     instLastStep = (instLastStep + 1) % 32;
     const seq::Step& s = ins.lane.part[seq::Main].steps[instLastStep];
-    if (s.strength() != seq::Rest && ins.chordCount > 0)
+    if (s.strength() != seq::Rest)
     {
-        const seq::ChordDef& ch = ins.chords[0];
-        for (int i = 0; i < ch.count; i++) hal.synthNote(60 + ins.key + ch.tones[i], 100, true);
-        instChordOn = true;
+        if (ins.machine == seq::Machine::Chord && ins.chordCount > 0)
+        {
+            const seq::ChordDef& ch = ins.chords[0];
+            for (int i = 0; i < ch.count; i++) hal.synthNote(60 + ins.key + ch.tones[i], 100, true);
+            instChordOn = true;
+        }
+        else if (ins.machine == seq::Machine::Mono)
+        {
+            hal.synthNote(monoNote(ins), 100, true);
+            instChordOn = true;
+        }
     }
     refresh(true);
 }
@@ -368,13 +402,13 @@ void App::instrumentSeqPad(int pad, bool down, int velocity)
         seq::Step& s = ins->drum.part[seq::Main].steps[seqVoiceSel][step];
         s.setStrength(s.strength() == seq::Rest ? seq::HitStep : seq::Rest);
     }
-    else if (ins->machine == seq::Machine::Chord)
+    else if (ins->machine == seq::Machine::Chord || ins->machine == seq::Machine::Mono)
     {
         seq::LanePart& part = ins->lane.part[seq::Main];
         seq::Step& s = part.steps[step];
         const bool was = s.strength() != seq::Rest;
         s.setStrength(was ? seq::Rest : seq::HitStep);
-        if (!was) part.note[step] = seq::StepNote{ 0, 0 }; // the instrument's one chord (chords[0])
+        if (!was) part.note[step] = seq::StepNote{ 0, 0 }; // the instrument's one chord or note, for now
     }
     refresh(true);
 }

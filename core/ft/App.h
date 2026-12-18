@@ -440,6 +440,11 @@ class App
     void instrumentSeqPad(int pad, bool down, int velocity);
     void instrumentSeqPlay();
     void instrumentSeqStop();
+    // Mono synth v1: every toggled step is the same root note (a plain major scale, matching Chord
+    // synth's single fixed chord - per-step note choice is a later stage). Follow, once something
+    // lets you choose a target, will transpose by the followed Chord instrument's key instead of
+    // this one's own; the lookup already works, there is just no UI yet to set `follows`.
+    int monoNote(const seq::Instrument& ins) const;
     void instrumentSeqTick(); // called from tick(): drives the Chord synth's coarse step scheduler
     void instrumentSeqAllNotesOff();
     static const char* seqVoiceName(int voice);

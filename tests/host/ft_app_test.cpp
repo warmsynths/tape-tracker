@@ -2156,6 +2156,25 @@ int main()
         CHECK(hal.notesOn == 0, "Stop mid-chord releases it instead of leaving it stuck on");
         hal.logNoteOns = false;
     }
+    {   // Mono synth plays a single note through the same coarse scheduler as Chord synth
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB3); app.key(kB8); // slot 1: Mono synth
+        CHECK(hal.instrumentStore[0].machine == seq::Machine::Mono, "slot 1 is now a Mono synth");
+        app.pad(0, true); app.pad(0, false); // a note on step 1
+        hal.logNoteOns = true;
+        app.key(kPlay);
+        CHECK(hal.notesOn == 0, "nothing sounds until the scheduler reaches step 1");
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
+        CHECK(hal.notesOn == 1, "a single note is sounding, not a chord");
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
+        CHECK(hal.notesOn == 0, "it lets go once its one step has passed");
+        app.key(kStop);
+        CHECK(hal.notesOn == 0, "Stop with nothing sounding is a no-op");
+        hal.logNoteOns = false;
+    }
     {   // the Instrument Sequencer's own screens stay under the display chip's 8172-byte limit too -
         // the design's own round-8 brief warned about exactly this (a 256-cell grid alone is ~5 KB)
         FakeHal hal;
@@ -2190,11 +2209,17 @@ int main()
         CHECK(bytes() < 8172, "Chord synth's sequencer screen is under the display chip's limit");
         app.key(kB8);
 
+        app.key(kB3); app.key(kB3); app.key(kB8); // slot 3: Mono synth
+        app.pad(0, true); app.pad(0, false);
+        std::printf("Instrument Seq, Mono synth: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "Mono synth's sequencer screen is under the display chip's limit");
+        app.key(kB8);
+
         // fill every remaining slot too, alternating machines - an all-populated Home is the worst case
-        for (int i = 2; i < seq::kInstruments; i++)
+        for (int i = 3; i < seq::kInstruments; i++)
         {
             app.key(kB1 + i);
-            app.key(i % 2 == 0 ? kB1 : kB2);
+            app.key(i % 3 == 0 ? kB1 : (i % 3 == 1 ? kB2 : kB3));
             app.key(kB8);
             app.key(kB8);
         }
