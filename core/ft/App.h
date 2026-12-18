@@ -50,7 +50,9 @@ enum Key
 enum class Screen : uint8_t
 {
     Main, Tempo, Editor, Glitch, Master, Input, Project, NameEntry, Settings, Export, Pads, Memory, Mixer, PadSample, Load, Resample, Device, Chords, Sound, SoundAdv, Calibrate, Sets, Play, Fx, Filter, Role, RoleSound, ArmLevel, Seq, SeqStep, SeqLib, SeqInfo, SeqVoice, SeqHuman, SeqMidi, SeqPat, SeqChain, SeqPrint, RecReady, LoopEdit, Harmony,
-    InstrumentHome // the Instrument Sequencer rebuild's Home screen (design H1/H2), reached for now from Main with the otherwise-unused Song key - a staged preview, not yet the real entry point
+    InstrumentHome, // the Instrument Sequencer rebuild's Home screen (design H1/H2), reached for now from Main with the otherwise-unused Song key - a staged preview, not yet the real entry point
+    InstrumentPick, // choosing a machine for an empty slot (design I1)
+    InstrumentSeq   // one instrument's own sequencer - Drum kit and Chord synth are real (design S1/S2); Mono/Sampler show a plain placeholder until their stages land
 };
 
 enum class Popup : uint8_t
@@ -413,13 +415,23 @@ class App
     bool seqLoadFile(int slot, const char* name);
     void seqScanCards();
     void seqChainBar();         // a bar started: queue what the chain plays next
-    // ---- Instrument Sequencer (InstrumentPages.cpp): the rebuild's project model and Home screen.
-    // Stage 1 of the plan - data and the empty-state screen only; picking a machine for a slot,
-    // and each machine's own sequencer, are later stages. The 8 slots live behind Hal, like the
-    // drum sequencer's Pattern already does (hal.seqPattern) - too big for App's own reserved
-    // memory on the real firmware, and read in the real-time render path once a machine plays.
+    // ---- Instrument Sequencer (InstrumentPages.cpp): the rebuild's project model and screens.
+    // The 8 slots live behind Hal, like the drum sequencer's Pattern already does (hal.seqPattern)
+    // - too big for App's own reserved memory on the real firmware, and read in the real-time
+    // render path once a machine plays.
     const seq::Instrument& instrumentAt(int slot) const;
+    seq::Instrument* instrumentSlot(int slot) { return hal.instrument(slot); } // nullptr if Hal has no storage for it
+    int instSelected = 0; // which slot Home opened into the picker or a sequencer for
+    int pickFocus = 0;    // which of the 4 machine cards is focused on the picker (design I1)
+    int seqVoiceSel = seq::Kick; // Drum kit sequencer: the voice in view (design S1)
+    void instrumentHomeKey(int k);
+    void instrumentPickKey(int k);
+    void instrumentSeqKey(int k);
+    void instrumentSeqPad(int pad, bool down, int velocity);
+    static const char* seqVoiceName(int voice);
     void drawInstrumentHome(class Pen& p) const;
+    void drawInstrumentPick(class Pen& p) const;
+    void drawInstrumentSeq(class Pen& p) const;
     // ---- Recording: the ready screen, what is heard while recording, the loop region (RecPages.cpp)
     struct RecUi
     {

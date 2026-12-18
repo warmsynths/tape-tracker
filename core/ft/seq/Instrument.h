@@ -94,6 +94,18 @@ struct Instrument
 
     bool empty() const { return machine == Machine::Empty; }
 
+    static const char* machineName(Machine m)
+    {
+        switch (m)
+        {
+            case Machine::Drum: return "Drums";
+            case Machine::Chord: return "Chords";
+            case Machine::Mono: return "Mono";
+            case Machine::Sampler: return "Sampler";
+            default: return "";
+        }
+    }
+
     // Resets the slot to a freshly-chosen machine with sane defaults, clearing whatever the slot
     // held before (a slot only ever holds one machine's worth of pattern data at a time, but both
     // `drum` and `lane` are real members, not a union, so switching machines leaves the other one
@@ -107,8 +119,16 @@ struct Instrument
         for (auto& c : chords) c = ChordDef();
         follows = -1;
         sampleSlot = 255; sliceCount = 8;
+        const char* n = machineName(m);
+        int i = 0; for (; i < (int)sizeof(name) - 1 && n[i]; i++) name[i] = n[i]; name[i] = 0;
         if (m == Machine::Drum) drum.part[Main].bars = 1;
         else if (m != Machine::Empty) lane.part[Main].bars = 2; // 32 steps, matching the design's examples
+        if (m == Machine::Chord)
+        {
+            // a plain major triad on the root, so there is a real chord to toggle onto steps right away
+            chords[0] = ChordDef{ { 0, 4, 7, 0 }, 3, ChordJob::Home };
+            chordCount = 1;
+        }
     }
 };
 

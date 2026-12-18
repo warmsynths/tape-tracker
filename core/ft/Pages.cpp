@@ -310,6 +310,9 @@ void App::keyScreen(int k)
         case Screen::RecReady: readyKey(k); break;
         case Screen::LoopEdit: loopEditKey(k); break;
         case Screen::Harmony: harmonyKey(k); break;
+        case Screen::InstrumentHome: instrumentHomeKey(k); break;
+        case Screen::InstrumentPick: instrumentPickKey(k); break;
+        case Screen::InstrumentSeq: instrumentSeqKey(k); break;
         case Screen::SoundAdv: soundAdvKey(k); break;
         case Screen::Load: loadKey(k); break;
         case Screen::Resample: resampleKey(k); break;

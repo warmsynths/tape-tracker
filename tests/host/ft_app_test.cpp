@@ -2087,6 +2087,37 @@ int main()
         app2.enter();
         CHECK(hal2.lastCutoff == edited, "the saved patch comes back");
     }
+    {   // Instrument Sequencer Stage 2: picking a machine for a slot, then editing its steps
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.key(kSong);
+        CHECK(app.screen() == Screen::InstrumentHome, "Song opens the Instrument Sequencer preview");
+        app.key(kB3); // slot 3, empty
+        CHECK(app.screen() == Screen::InstrumentPick, "an empty slot's key opens the machine picker");
+        app.key(kB1); // focus Drum kit
+        app.key(kB8); // Next: commit
+        CHECK(app.screen() == Screen::InstrumentSeq, "Next opens the new instrument's sequencer");
+        CHECK(hal.instrumentStore[2].machine == seq::Machine::Drum, "slot 3 (index 2) is now a Drum kit");
+        app.pad(0, true); app.pad(0, false); // step 1, the default voice (Kick)
+        CHECK(hal.instrumentStore[2].drum.part[seq::Main].steps[seq::Kick][0].strength() == seq::HitStep, "pad 1 toggles a hit on step 1");
+        app.pad(0, true); app.pad(0, false);
+        CHECK(hal.instrumentStore[2].drum.part[seq::Main].steps[seq::Kick][0].strength() == seq::Rest, "pressing it again clears it");
+        app.pad(12, true); app.pad(12, false); // pad index 12: row 1 col 0 -> step index 8 (row * 8 + col)
+        CHECK(hal.instrumentStore[2].drum.part[seq::Main].steps[seq::Kick][8].strength() == seq::HitStep, "a pad on the grid's second row toggles step index 8, not 12");
+        app.key(kB8); // Home
+        CHECK(app.screen() == Screen::InstrumentHome, "B8 on the sequencer returns to the instruments");
+
+        app.key(kB4); // slot 4, empty
+        app.key(kB2); app.key(kB8); // Chord synth, Next
+        CHECK(hal.instrumentStore[3].machine == seq::Machine::Chord, "slot 4 is now a Chord synth");
+        CHECK(hal.instrumentStore[3].chordCount == 1, "a fresh Chord synth already has a chord to toggle onto steps");
+        app.pad(0, true); app.pad(0, false);
+        CHECK(hal.instrumentStore[3].lane.part[seq::Main].steps[0].strength() == seq::HitStep, "a pad adds the chord to step 1 on a Chord synth");
+        app.key(kB8);
+        app.key(kPattern); // the universal "leave a page" key still gets all the way back to Main
+        CHECK(app.screen() == Screen::Main, "Pattern still leaves the Instrument Sequencer preview entirely");
+    }
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }

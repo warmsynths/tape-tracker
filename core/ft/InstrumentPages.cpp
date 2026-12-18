@@ -1,13 +1,69 @@
 // The Instrument Sequencer rebuild's own screens, drawn from the live Claude Design canvas
 // (https://claude.ai/code/artifact/05dae240-01e1-4bf4-9024-8a9cb3d80e68, "Instrument Sequencer.dc.html",
-// frame H1/H2). Stage 1 of the plan: only the empty-bank state is real yet - no machine has been
-// picked for any of the 8 slots, since that flow (frame I1) and the machines' own sequencers are
-// later stages. Reached for now from Main with the otherwise-unused Song key (App::key()).
+// frames H1/H2, I1, S1, S2). Reached from Main with the otherwise-unused Song key (App::key()).
+//
+// Staged: Drum kit and Chord synth are real - a slot can be set to either, and its steps actually
+// hold data. Mono synth and Sampler can be picked (the data model already supports them) but their
+// own sequencers aren't built yet, so opening one shows a plain placeholder. Home's "now"/level/
+// sound-name rows aren't drawn yet either - they need real synth integration (a later stage); the
+// step count shown instead is real, computed from the instrument's own data.
 #include "App.h"
 #include "Pen.h"
+#include "seq/PadMap.h"
 
 namespace ft
 {
+namespace
+{
+// A small icon standing in for the design's four machine glyphs - simplified, not pixel-matched.
+void machineIcon(Pen& p, seq::Machine m, int x, int y, uint32_t col)
+{
+    switch (m)
+    {
+        case seq::Machine::Drum:
+            p.rect(x, y, 6, 6, col); p.rect(x + 8, y, 6, 6, col); p.rect(x, y + 8, 6, 6, col); p.rect(x + 8, y + 8, 6, 6, col);
+            break;
+        case seq::Machine::Chord:
+            p.rect(x, y, 14, 3, col); p.rect(x + 2, y + 5, 10, 3, col); p.rect(x, y + 10, 14, 3, col);
+            break;
+        case seq::Machine::Mono:
+            p.rect(x, y + 10, 4, 3, col); p.rect(x + 5, y + 5, 4, 3, col); p.rect(x + 10, y, 4, 3, col);
+            break;
+        case seq::Machine::Sampler:
+        {
+            const int h[5] = { 5, 11, 7, 13, 4 };
+            for (int i = 0; i < 5; i++) p.rect(x + i * 3, y + (13 - h[i]) / 2, 2, h[i], col);
+            break;
+        }
+        default: break;
+    }
+}
+// Whether any step in a Drum pattern's bar 1 fires at `step` (0-31), across every voice - a merged
+// summary for the Home thumbnail; the real per-voice grid is the sequencer screen (S1).
+bool drumStepLit(const seq::Pattern& pat, int step)
+{
+    for (int v = 0; v < seq::kVoices; v++)
+        if (pat.part[seq::Main].steps[v][step].strength() != seq::Rest) return true;
+    return false;
+}
+int countSteps(const seq::Instrument& ins)
+{
+    int n = 0;
+    if (ins.machine == seq::Machine::Drum)
+    {
+        for (int v = 0; v < seq::kVoices; v++)
+            for (int s = 0; s < 32; s++)
+                if (ins.drum.part[seq::Main].steps[v][s].strength() != seq::Rest) n++;
+    }
+    else if (ins.machine != seq::Machine::Empty)
+    {
+        for (int s = 0; s < 32; s++)
+            if (ins.lane.part[seq::Main].steps[s].strength() != seq::Rest) n++;
+    }
+    return n;
+}
+} // namespace
+
 const seq::Instrument& App::instrumentAt(int slot) const
 {
     static const seq::Instrument kEmpty; // Hal has no storage for this slot (yet, or on this build): read as empty
@@ -24,26 +80,231 @@ void App::drawInstrumentHome(Pen& p) const
     {
         const seq::Instrument& ins = instrumentAt(i);
         const int x = i * 100 + 4;
-        // Stage 1: every slot is empty (picking a machine is a later stage), so only that state is real.
-        (void)ins;
         char n[8]; fmt(n, sizeof n, "%d", i + 1);
-        p.round(x, 44, 92, 342, mixColor(c.bg, c.text, 4), 16);
-        p.dot(x + 22, 66, 12, mixColor(c.bg, c.text, 20));
-        p.textMid(x + 10, 24, 50, n, F14B, c.text);
-        p.text(x + 40, 50, "Empty", F14B, c.dim);
-        char press[16]; fmt(press, sizeof press, "Press %s", n);
-        p.text(x + 10, 159, press, F14B, c.text);
-        p.text(x + 10, 179, "to pick a", F12, c.dim);
-        p.text(x + 10, 195, "machine", F12, c.dim);
-        // the faint 4x8 step-grid texture an empty slot still shows, matching the design
+
+        if (ins.empty())
+        {
+            p.round(x, 44, 92, 342, mixColor(c.bg, c.text, 4), 16);
+            p.dot(x + 22, 66, 12, mixColor(c.bg, c.text, 20));
+            p.textMid(x + 10, 24, 50, n, F14B, c.text);
+            p.text(x + 40, 50, "Empty", F14B, c.dim);
+            char press[16]; fmt(press, sizeof press, "Press %s", n);
+            p.text(x + 10, 159, press, F14B, c.text);
+            p.text(x + 10, 179, "to pick a", F12, c.dim);
+            p.text(x + 10, 195, "machine", F12, c.dim);
+            for (int j = 0; j < 32; j++)
+                p.rect(x + 6 + (j & 7) * 10 + ((j & 7) >= 4 ? 2 : 0), 116 + (j >> 3) * 10, 8, 8, mixColor(c.bg, c.text, 8));
+            continue;
+        }
+
+        const uint32_t m = c.ih[i], d = c.ihD[i], l = c.ihL[i];
+        p.round(x, 44, 92, 342, l, 16);
+        p.dot(x + 22, 66, 12, d);
+        p.textMid(x + 10, 24, 50, n, F14B, c.bg);
+        p.text(x + 40, 50, ins.name, F14B, c.text);
+        machineIcon(p, ins.machine, x + 10, 89, d);
+        p.text(x + 30, 86, seq::Instrument::machineName(ins.machine), F12, c.dim);
         for (int j = 0; j < 32; j++)
-            p.rect(x + 6 + (j & 7) * 10 + ((j & 7) >= 4 ? 2 : 0), 116 + (j >> 3) * 10, 8, 8, mixColor(c.bg, c.text, 8));
+        {
+            const bool lit = ins.machine == seq::Machine::Drum ? drumStepLit(ins.drum, j) : ins.lane.part[seq::Main].steps[j].strength() != seq::Rest;
+            p.rect(x + 6 + (j & 7) * 10 + ((j & 7) >= 4 ? 2 : 0), 116 + (j >> 3) * 10, 8, 8, lit ? m : mixColor(c.bg, c.text, 8));
+        }
+        p.text(x + 10, 166, "steps", F12, c.dim);
+        char used[16]; fmt(used, sizeof used, "%d", countSteps(ins));
+        p.text(x + 10, 182, used, F17B, c.text);
+        p.round(x + 10, 354, 34, 22, mixColor(c.bg, c.text, 8), 11);
+        p.textMid(x + 10, 34, 356, "M", F14B, c.text);
+        p.round(x + 48, 354, 34, 22, mixColor(c.bg, c.text, 8), 11);
+        p.textMid(x + 48, 34, 356, "S", F14B, c.text);
     }
 
-    p.text(16, 396, "Instrument Sequencer preview, stage 1 of the rebuild - the 8 slots are real.", F14B, c.text);
-    p.text(16, 418, "Picking a machine for a slot (B1 to B8) comes in the next stage.", F12, c.dim);
+    p.text(16, 396, "Instrument Sequencer preview, stage 2 of the rebuild.", F14B, c.text);
+    p.text(16, 418, "Drum kit and Chord synth are real; Mono and Sampler come next.", F12, c.dim);
 
-    const char* labels[8] = { "Empty", "Empty", "Empty", "Empty", "Empty", "Empty", "Empty", "Empty" };
+    const char* labels[8];
+    for (int i = 0; i < seq::kInstruments; i++) labels[i] = instrumentAt(i).empty() ? "Empty" : instrumentAt(i).name;
     p.buttons(labels);
+}
+
+void App::instrumentHomeKey(int k)
+{
+    for (int i = 0; i < seq::kInstruments; i++)
+    {
+        if (k != kB1 + i) continue;
+        instSelected = i;
+        if (instrumentAt(i).empty()) { pickFocus = 0; open(Screen::InstrumentPick); }
+        else { seqVoiceSel = seq::Kick; open(Screen::InstrumentSeq); }
+        return;
+    }
+}
+
+//--------------------------------------------------------------------------------------------
+// Choosing a machine for an empty slot (design I1)
+
+namespace
+{
+const char* const kMachineLine1[4] = { "Drum", "Chord", "Mono", "Sampler" };
+const char* const kMachineLine2[4] = { "kit", "synth", "synth", "" };
+const char* const kMachineDesc[4][3] = {
+    { "16 voices,", "one sound", "each" },
+    { "chords that", "explain", "themselves" },
+    { "bass or lead", "that follows", "the chords" },
+    { "one sample", "cut into", "slices" },
+};
+} // namespace
+
+void App::drawInstrumentPick(Pen& p) const
+{
+    const Palette& c = pal;
+    char title[48]; fmt(title, sizeof title, "Instrument %d is empty. What should it be?", instSelected + 1);
+    p.text(16, 9, "Choose a machine", F17B, c.text);
+    p.text(16, 46, title, F17B, c.text);
+    p.text(16, 70, "The machine decides its sound pages and what the pads play in Play mode.", F14, c.dim);
+
+    for (int i = 0; i < 4; i++)
+    {
+        const int x = i * 100 + 4;
+        const bool focus = i == pickFocus;
+        p.round(x, 102, 92, 272, focus ? mixColor(c.bg, c.text, 14) : c.panel, 16);
+        if (focus) p.ring(x, 102, 92, 272, c.text);
+        machineIcon(p, (seq::Machine)(i + 1), x + 12, 116, c.text);
+        p.text(x + 12, 140, kMachineLine1[i], F17B, c.text);
+        if (kMachineLine2[i][0]) p.text(x + 12, 160, kMachineLine2[i], F17B, c.text);
+        for (int j = 0; j < 3; j++) p.text(x + 12, 194 + j * 16, kMachineDesc[i][j], F12, c.dim);
+    }
+
+    const int i = pickFocus, x = 404;
+    p.round(x, 102, 380, 272, c.panel, 18);
+    char name[32]; fmt(name, sizeof name, "%s %s", kMachineLine1[i], kMachineLine2[i]);
+    p.text(x + 16, 116, name, F17B, c.text);
+    for (int j = 0; j < 3; j++) p.text(x + 16, 142 + j * 20, kMachineDesc[i][j], F14, c.text);
+
+    char hint1[80]; fmt(hint1, sizeof hint1, "%s %s is in focus for instrument %d. Next picks its sound.", kMachineLine1[i], kMachineLine2[i], instSelected + 1);
+    p.text(16, 396, hint1, F14B, c.text);
+    p.text(16, 418, "B1 to B4 choose the machine drawn above them. B7 cancels, B8 goes on.", F12, c.dim);
+    const char* labels[8] = { "Drum kit", "Chords", "Mono", "Sampler", "", "", "Cancel", "Next" };
+    p.buttons(labels, (uint8_t)(1 << pickFocus));
+}
+
+void App::instrumentPickKey(int k)
+{
+    if (k == kB1) pickFocus = 0;
+    else if (k == kB2) pickFocus = 1;
+    else if (k == kB3) pickFocus = 2;
+    else if (k == kB4) pickFocus = 3;
+    else if (k == kLeft) pickFocus = (pickFocus + 3) % 4;
+    else if (k == kRight) pickFocus = (pickFocus + 1) % 4;
+    else if (k == kB7) { open(Screen::InstrumentHome); return; }
+    else if (k == kB8)
+    {
+        seq::Instrument* ins = instrumentSlot(instSelected);
+        if (ins != nullptr) ins->setMachine((seq::Machine)(pickFocus + 1));
+        seqVoiceSel = seq::Kick;
+        open(Screen::InstrumentSeq);
+        return;
+    }
+    refresh(true);
+}
+
+//--------------------------------------------------------------------------------------------
+// One instrument's own sequencer: Drum kit (design S1) and Chord synth (design S2) are real.
+
+namespace
+{
+// The step grid's screen position, matching the design's stepGrid()/rhMap() layout exactly
+// (seq::padToStep/instrumentToPad already number steps and pads the same way).
+int stepX(int col) { return 16 + col * 61 + (col >= 4 ? 8 : 0); }
+constexpr int kStepW = 56, kStepH = 52, kStepY0 = 62;
+} // namespace
+
+void App::drawInstrumentSeq(Pen& p) const
+{
+    const Palette& c = pal;
+    const seq::Instrument& ins = instrumentAt(instSelected);
+    const uint32_t m = c.ih[instSelected], d = c.ihD[instSelected];
+    char title[32]; fmt(title, sizeof title, "%d %s - %s", instSelected + 1, ins.name, seq::Instrument::machineName(ins.machine));
+    p.text(16, 9, title, F17B, c.text);
+
+    if (ins.machine != seq::Machine::Drum && ins.machine != seq::Machine::Chord)
+    {
+        p.text(16, 48, "This machine's sequencer isn't built yet.", F17B, c.text);
+        p.text(16, 72, "The slot is really set to it - come back once this stage lands.", F14, c.dim);
+        const char* labels[8] = { "", "", "", "", "", "", "", "Home" };
+        p.buttons(labels);
+        return;
+    }
+
+    for (int step = 0; step < 32; step++)
+    {
+        const int col = step & 7, row = step >> 3, x = stepX(col), y = kStepY0 + row * (kStepH + 6);
+        bool on = false; const char* label = nullptr;
+        if (ins.machine == seq::Machine::Drum) on = ins.drum.part[seq::Main].steps[seqVoiceSel][step].strength() != seq::Rest;
+        else { on = ins.lane.part[seq::Main].steps[step].strength() != seq::Rest; if (on) label = "I"; } // the one chord this stage has
+        p.round(x, y, kStepW, kStepH, on ? m : c.panel, 12);
+        if (on && label) p.textMid(x, kStepW, y + (kStepH - 18) / 2, label, F14B, c.bg);
+        else if (!on && step % 4 == 0) { char b[8]; fmt(b, sizeof b, "%d.%d", (step >> 4) + 1, ((step >> 2) & 3) + 1); p.text(x + 6, y + 4, b, F12, c.dim); }
+    }
+
+    if (ins.machine == seq::Machine::Drum)
+    {
+        p.text(16, 42, "Steps 1 to 32 - 2 bars - jog cycles coming later; pads toggle a hit", F12, c.dim);
+        char vn[24]; fmt(vn, sizeof vn, "Voice: %s", seqVoiceName(seqVoiceSel));
+        p.text(16, 300, vn, F14B, c.text);
+        p.text(16, 320, "Up and Down change the voice.", F12, c.dim);
+        char hint1[64]; fmt(hint1, sizeof hint1, "%s in Drums. Pads 1 to 32 toggle a hit for this voice.", seqVoiceName(seqVoiceSel));
+        p.text(16, 396, hint1, F14B, c.text);
+    }
+    else
+    {
+        p.text(16, 42, "Steps 1 to 32 - one chord, a plain major triad on the root", F12, c.dim);
+        p.text(16, 300, "Chord: I (major triad)", F14B, c.text);
+        p.text(16, 320, "Choosing a different chord per step comes in a later stage.", F12, c.dim);
+        p.text(16, 396, "Chords. Pads 1 to 32 add or remove the chord on that step.", F14B, c.text);
+    }
+    p.text(16, 418, "B8 goes back to the instruments.", F12, c.dim);
+    const char* labels[8] = { "", "", "", "", "", "", "", "Home" };
+    p.buttons(labels);
+}
+
+const char* App::seqVoiceName(int voice)
+{
+    static const char* const names[seq::kVoices] = { "Shaker", "Tamb", "Open alt", "Open hat", "Conga", "Rim", "Hat alt", "Closed hat", "Clap", "Bell", "Snare alt", "Snare", "Tom 1", "Tom 2", "Kick alt", "Kick" };
+    return voice >= 0 && voice < seq::kVoices ? names[voice] : "";
+}
+
+void App::instrumentSeqKey(int k)
+{
+    const seq::Instrument& ins = instrumentAt(instSelected);
+    if (k == kB8) { open(Screen::InstrumentHome); return; }
+    if (ins.machine == seq::Machine::Drum && (k == kUp || k == kDown))
+    {
+        int i = 0; for (; i < seq::kVoices; i++) if (seq::kUiOrder[i] == seqVoiceSel) break;
+        seqVoiceSel = seq::kUiOrder[(i + (k == kUp ? seq::kVoices - 1 : 1)) % seq::kVoices];
+    }
+    refresh(true);
+}
+
+void App::instrumentSeqPad(int pad, bool down, int velocity)
+{
+    (void)velocity;
+    if (!down) return; // a plain press toggles a hit; the design's richer gestures (hold + jog) come later
+    const int step = seq::padToStep(pad);
+    if (step < 0) return; // only the step grid does anything here yet
+    seq::Instrument* ins = instrumentSlot(instSelected);
+    if (ins == nullptr) return;
+    if (ins->machine == seq::Machine::Drum)
+    {
+        seq::Step& s = ins->drum.part[seq::Main].steps[seqVoiceSel][step];
+        s.setStrength(s.strength() == seq::Rest ? seq::HitStep : seq::Rest);
+    }
+    else if (ins->machine == seq::Machine::Chord)
+    {
+        seq::LanePart& part = ins->lane.part[seq::Main];
+        seq::Step& s = part.steps[step];
+        const bool was = s.strength() != seq::Rest;
+        s.setStrength(was ? seq::Rest : seq::HitStep);
+        if (!was) part.note[step] = seq::StepNote{ 0, 0 }; // the instrument's one chord (chords[0])
+    }
+    refresh(true);
 }
 } // namespace ft

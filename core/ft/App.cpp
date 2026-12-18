@@ -379,6 +379,7 @@ void App::pad(int p, bool down, int velocity)
     if (current == Screen::NameEntry) { if (down) nameEntryPad(p); return; }
     if (current == Screen::RecReady && shift && down) { readyToggleHear(p / 12); return; } // Shift + a pad row: hear that track
     if (current == Screen::Seq || current == Screen::SeqStep || current == Screen::SeqVoice) { seqPad(p, down, velocity); return; }
+    if (current == Screen::InstrumentSeq) { instrumentSeqPad(p, down, velocity); return; }
     if (padsChords && current != Screen::PadSample && selectedRole() != TrackRole::Audio)
     {
         // Bass and Melody follow the chord: Shift + a chord pad picks it without playing it, so it is not recorded into the take

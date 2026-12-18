@@ -30,7 +30,10 @@ int main()
     b.setMachine(Machine::Chord);
     CHECK(b.machine == Machine::Chord, "setMachine(Chord) sets the machine");
     CHECK(b.lane.part[Main].bars == 2, "a fresh lane pattern starts with a 2-bar (32-step) Main part");
-    CHECK(b.chordCount == 0 && b.follows == -1, "a fresh instrument has no chords and follows nothing");
+    CHECK(b.follows == -1, "a fresh instrument follows nothing");
+    CHECK(strcmp(b.name, "Chords") == 0, "a fresh Chord synth is named after its machine");
+    CHECK(b.chordCount == 1 && b.chords[0].count == 3 && b.chords[0].tones[1] == 4 && b.chords[0].tones[2] == 7,
+          "a fresh Chord synth starts with a real major triad to toggle onto steps");
 
     // Slots are independent: changing one doesn't disturb another.
     a.lane.part[Main].steps[3].setStrength(Accent);
