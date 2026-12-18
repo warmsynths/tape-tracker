@@ -452,6 +452,7 @@ class EmuHal : public Hal
     void seqPrep() { if (seqInit) return; seqInit = true; for (auto& p : seqStore) p.clear(); synth.setSequencerPattern(&seqStore[0]); }
     seq::Pattern* seqPattern(int slot) override { seqPrep(); return slot >= 0 && slot < seq::kSlots ? &seqStore[slot] : nullptr; }
     void seqSelect(int slot) override { seqPrep(); if (slot >= 0 && slot < seq::kSlots) synth.sequencer.queuePattern(&seqStore[slot]); }
+    void seqUseExternal(seq::Pattern* pat) override { seqPrep(); synth.sequencer.setPattern(pat); }
     void seqStart(uint32_t delayFrames, int part) override { seqPrep(); synth.sequencer.start(delayFrames, (seq::PartId)part); }
     void seqStop() override { synth.sequencer.stop(); }
     void seqBarFrames(uint32_t frames) override { synth.sequencer.setBarFrames(frames); }

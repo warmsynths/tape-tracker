@@ -424,10 +424,22 @@ class App
     int instSelected = 0; // which slot Home opened into the picker or a sequencer for
     int pickFocus = 0;    // which of the 4 machine cards is focused on the picker (design I1)
     int seqVoiceSel = seq::Kick; // Drum kit sequencer: the voice in view (design S1)
+    // Stage 3: Play/Stop plays the one instrument currently being viewed - Drum kit through the
+    // real (sample-accurate) drum sequencer engine, Chord synth through a simpler, main-loop-timed
+    // scheduler (coarser, but real audio either way). All 8 instruments playing together at once
+    // is later work.
+    bool instPlaying = false;
+    bool instChordOn = false; // whether instrumentSeqAllNotesOff actually has something to release
+    uint32_t instStepMs = 0, instLastStepAt = 0;
+    int instLastStep = -1;
     void instrumentHomeKey(int k);
     void instrumentPickKey(int k);
     void instrumentSeqKey(int k);
     void instrumentSeqPad(int pad, bool down, int velocity);
+    void instrumentSeqPlay();
+    void instrumentSeqStop();
+    void instrumentSeqTick(); // called from tick(): drives the Chord synth's coarse step scheduler
+    void instrumentSeqAllNotesOff();
     static const char* seqVoiceName(int voice);
     void drawInstrumentHome(class Pen& p) const;
     void drawInstrumentPick(class Pen& p) const;

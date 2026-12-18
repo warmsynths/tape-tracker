@@ -121,8 +121,12 @@ struct Instrument
         sampleSlot = 255; sliceCount = 8;
         const char* n = machineName(m);
         int i = 0; for (; i < (int)sizeof(name) - 1 && n[i]; i++) name[i] = n[i]; name[i] = 0;
-        if (m == Machine::Drum) drum.part[Main].bars = 1;
-        else if (m != Machine::Empty) lane.part[Main].bars = 2; // 32 steps, matching the design's examples
+        if (m != Machine::Empty)
+        {
+            // 32 steps either way, matching the sequencer screen's grid (and the design's own examples)
+            if (m == Machine::Drum) drum.part[Main].bars = 2;
+            else lane.part[Main].bars = 2;
+        }
         if (m == Machine::Chord)
         {
             // a plain major triad on the root, so there is a real chord to toggle onto steps right away

@@ -105,6 +105,10 @@ class Hal
     // this lives outside App's own (tightly budgeted) memory - the real firmware backs it with its
     // own reserved storage; the default here (no storage yet) just means every slot reads empty.
     virtual seq::Instrument* instrument(int /*slot*/) { return nullptr; }
+    // Points the (one, shared) drum sequencer engine straight at an Instrument's own Pattern,
+    // instead of one of the old per-slot seqPattern storage - seqStart/seqStop/seqBarFrames/seqView
+    // all keep working on it exactly as they do for a slot. Stage 3: one instrument plays at a time.
+    virtual void seqUseExternal(seq::Pattern* /*pat*/) {}
     virtual void seqLock() {}                    // hold the audio while a pattern is edited
     virtual void seqUnlock() {}
     virtual void seqSelect(int /*slot*/) {}      // play this slot's pattern (from the next bar when running)

@@ -24,7 +24,7 @@ int main()
     Instrument& a = bank.ins[0];
     a.setMachine(Machine::Drum);
     CHECK(!a.empty() && a.machine == Machine::Drum, "setMachine(Drum) leaves the slot non-empty");
-    CHECK(a.drum.part[Main].bars == 1, "a fresh drum pattern starts with a 1-bar Main part");
+    CHECK(a.drum.part[Main].bars == 2, "a fresh drum pattern starts with a 2-bar (32-step) Main part, matching the sequencer screen's grid");
 
     Instrument& b = bank.ins[1];
     b.setMachine(Machine::Chord);

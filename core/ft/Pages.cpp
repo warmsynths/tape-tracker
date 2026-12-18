@@ -88,6 +88,7 @@ void App::back()
     liveFilter().held = false; // a held filter lets go when its page closes; a latched one stays in
     if (current == Screen::Load) loadStopPreview();
     if (current == Screen::Resample) resampleStopPreview();
+    if (current == Screen::InstrumentSeq) instrumentSeqStop();
     if (job == Job::Resample) { job = Job::None; rsState = Rs::Ready; }
     if (auditioning)
     {

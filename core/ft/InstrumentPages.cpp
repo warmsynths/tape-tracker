@@ -234,6 +234,14 @@ void App::drawInstrumentSeq(Pen& p) const
         return;
     }
 
+    // the playhead: Drum kit reads the real engine's live position; Chord synth reads this stage's
+    // own coarser scheduler (instLastStep) - both land on the same step numbering either way.
+    int playStep = -1;
+    if (instPlaying)
+    {
+        if (ins.machine == seq::Machine::Drum) { const Hal::SeqView v = hal.seqView(); if (v.running) playStep = v.bar * 16 + v.step; }
+        else playStep = instLastStep;
+    }
     for (int step = 0; step < 32; step++)
     {
         const int col = step & 7, row = step >> 3, x = stepX(col), y = kStepY0 + row * (kStepH + 6);
@@ -243,6 +251,7 @@ void App::drawInstrumentSeq(Pen& p) const
         p.round(x, y, kStepW, kStepH, on ? m : c.panel, 12);
         if (on && label) p.textMid(x, kStepW, y + (kStepH - 18) / 2, label, F14B, c.bg);
         else if (!on && step % 4 == 0) { char b[8]; fmt(b, sizeof b, "%d.%d", (step >> 4) + 1, ((step >> 2) & 3) + 1); p.text(x + 6, y + 4, b, F12, c.dim); }
+        if (step == playStep) p.rect(x + 10, y + kStepH - 7, kStepW - 20, 3, on ? c.bg : c.text);
     }
 
     if (ins.machine == seq::Machine::Drum)
@@ -261,7 +270,7 @@ void App::drawInstrumentSeq(Pen& p) const
         p.text(16, 320, "Choosing a different chord per step comes in a later stage.", F12, c.dim);
         p.text(16, 396, "Chords. Pads 1 to 32 add or remove the chord on that step.", F14B, c.text);
     }
-    p.text(16, 418, "B8 goes back to the instruments.", F12, c.dim);
+    p.text(16, 418, "Play/Stop play this instrument alone. B8 goes back to the instruments.", F12, c.dim);
     const char* labels[8] = { "", "", "", "", "", "", "", "Home" };
     p.buttons(labels);
 }
@@ -275,11 +284,77 @@ const char* App::seqVoiceName(int voice)
 void App::instrumentSeqKey(int k)
 {
     const seq::Instrument& ins = instrumentAt(instSelected);
-    if (k == kB8) { open(Screen::InstrumentHome); return; }
+    if (k == kB8) { instrumentSeqStop(); open(Screen::InstrumentHome); return; }
+    if (k == kPlay) { if (instPlaying) instrumentSeqStop(); else instrumentSeqPlay(); refresh(true); return; }
+    if (k == kStop) { instrumentSeqStop(); refresh(true); return; }
     if (ins.machine == seq::Machine::Drum && (k == kUp || k == kDown))
     {
         int i = 0; for (; i < seq::kVoices; i++) if (seq::kUiOrder[i] == seqVoiceSel) break;
         seqVoiceSel = seq::kUiOrder[(i + (k == kUp ? seq::kVoices - 1 : 1)) % seq::kVoices];
+    }
+    refresh(true);
+}
+
+void App::instrumentSeqPlay()
+{
+    seq::Instrument* ins = instrumentSlot(instSelected);
+    if (ins == nullptr) return;
+    const uint32_t rate = hal.sampleRate() ? hal.sampleRate() : 44100;
+    if (ins->machine == seq::Machine::Drum)
+    {
+        const int bpm = ins->drum.bpm > 0 ? ins->drum.bpm : 120;
+        hal.seqBarFrames((uint32_t)((uint64_t)rate * 240u / (uint32_t)bpm));
+        hal.seqUseExternal(&ins->drum);
+        hal.seqStart(0, seq::Main);
+    }
+    else if (ins->machine == seq::Machine::Chord)
+    {
+        const int bpm = ins->lane.bpm > 0 ? ins->lane.bpm : 120;
+        instStepMs = 60000u / (uint32_t)bpm / 4u; // a sixteenth note - coarse, main-loop timed (see App.h)
+        if (instStepMs == 0) instStepMs = 1;
+        instLastStepAt = hal.millis();
+        instLastStep = -1;
+        instChordOn = false;
+    }
+    else return; // Mono/Sampler: nothing to play yet
+    instPlaying = true;
+}
+
+void App::instrumentSeqStop()
+{
+    if (!instPlaying) return;
+    const seq::Instrument& ins = instrumentAt(instSelected);
+    if (ins.machine == seq::Machine::Drum) hal.seqStop();
+    else if (ins.machine == seq::Machine::Chord) instrumentSeqAllNotesOff();
+    instPlaying = false;
+    instLastStep = -1;
+}
+
+void App::instrumentSeqAllNotesOff()
+{
+    if (!instChordOn) return; // nothing was actually sounding - don't send phantom note-offs
+    const seq::Instrument& ins = instrumentAt(instSelected);
+    instChordOn = false;
+    if (ins.machine != seq::Machine::Chord || ins.chordCount == 0) return;
+    const seq::ChordDef& ch = ins.chords[0];
+    for (int i = 0; i < ch.count; i++) hal.synthNote(60 + ins.key + ch.tones[i], 0, false);
+}
+
+void App::instrumentSeqTick()
+{
+    if (!instPlaying) return;
+    const seq::Instrument& ins = instrumentAt(instSelected);
+    if (ins.machine != seq::Machine::Chord) return; // Drum kit runs in the real engine, not here
+    if (hal.millis() - instLastStepAt < instStepMs) return;
+    instLastStepAt += instStepMs;
+    instrumentSeqAllNotesOff(); // one chord sounds at a time in this stage, so clear it before the next
+    instLastStep = (instLastStep + 1) % 32;
+    const seq::Step& s = ins.lane.part[seq::Main].steps[instLastStep];
+    if (s.strength() != seq::Rest && ins.chordCount > 0)
+    {
+        const seq::ChordDef& ch = ins.chords[0];
+        for (int i = 0; i < ch.count; i++) hal.synthNote(60 + ins.key + ch.tones[i], 100, true);
+        instChordOn = true;
     }
     refresh(true);
 }

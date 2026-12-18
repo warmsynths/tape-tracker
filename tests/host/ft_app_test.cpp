@@ -215,6 +215,8 @@ struct FakeHal : Hal
     seq::Instrument instrumentStore[seq::kInstruments];
     seq::Instrument* instrument(int slot) override { return slot >= 0 && slot < seq::kInstruments ? &instrumentStore[slot] : nullptr; }
     void seqSelect(int slot) override { seqSel = slot; seqLoaded = slot; }
+    seq::Pattern* externalPattern = nullptr;
+    void seqUseExternal(seq::Pattern* pat) override { externalPattern = pat; }
     void seqStart(uint32_t, int) override { seqRunning = true; }
     void seqStop() override { seqRunning = false; }
     int seqStepNow = 0, seqPhaseNow = 0;
@@ -2117,6 +2119,42 @@ int main()
         app.key(kB8);
         app.key(kPattern); // the universal "leave a page" key still gets all the way back to Main
         CHECK(app.screen() == Screen::Main, "Pattern still leaves the Instrument Sequencer preview entirely");
+    }
+    {   // Instrument Sequencer Stage 3: Play/Stop actually sounds the instrument being viewed
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.key(kSong);
+        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit
+        CHECK(app.screen() == Screen::InstrumentSeq, "the new Drum kit opens its sequencer");
+        app.pad(0, true); app.pad(0, false); // a hit on step 1 of the default voice (Kick)
+        app.key(kPlay);
+        CHECK(hal.externalPattern == &hal.instrumentStore[0].drum, "Play points the real sequencer engine at this instrument's own pattern");
+        CHECK(hal.seqRunning, "Play starts the engine");
+        app.key(kStop);
+        CHECK(!hal.seqRunning, "Stop stops it");
+
+        app.key(kB8); // back to Home
+        app.key(kB2); app.key(kB2); app.key(kB8); // slot 2: Chord synth
+        CHECK(app.screen() == Screen::InstrumentSeq, "the new Chord synth opens its sequencer");
+        app.pad(0, true); app.pad(0, false); // the chord on step 1
+        hal.logNoteOns = true;
+        app.key(kPlay);
+        CHECK(hal.notesOn == 0, "nothing sounds until the scheduler actually reaches step 1");
+        // 120 BPM (the default) is a 16th note every 125 ms; land just past the first step boundary
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
+        CHECK(hal.notesOn == 3, "the major triad on step 1 is sounding (3 notes)");
+        CHECK(hal.noteOnLog.size() >= 3, "the notes were actually triggered, not just left on from note 0");
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15)); // past step 2, which has nothing on it
+        CHECK(hal.notesOn == 0, "the chord lets go once its one step has passed");
+        app.key(kStop);
+        CHECK(hal.notesOn == 0, "Stop with nothing sounding is a no-op, not an extra note-off");
+        app.key(kPlay); // starts over from step 1
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
+        CHECK(hal.notesOn == 3, "restarting still finds the chord on step 1");
+        app.key(kStop);
+        CHECK(hal.notesOn == 0, "Stop mid-chord releases it instead of leaving it stuck on");
+        hal.logNoteOns = false;
     }
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;
