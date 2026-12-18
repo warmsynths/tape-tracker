@@ -11,6 +11,7 @@
 #include "Latency.h"
 #include "View.h"
 #include "loop_bars.h"
+#include "seq/Instrument.h"
 
 namespace ft
 {
@@ -48,7 +49,8 @@ enum Key
 
 enum class Screen : uint8_t
 {
-    Main, Tempo, Editor, Glitch, Master, Input, Project, NameEntry, Settings, Export, Pads, Memory, Mixer, PadSample, Load, Resample, Device, Chords, Sound, SoundAdv, Calibrate, Sets, Play, Fx, Filter, Role, RoleSound, ArmLevel, Seq, SeqStep, SeqLib, SeqInfo, SeqVoice, SeqHuman, SeqMidi, SeqPat, SeqChain, SeqPrint, RecReady, LoopEdit, Harmony
+    Main, Tempo, Editor, Glitch, Master, Input, Project, NameEntry, Settings, Export, Pads, Memory, Mixer, PadSample, Load, Resample, Device, Chords, Sound, SoundAdv, Calibrate, Sets, Play, Fx, Filter, Role, RoleSound, ArmLevel, Seq, SeqStep, SeqLib, SeqInfo, SeqVoice, SeqHuman, SeqMidi, SeqPat, SeqChain, SeqPrint, RecReady, LoopEdit, Harmony,
+    InstrumentHome // the Instrument Sequencer rebuild's Home screen (design H1/H2), reached for now from Main with the otherwise-unused Song key - a staged preview, not yet the real entry point
 };
 
 enum class Popup : uint8_t
@@ -411,6 +413,13 @@ class App
     bool seqLoadFile(int slot, const char* name);
     void seqScanCards();
     void seqChainBar();         // a bar started: queue what the chain plays next
+    // ---- Instrument Sequencer (InstrumentPages.cpp): the rebuild's project model and Home screen.
+    // Stage 1 of the plan - data and the empty-state screen only; picking a machine for a slot,
+    // and each machine's own sequencer, are later stages. The 8 slots live behind Hal, like the
+    // drum sequencer's Pattern already does (hal.seqPattern) - too big for App's own reserved
+    // memory on the real firmware, and read in the real-time render path once a machine plays.
+    const seq::Instrument& instrumentAt(int slot) const;
+    void drawInstrumentHome(class Pen& p) const;
     // ---- Recording: the ready screen, what is heard while recording, the loop region (RecPages.cpp)
     struct RecUi
     {

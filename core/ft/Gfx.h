@@ -54,6 +54,9 @@ struct Palette
     uint32_t t[4];     // the four track colours (the mid tint: normal hits, meters)
     uint32_t tD[4];    // the same hues, deep (accents, waveforms, the number disc)
     uint32_t tL[4];    // the same hues, light (a track's pad: a faint wash of the hue over the ground)
+    uint32_t ih[8];    // the Instrument Sequencer's 8 instrument colours (the design's HK order); ih[0..3] are the same hues as t[0..3]
+    uint32_t ihD[8];   // the same hues, deep
+    uint32_t ihL[8];   // the same hues, light
 };
 
 // The design places text by the top of its line box; the Tracker's font bitmaps have their own
@@ -96,15 +99,17 @@ inline uint32_t mixColor(uint32_t a, uint32_t b, int percent) // percent of b
 }
 inline Palette themePalette(int id)
 {
-    struct Def { uint32_t bg, panel, ink, dim, rec, h[4]; };
+    // h[0..3] are the four track colours; h[4..7] are the Instrument Sequencer's remaining four
+    // instrument colours (design: or, li, mi, sk, ro, gr, cy, sa).
+    struct Def { uint32_t bg, panel, ink, dim, rec, h[8]; };
     static const Def defs[kThemeCount] = {
-        { 0x1d1a22, 0x2c2833, 0xf1ebe0, 0xa39bab, 0xe8505b, { 0xf29e6b, 0xe8b04a, 0x4fb3a6, 0x8f9cf0 } },
-        { 0x12161f, 0x1f2533, 0xeef1f6, 0x98a1b3, 0xf0506e, { 0xffb05c, 0xb5d64a, 0x4cc3d9, 0xa78bfa } },
-        { 0x1a1514, 0x2a2220, 0xf3e9df, 0xa8978b, 0xe5484d, { 0xf2a541, 0x9fb35a, 0x5fa8a0, 0xc48bc4 } },
-        { 0x141a17, 0x222b26, 0xeef2ea, 0x99a69c, 0xe25d4e, { 0xf2b880, 0xe9d26a, 0x6cc4b0, 0xb2a4f0 } },
-        { 0x17121f, 0x271f32, 0xf4eefb, 0xa69bb5, 0xff4a3d, { 0xf78bff, 0xffd23f, 0x3fd6e8, 0xb38cff } },
+        { 0x1d1a22, 0x2c2833, 0xf1ebe0, 0xa39bab, 0xe8505b, { 0xf29e6b, 0xe8b04a, 0x4fb3a6, 0x8f9cf0, 0xec7fa6, 0x96cf6a, 0x5bb4ec, 0xd9c48f } },
+        { 0x12161f, 0x1f2533, 0xeef1f6, 0x98a1b3, 0xf0506e, { 0xffb05c, 0xb5d64a, 0x4cc3d9, 0xa78bfa, 0xff7eb6, 0x6fdc8c, 0x5aa9ff, 0xe6cf8b } },
+        { 0x1a1514, 0x2a2220, 0xf3e9df, 0xa8978b, 0xe5484d, { 0xf2a541, 0x9fb35a, 0x5fa8a0, 0xc48bc4, 0xe07a8a, 0x7fbf6a, 0x6c9fd6, 0xcdb889 } },
+        { 0x141a17, 0x222b26, 0xeef2ea, 0x99a69c, 0xe25d4e, { 0xf2b880, 0xe9d26a, 0x6cc4b0, 0xb2a4f0, 0xef8fb0, 0xa6d977, 0x72b6e8, 0xd8c79a } },
+        { 0x17121f, 0x271f32, 0xf4eefb, 0xa69bb5, 0xff4a3d, { 0xf78bff, 0xffd23f, 0x3fd6e8, 0xb38cff, 0xff6f91, 0x7dff8a, 0x4d9dff, 0xffe9a8 } },
         // the Tracker's own colours (the flat original look)
-        { 0x15130f, 0x221f19, 0xe6dcc3, 0x91876f, 0xd9503f, { 0xd0a35a, 0x7fa996, 0x8e9fc6, 0xb394c2 } },
+        { 0x15130f, 0x221f19, 0xe6dcc3, 0x91876f, 0xd9503f, { 0xd0a35a, 0x7fa996, 0x8e9fc6, 0xb394c2, 0xc98a8a, 0x9db36e, 0x79a7b8, 0xbfae84 } },
     };
     const Def& d = defs[id < 0 || id >= kThemeCount ? 0 : id];
     Palette p{};
@@ -129,6 +134,12 @@ inline Palette themePalette(int id)
         // Dusk's tints are set by hand in the design
         static const uint32_t deep[4] = { 0xffc6a2, 0xffd27a, 0x8fe0d4, 0xc2cbff }, light[4] = { 0x3c2e2a, 0x3a3122, 0x1f3634, 0x2a2d45 };
         for (int i = 0; i < 4; i++) { p.tD[i] = deep[i]; p.tL[i] = light[i]; }
+    }
+    for (int i = 0; i < 8; i++)
+    {
+        p.ih[i] = i < 4 ? p.t[i] : d.h[i];
+        p.ihD[i] = i < 4 ? p.tD[i] : mixColor(d.h[i], 0xffffff, 40);
+        p.ihL[i] = i < 4 ? p.tL[i] : mixColor(d.bg, d.h[i], 20);
     }
     return p;
 }

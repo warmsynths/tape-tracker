@@ -212,6 +212,8 @@ struct FakeHal : Hal
     bool seqRunning = false, seqInit = false;
     int seqLoaded = -1, seqSel = 0;
     seq::Pattern* seqPattern(int slot) override { if (!seqInit) { seqInit = true; for (auto& q : seqStore) q.clear(); } return slot >= 0 && slot < seq::kSlots ? &seqStore[slot] : nullptr; }
+    seq::Instrument instrumentStore[seq::kInstruments];
+    seq::Instrument* instrument(int slot) override { return slot >= 0 && slot < seq::kInstruments ? &instrumentStore[slot] : nullptr; }
     void seqSelect(int slot) override { seqSel = slot; seqLoaded = slot; }
     void seqStart(uint32_t, int) override { seqRunning = true; }
     void seqStop() override { seqRunning = false; }
@@ -2039,8 +2041,8 @@ int main()
         app.setShift(true); app.key(kPlay); app.setShift(false);
         CHECK(app.view().click, "Shift + Play switches the click on");
         CHECK(!hal.playing, "and does not start playing");
-        app.key(kSong);
-        CHECK(app.view().click, "the Song button does nothing now");
+        app.key(kSong); // now opens the Instrument Sequencer preview; shouldn't touch the click
+        CHECK(app.view().click, "the Song button doesn't touch the click");
         app.setShift(true); app.key(kPlay); app.setShift(false);
         CHECK(!app.view().click, "Shift + Play switches it off again");
     }

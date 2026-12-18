@@ -139,6 +139,14 @@ void App::key(int k)
         seqOpen(); // Shift + Pattern: the drum sequencer
         return;
     }
+    if (k == kSong && !shift && current == Screen::Main)
+    {
+        // The Song button has no job in the four-track model (see the kSong test). It is the
+        // Instrument Sequencer rebuild's staged entry point while that rebuild is in progress -
+        // not the final binding, just a way to reach and verify the new screens as they're built.
+        open(Screen::InstrumentHome);
+        return;
+    }
     if (k == kPattern) // the Pattern button is the home screen: it leaves a page or a menu
     {
         actionMenu = false;

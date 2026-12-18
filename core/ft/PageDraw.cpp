@@ -96,6 +96,7 @@ void App::buildPage()
         case Screen::RecReady: drawReady(p); break;
         case Screen::LoopEdit: drawLoopEdit(p); break;
         case Screen::Harmony: drawHarmony(p); break;
+        case Screen::InstrumentHome: drawInstrumentHome(p); break;
         case Screen::Calibrate: drawCalibrate(p); break;
         case Screen::Sets: drawSets(p); break;
         case Screen::SoundAdv: drawSoundAdv(p); break;

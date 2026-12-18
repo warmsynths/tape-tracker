@@ -5,6 +5,7 @@
 #include "dsp/SynthPatch.h"
 #include <stdint.h>
 #include "seq/SeqTypes.h"
+#include "seq/Instrument.h"
 
 namespace ft
 {
@@ -100,6 +101,10 @@ class Hal
         uint32_t dropped = 0;                    // hits left out since the count was cleared
     };
     virtual seq::Pattern* seqPattern(int /*slot*/) { return nullptr; }
+    // The Instrument Sequencer rebuild's 8 instrument slots (seq/Instrument.h). Like seqPattern,
+    // this lives outside App's own (tightly budgeted) memory - the real firmware backs it with its
+    // own reserved storage; the default here (no storage yet) just means every slot reads empty.
+    virtual seq::Instrument* instrument(int /*slot*/) { return nullptr; }
     virtual void seqLock() {}                    // hold the audio while a pattern is edited
     virtual void seqUnlock() {}
     virtual void seqSelect(int /*slot*/) {}      // play this slot's pattern (from the next bar when running)
