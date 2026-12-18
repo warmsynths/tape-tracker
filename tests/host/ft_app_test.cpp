@@ -2113,7 +2113,13 @@ int main()
         app.key(kB4); // slot 4, empty
         app.key(kB2); app.key(kB8); // Chord synth, Next
         CHECK(hal.instrumentStore[3].machine == seq::Machine::Chord, "slot 4 is now a Chord synth");
-        CHECK(hal.instrumentStore[3].chordCount == 1, "a fresh Chord synth already has a chord to toggle onto steps");
+        CHECK(hal.instrumentStore[3].chordCount == 7, "a fresh Chord synth already has the key's 7 diatonic chords to choose from");
+        {
+            const seq::ChordDef& i = hal.instrumentStore[3].chords[0];
+            CHECK(i.count == 3 && i.tones[0] == 0 && i.tones[1] == 4 && i.tones[2] == 7 && i.job == seq::ChordJob::Home, "chord I is a plain major triad on the root");
+            const seq::ChordDef& ii = hal.instrumentStore[3].chords[1];
+            CHECK(ii.count == 3 && ii.tones[0] == 2 && ii.tones[1] == 5 && ii.tones[2] == 9 && ii.job == seq::ChordJob::Away, "chord ii is built from the scale, not copied from chord I");
+        }
         app.pad(0, true); app.pad(0, false);
         CHECK(hal.instrumentStore[3].lane.part[seq::Main].steps[0].strength() == seq::HitStep, "a pad adds the chord to step 1 on a Chord synth");
         app.key(kB8);
@@ -2177,6 +2183,69 @@ int main()
         CHECK(hal.notesOn == 0, "it lets go once its one step has passed");
         app.key(kStop);
         CHECK(hal.notesOn == 0, "Stop with nothing sounding is a no-op");
+        hal.logNoteOns = false;
+    }
+    {   // Chord synth: each step can hold its own chord, not just chord I everywhere
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB2); app.key(kB8); // slot 1: Chord synth
+        app.pad(0, true); app.pad(0, false); // step 1 gets chord I (the default focus)
+        app.key(kDown); // focus moves to chord ii
+        app.pad(1, true); app.pad(1, false); // step 2 gets chord ii
+        CHECK(hal.instrumentStore[0].lane.part[seq::Main].note[0].value == 0, "step 1 kept chord I");
+        CHECK(hal.instrumentStore[0].lane.part[seq::Main].note[1].value == 1, "step 2 got chord ii, not chord I");
+
+        hal.logNoteOns = true;
+        app.key(kPlay);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15)); // just past step 1
+        CHECK(hal.lastNote == 67, "chord I's top note (the fifth) sounds on step 1");
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15)); // just past step 2
+        CHECK(hal.lastNote == 69, "chord ii's top note sounds on step 2 - a genuinely different chord");
+        app.key(kStop);
+        hal.logNoteOns = false;
+
+        // Pressing an already-set step with the SAME focus clears it; with a DIFFERENT focus, it
+        // retargets instead - so moving the cursor and pressing again is how a step's chord is
+        // changed, not an accidental toggle-off.
+        app.key(kUp); // focus back to chord I
+        app.pad(0, true); app.pad(0, false); // step 1 already holds chord I: this clears it
+        CHECK(hal.instrumentStore[0].lane.part[seq::Main].steps[0].strength() == seq::Rest, "the same focus on an already-set step clears it");
+        app.key(kDown); // focus to chord ii
+        app.pad(1, true); app.pad(1, false); // step 2 already holds chord ii: this clears it too
+        CHECK(hal.instrumentStore[0].lane.part[seq::Main].steps[1].strength() == seq::Rest, "the same focus on step 2 clears it too");
+        app.pad(1, true); app.pad(1, false); // back on, with chord ii
+        app.key(kUp); // focus to chord I
+        app.pad(1, true); app.pad(1, false); // a different focus on an already-set step retargets it
+        CHECK(hal.instrumentStore[0].lane.part[seq::Main].steps[1].strength() == seq::HitStep, "a different focus retargets instead of clearing");
+        CHECK(hal.instrumentStore[0].lane.part[seq::Main].note[1].value == 0, "step 2 is now chord I");
+    }
+    {   // Mono synth: each step can hold its own note (scale degree and octave), not just the root
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB3); app.key(kB8); // slot 1: Mono synth
+        app.pad(0, true); app.pad(0, false); // step 1 gets the root (degree 0, the default focus)
+        app.key(kDown); app.key(kDown); app.key(kDown); app.key(kDown); // degree focus to 4, the fifth
+        app.pad(1, true); app.pad(1, false); // step 2 gets the fifth
+        app.key(kRight); // octave focus +1
+        app.pad(2, true); app.pad(2, false); // step 3 gets the fifth, an octave up
+
+        CHECK(hal.instrumentStore[0].lane.part[seq::Main].note[0].value == 0, "step 1 kept the root");
+        CHECK(hal.instrumentStore[0].lane.part[seq::Main].note[1].value == 4 && hal.instrumentStore[0].lane.part[seq::Main].note[1].octave == 0, "step 2 is the fifth, no octave shift");
+        CHECK(hal.instrumentStore[0].lane.part[seq::Main].note[2].value == 4 && hal.instrumentStore[0].lane.part[seq::Main].note[2].octave == 1, "step 3 is the fifth, an octave up");
+
+        hal.logNoteOns = true;
+        app.key(kPlay);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15)); // just past step 1
+        CHECK(hal.lastNote == 48, "the root sounds on step 1 (C3)");
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15)); // just past step 2
+        CHECK(hal.lastNote == 55, "the fifth sounds on step 2 - a genuinely different note");
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15)); // just past step 3
+        CHECK(hal.lastNote == 67, "the same fifth sounds an octave higher on step 3");
+        app.key(kStop);
         hal.logNoteOns = false;
     }
     {   // All instruments play together now - not just whichever one happens to be on screen

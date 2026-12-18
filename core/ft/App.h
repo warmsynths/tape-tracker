@@ -426,6 +426,9 @@ class App
     int instSelected = 0; // which slot Home opened into the picker or a sequencer for
     int pickFocus = 0;    // which of the 4 machine cards is focused on the picker (design I1)
     int seqVoiceSel = seq::Kick; // Drum kit sequencer: the voice in view (design S1)
+    int chordFocus = 0;      // Chord synth sequencer: which of the instrument's chords a pad places (0 to 6)
+    int monoDegreeFocus = 0; // Mono synth sequencer: which scale degree a pad places (0 to 7, 7 is the root an octave up)
+    int monoOctFocus = 0;    // Mono synth sequencer: the octave shift a pad places along with the degree (-2 to 2)
     // All 8 instruments play together, each on its own clock, driven by the main loop (tick()) -
     // not the audio-interrupt engine the old Drums role uses. That's a real step down in timing
     // precision for Drum kit specifically (a few ms of main-loop jitter instead of sample-accurate),
@@ -451,11 +454,11 @@ class App
     void instrumentAdvanceOne(int slot); // one instrument's own step boundary: release, then trigger
     void instrumentReleaseOne(int slot); // release whatever `slot` currently has sounding (Chord/Mono)
     void instrumentStartClock(int slot); // (re)starts one slot's own instPlay[] clock from its pattern's bpm
-    // Mono synth v1: every toggled step is the same root note (a plain major scale, matching Chord
-    // synth's single fixed chord - per-step note choice is a later stage). Follow, once something
-    // lets you choose a target, will transpose by the followed Chord instrument's key instead of
-    // this one's own; the lookup already works, there is just no UI yet to set `follows`.
-    int monoNote(const seq::Instrument& ins) const;
+    // Follow, once something lets you choose a target, will transpose by the followed Chord
+    // instrument's key instead of this one's own; the lookup already works, there is just no UI
+    // yet to set `follows`.
+    int monoNoteFor(const seq::Instrument& ins, int degree, int octaveShift) const;
+    int monoNote(const seq::Instrument& ins) const { return monoNoteFor(ins, 0, 0); } // the plain root, for display defaults
     static const char* seqVoiceName(int voice);
     void drawInstrumentHome(class Pen& p) const;
     void drawInstrumentPick(class Pen& p) const;

@@ -4,11 +4,15 @@
 // real hardware (fFourTrack.cpp's button registration), unlike the Song key this used before.
 //
 // Staged: Drum kit, Chord synth and Mono synth are real - a slot can be set to any of them, and
-// its steps actually hold data and really play. Sampler can be picked (the data model already
-// supports it) but its own sequencer isn't built yet, so opening one shows a plain placeholder.
-// Home's "now"/level/sound-name rows aren't drawn yet either - they need real synth integration
-// (a later stage); the step count shown instead is real, computed from the instrument's own data.
+// its steps actually hold data and really play. Chord and Mono steps each carry their own chord
+// or note (StepNote in seq/Instrument.h) - Up/Down (and, for Mono, Left/Right for octave) change
+// which one a pad places next; a lit step keeps showing what it was actually given. Sampler can be
+// picked (the data model already supports it) but its own sequencer isn't built yet, so opening one
+// shows a plain placeholder. Home's "now"/level/sound-name rows aren't drawn yet either - they need
+// real synth integration (a later stage); the step count shown instead is real, computed from the
+// instrument's own data.
 #include "App.h"
+#include "Chords.h"
 #include "Pen.h"
 #include "seq/PadMap.h"
 
@@ -60,6 +64,30 @@ int countSteps(const seq::Instrument& ins)
     }
     return n;
 }
+// The 7 diatonic chords of the instrument's key and scale (I, ii, iii, IV, V, vi, vii), reusing
+// Chords.h's own scale tables rather than a second copy of the theory. Each chord's tones are
+// semitone offsets from the instrument's key root, per ChordDef's own contract - a chord built on
+// a higher scale degree naturally needs offsets above 11 once its third or fifth wraps past the
+// seventh degree back into the next octave, which this accounts for (`idx / 7` below).
+const char* const kChordLabel[7] = { "I", "ii", "iii", "IV", "V", "vi", "vii" };
+void buildDiatonicChords(seq::Instrument& ins)
+{
+    const uint8_t* semis = Chords::scaleSemis(ins.scale);
+    for (int d = 0; d < 7; d++)
+    {
+        seq::ChordDef& c = ins.chords[d];
+        c.count = 3;
+        for (int k = 0; k < 3; k++)
+        {
+            const int idx = d + 2 * k;
+            c.tones[k] = (uint8_t)(semis[idx % 7] + 12 * (idx / 7));
+        }
+        c.tones[3] = 0;
+        // The same Home (I, iii, vi) / Away (ii, IV) / Tension (V, vii) split Chords::family() uses.
+        c.job = (d == 0 || d == 2 || d == 5) ? seq::ChordJob::Home : (d == 1 || d == 3) ? seq::ChordJob::Away : seq::ChordJob::Tension;
+    }
+    ins.chordCount = 7;
+}
 } // namespace
 
 const seq::Instrument& App::instrumentAt(int slot) const
@@ -69,16 +97,21 @@ const seq::Instrument& App::instrumentAt(int slot) const
     return p != nullptr ? *p : kEmptyInstrument;
 }
 
-int App::monoNote(const seq::Instrument& ins) const
+// `degree` is a scale degree (0 to 6), or 7 for the root again an octave up; `octaveShift` is on
+// top of that (the step's own payload - see StepNote in seq/Instrument.h). Reuses Chords.h's own
+// scale tables rather than a second copy of the theory, the same way buildDiatonicChords() does.
+int App::monoNoteFor(const seq::Instrument& ins, int degree, int octaveShift) const
 {
-    static const int kMajor[7] = { 0, 2, 4, 5, 7, 9, 11 };
     int key = ins.key;
     if (ins.follows >= 0 && ins.follows < seq::kInstruments)
     {
         const seq::Instrument& f = instrumentAt(ins.follows);
         if (f.machine == seq::Machine::Chord) key = f.key;
     }
-    return 48 + key + kMajor[0]; // 48 = C3, a plain bass/lead register
+    const uint8_t* semis = Chords::scaleSemis(ins.scale);
+    const int d7 = ((degree % 7) + 7) % 7;
+    const int degOct = (degree - d7) / 7;
+    return 48 + key + semis[d7] + 12 * degOct + 12 * octaveShift; // 48 = C3, a plain bass/lead register
 }
 
 void App::drawInstrumentHome(Pen& p) const
@@ -148,7 +181,7 @@ void App::instrumentHomeKey(int k)
         if (k != kB1 + i) continue;
         instSelected = i;
         if (instrumentAt(i).empty()) { pickFocus = 0; open(Screen::InstrumentPick); }
-        else { seqVoiceSel = seq::Kick; open(Screen::InstrumentSeq); }
+        else { seqVoiceSel = seq::Kick; chordFocus = 0; monoDegreeFocus = 0; monoOctFocus = 0; open(Screen::InstrumentSeq); }
         return;
     }
 }
@@ -214,7 +247,12 @@ void App::instrumentPickKey(int k)
     {
         seq::Instrument* ins = instrumentSlot(instSelected);
         if (ins != nullptr) ins->setMachine((seq::Machine)(pickFocus + 1));
+        // setMachine() itself leaves Chord synth with just one safe default chord (index 0, a plain
+        // major triad) - expand that into the key's full 7 diatonic chords, so there is something
+        // real to choose per step right away.
+        if (ins != nullptr && ins->machine == seq::Machine::Chord) buildDiatonicChords(*ins);
         seqVoiceSel = seq::Kick;
+        chordFocus = 0; monoDegreeFocus = 0; monoOctFocus = 0;
         // If playback is already running, this freshly-configured instrument needs to join in with
         // a real clock right away - otherwise it sits with a zero stepMs and floods instrumentTickAll
         // (now - lastStepAt < 0 is never true, so it would "advance" on every single tick forever).
@@ -256,13 +294,22 @@ void App::drawInstrumentSeq(Pen& p) const
 
     const int playStep = instAllPlaying ? instPlay[instSelected].lastStep : -1;
     static const char* const kNoteNames[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
-    const char* monoLabel = ins.machine == seq::Machine::Mono ? kNoteNames[((monoNote(ins) % 12) + 12) % 12] : "I";
     for (int step = 0; step < 32; step++)
     {
         const int col = step & 7, row = step >> 3, x = stepX(col), y = kStepY0 + row * (kStepH + 6);
         bool on = false; const char* label = nullptr;
         if (ins.machine == seq::Machine::Drum) on = ins.drum.part[seq::Main].steps[seqVoiceSel][step].strength() != seq::Rest;
-        else { on = ins.lane.part[seq::Main].steps[step].strength() != seq::Rest; if (on) label = monoLabel; } // Chord: its one chord; Mono: its one note
+        else
+        {
+            on = ins.lane.part[seq::Main].steps[step].strength() != seq::Rest;
+            if (on)
+            {
+                // Each step holds its own chord or note now (StepNote in seq/Instrument.h), not one
+                // fixed value for the whole pattern - so the label comes from that step's own data.
+                const seq::StepNote& n = ins.lane.part[seq::Main].note[step];
+                label = ins.machine == seq::Machine::Chord ? kChordLabel[n.value % 7] : kNoteNames[((monoNoteFor(ins, n.value, n.octave) % 12) + 12) % 12];
+            }
+        }
         p.round(x, y, kStepW, kStepH, on ? m : c.panel, 12);
         if (on && label) p.textMid(x, kStepW, y + (kStepH - 18) / 2, label, F14B, c.bg);
         else if (!on && step % 4 == 0) { char b[8]; fmt(b, sizeof b, "%d.%d", (step >> 4) + 1, ((step >> 2) & 3) + 1); p.text(x + 6, y + 4, b, F12, c.dim); }
@@ -280,18 +327,23 @@ void App::drawInstrumentSeq(Pen& p) const
     }
     else if (ins.machine == seq::Machine::Chord)
     {
-        p.text(16, 42, "Steps 1 to 32 - one chord, a plain major triad on the root", F12, c.dim);
-        p.text(16, 300, "Chord: I (major triad)", F14B, c.text);
-        p.text(16, 320, "Choosing a different chord per step comes in a later stage.", F12, c.dim);
-        p.text(16, 396, "Chords. Pads 1 to 32 add or remove the chord on that step.", F14B, c.text);
+        static const char* const kChordJob[7] = { "Home", "Away", "Home", "Away", "Tension", "Home", "Tension" };
+        const int cf = chordFocus % 7;
+        p.text(16, 42, "Steps 1 to 32 - each can hold its own chord of the key", F12, c.dim);
+        char cn[40]; fmt(cn, sizeof cn, "Chord to place: %s (%s)", kChordLabel[cf], kChordJob[cf]);
+        p.text(16, 300, cn, F14B, c.text);
+        p.text(16, 320, "Up and Down change which chord a pad places.", F12, c.dim);
+        char hint1[80]; fmt(hint1, sizeof hint1, "Chords. Pads 1 to 32 place %s on that step; press again to remove or replace it.", kChordLabel[cf]);
+        p.text(16, 396, hint1, F14B, c.text);
     }
     else
     {
-        p.text(16, 42, "Steps 1 to 32 - one note, a plain root in the instrument's key", F12, c.dim);
-        char nv[24]; fmt(nv, sizeof nv, "Note: %s", monoLabel);
+        const int previewNote = monoNoteFor(ins, monoDegreeFocus, monoOctFocus);
+        p.text(16, 42, "Steps 1 to 32 - each can hold its own note of the key", F12, c.dim);
+        char nv[40]; fmt(nv, sizeof nv, "Note to place: %s, octave %+d", kNoteNames[((previewNote % 12) + 12) % 12], monoOctFocus);
         p.text(16, 300, nv, F14B, c.text);
-        p.text(16, 320, ins.follows >= 0 ? "Following another instrument's key." : "Choosing a note per step, and what to follow, come later.", F12, c.dim);
-        p.text(16, 396, "Mono. Pads 1 to 32 add or remove the note on that step.", F14B, c.text);
+        p.text(16, 320, ins.follows >= 0 ? "Following another instrument's key. Up/Down note, Left/Right octave." : "Up and Down change the note; Left and Right the octave.", F12, c.dim);
+        p.text(16, 396, "Mono. Pads 1 to 32 place that note on the step; press again to remove or replace it.", F14B, c.text);
     }
     p.text(16, 418, "Play/Stop play every instrument together. B8 goes back to the instruments.", F12, c.dim);
     const char* labels[8] = { "", "", "", "", "", "", "", "Home" };
@@ -318,6 +370,15 @@ void App::instrumentSeqKey(int k)
     {
         int i = 0; for (; i < seq::kVoices; i++) if (seq::kUiOrder[i] == seqVoiceSel) break;
         seqVoiceSel = seq::kUiOrder[(i + (k == kUp ? seq::kVoices - 1 : 1)) % seq::kVoices];
+    }
+    else if (ins.machine == seq::Machine::Chord && (k == kUp || k == kDown) && ins.chordCount > 0)
+    {
+        chordFocus = (chordFocus + (k == kUp ? ins.chordCount - 1 : 1)) % ins.chordCount;
+    }
+    else if (ins.machine == seq::Machine::Mono)
+    {
+        if (k == kUp || k == kDown) monoDegreeFocus = (monoDegreeFocus + (k == kUp ? 7 : 1)) % 8;
+        else if (k == kLeft || k == kRight) monoOctFocus = (monoOctFocus + (k == kRight ? 1 : -1) + 7) % 5 - 2; // wraps -2..2
     }
     refresh(true);
 }
@@ -364,16 +425,19 @@ void App::instrumentStopAll()
 // hit is a one-shot trigger with nothing to release.
 void App::instrumentReleaseOne(int slot)
 {
-    if (!instPlay[slot].noteOn) return;
+    InstPlayState& st = instPlay[slot];
+    if (!st.noteOn) return;
     const seq::Instrument& ins = instrumentAt(slot);
-    instPlay[slot].noteOn = false;
+    st.noteOn = false;
+    if (st.lastStep < 0) return; // nothing was actually triggered yet
+    const seq::StepNote& n = ins.lane.part[seq::Main].note[st.lastStep]; // what that step's own hit was
     if (ins.machine == seq::Machine::Chord)
     {
-        if (ins.chordCount == 0) return;
-        const seq::ChordDef& ch = ins.chords[0];
+        if (n.value >= ins.chordCount) return;
+        const seq::ChordDef& ch = ins.chords[n.value];
         for (int i = 0; i < ch.count; i++) hal.synthNote(60 + ins.key + ch.tones[i], 0, false);
     }
-    else if (ins.machine == seq::Machine::Mono) hal.synthNote(monoNote(ins), 0, false);
+    else if (ins.machine == seq::Machine::Mono) hal.synthNote(monoNoteFor(ins, n.value, n.octave), 0, false);
 }
 
 // One instrument's own step boundary: release whatever it last sounded, then trigger whatever its
@@ -397,15 +461,16 @@ void App::instrumentAdvanceOne(int slot)
     const seq::Step& s = ins.lane.part[seq::Main].steps[st.lastStep];
     if (s.strength() == seq::Rest) return;
     const int vel = s.strength() == seq::Accent ? 118 : (s.strength() == seq::HitStep ? 92 : 38);
-    if (ins.machine == seq::Machine::Chord && ins.chordCount > 0)
+    const seq::StepNote& n = ins.lane.part[seq::Main].note[st.lastStep]; // which chord or note this step chose
+    if (ins.machine == seq::Machine::Chord && n.value < ins.chordCount)
     {
-        const seq::ChordDef& ch = ins.chords[0];
+        const seq::ChordDef& ch = ins.chords[n.value];
         for (int i = 0; i < ch.count; i++) hal.synthNote(60 + ins.key + ch.tones[i], vel, true);
         st.noteOn = true;
     }
     else if (ins.machine == seq::Machine::Mono)
     {
-        hal.synthNote(monoNote(ins), vel, true);
+        hal.synthNote(monoNoteFor(ins, n.value, n.octave), vel, true);
         st.noteOn = true;
     }
 }
@@ -448,8 +513,12 @@ void App::instrumentSeqPad(int pad, bool down, int velocity)
         seq::LanePart& part = ins->lane.part[seq::Main];
         seq::Step& s = part.steps[step];
         const bool was = s.strength() != seq::Rest;
-        s.setStrength(was ? seq::Rest : seq::HitStep);
-        if (!was) part.note[step] = seq::StepNote{ 0, 0 }; // the instrument's one chord or note, for now
+        const seq::StepNote want = ins->machine == seq::Machine::Chord
+            ? seq::StepNote{ (uint8_t)chordFocus, 0 }
+            : seq::StepNote{ (uint8_t)monoDegreeFocus, (int8_t)monoOctFocus };
+        if (!was) { s.setStrength(seq::HitStep); part.note[step] = want; }
+        else if (part.note[step].value == want.value && part.note[step].octave == want.octave) s.setStrength(seq::Rest);
+        else part.note[step] = want; // already on with something else chosen - retarget it to the focus instead of clearing
     }
     refresh(true);
 }
