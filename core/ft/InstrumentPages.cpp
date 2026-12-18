@@ -1,6 +1,7 @@
 // The Instrument Sequencer rebuild's own screens, drawn from the live Claude Design canvas
 // (https://claude.ai/code/artifact/05dae240-01e1-4bf4-9024-8a9cb3d80e68, "Instrument Sequencer.dc.html",
-// frames H1/H2, I1, S1, S2). Reached from Main with the otherwise-unused Song key (App::key()).
+// frames H1/H2, I1, S1, S2). Reached from Main with Shift + Instr (App::key()) - confirmed free on
+// real hardware (fFourTrack.cpp's button registration), unlike the Song key this used before.
 //
 // Staged: Drum kit and Chord synth are real - a slot can be set to either, and its steps actually
 // hold data. Mono synth and Sampler can be picked (the data model already supports them) but their

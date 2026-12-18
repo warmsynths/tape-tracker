@@ -2043,8 +2043,8 @@ int main()
         app.setShift(true); app.key(kPlay); app.setShift(false);
         CHECK(app.view().click, "Shift + Play switches the click on");
         CHECK(!hal.playing, "and does not start playing");
-        app.key(kSong); // now opens the Instrument Sequencer preview; shouldn't touch the click
-        CHECK(app.view().click, "the Song button doesn't touch the click");
+        app.key(kSong); // real hardware never sends this to App::key() at all (see the Key enum); still a no-op here
+        CHECK(app.view().click, "the Song button does nothing");
         app.setShift(true); app.key(kPlay); app.setShift(false);
         CHECK(!app.view().click, "Shift + Play switches it off again");
     }
@@ -2093,8 +2093,8 @@ int main()
         FakeHal hal;
         App app(hal, palette());
         app.enter();
-        app.key(kSong);
-        CHECK(app.screen() == Screen::InstrumentHome, "Song opens the Instrument Sequencer preview");
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        CHECK(app.screen() == Screen::InstrumentHome, "Shift + Instr opens the Instrument Sequencer preview");
         app.key(kB3); // slot 3, empty
         CHECK(app.screen() == Screen::InstrumentPick, "an empty slot's key opens the machine picker");
         app.key(kB1); // focus Drum kit
@@ -2124,7 +2124,7 @@ int main()
         FakeHal hal;
         App app(hal, palette());
         app.enter();
-        app.key(kSong);
+        app.setShift(true); app.key(kInstr); app.setShift(false);
         app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit
         CHECK(app.screen() == Screen::InstrumentSeq, "the new Drum kit opens its sequencer");
         app.pad(0, true); app.pad(0, false); // a hit on step 1 of the default voice (Kick)

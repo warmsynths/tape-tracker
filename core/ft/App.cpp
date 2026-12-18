@@ -139,11 +139,14 @@ void App::key(int k)
         seqOpen(); // Shift + Pattern: the drum sequencer
         return;
     }
-    if (k == kSong && !shift && current == Screen::Main)
+    if (k == kInstr && shift && current == Screen::Main)
     {
-        // The Song button has no job in the four-track model (see the kSong test). It is the
-        // Instrument Sequencer rebuild's staged entry point while that rebuild is in progress -
-        // not the final binding, just a way to reach and verify the new screens as they're built.
+        // Shift + Instr: the Instrument Sequencer rebuild's staged entry point while it's in
+        // progress - not the final binding, just a way to reach the new screens as they're built.
+        // (Song looked free from inside this app, but on real hardware it's already spent one
+        // level up - it's the button that switches into the four-track app in the first place,
+        // so it never reaches App::key() at all once you're already here. Confirmed directly
+        // against fFourTrack.cpp's real button registration before picking this one instead.)
         open(Screen::InstrumentHome);
         return;
     }

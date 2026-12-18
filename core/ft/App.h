@@ -31,7 +31,9 @@ enum Key
     kPerformance,  // opens Glitch and live effects
     kMaster,       // opens the lo-fi master
     kFile,         // opens Project
-    kSong,         // not used (the click is Shift + Play)
+    kSong,         // never actually reaches here on real hardware - the physical Song button is
+                   // spent one level up, switching into this app in the first place (see
+                   // fFourTrack.cpp); the click is Shift + Play
     kPattern,      // back to the main screen from any page
     kParams,       // the track mixer
     kSamplePlay,   // settings of the pad sample
@@ -50,7 +52,7 @@ enum Key
 enum class Screen : uint8_t
 {
     Main, Tempo, Editor, Glitch, Master, Input, Project, NameEntry, Settings, Export, Pads, Memory, Mixer, PadSample, Load, Resample, Device, Chords, Sound, SoundAdv, Calibrate, Sets, Play, Fx, Filter, Role, RoleSound, ArmLevel, Seq, SeqStep, SeqLib, SeqInfo, SeqVoice, SeqHuman, SeqMidi, SeqPat, SeqChain, SeqPrint, RecReady, LoopEdit, Harmony,
-    InstrumentHome, // the Instrument Sequencer rebuild's Home screen (design H1/H2), reached for now from Main with the otherwise-unused Song key - a staged preview, not yet the real entry point
+    InstrumentHome, // the Instrument Sequencer rebuild's Home screen (design H1/H2), reached for now from Main with Shift + Instr - a staged preview, not yet the real entry point
     InstrumentPick, // choosing a machine for an empty slot (design I1)
     InstrumentSeq   // one instrument's own sequencer - Drum kit and Chord synth are real (design S1/S2); Mono/Sampler show a plain placeholder until their stages land
 };
