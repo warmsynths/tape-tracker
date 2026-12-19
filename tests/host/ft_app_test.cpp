@@ -2325,6 +2325,54 @@ int main()
         CHECK(s5.condition() == seq::NotFirst, "Condition wraps backwards past Always to the last condition");
         CHECK(s5.strength() == seq::HitStep, "and Velocity (not in focus this time) was left alone");
     }
+    {   // A selected range of steps on the Trig page (design A8): Shift + two steps selects a range;
+        // the jog converges every step in it onto one shared value instead of nudging each
+        // independently; Shift + the only selected step again lets go.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit
+
+        app.setShift(true); app.pad(0, true); app.pad(0, false); app.setShift(false); // Shift + step 1: starts a range of one
+        app.setShift(true); app.pad(0, true); app.pad(0, false); app.setShift(false); // Shift + the same, only selected step: lets go
+        app.key(kB2); app.jog(1); // nothing selected or held - a stray press and jog must do nothing
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].length() == 0, "letting go of a one-step range left nothing behind to edit by accident");
+
+        // give steps 1 and 5 genuinely different Lengths first, so selecting them really starts "varies"
+        app.pad(4, true); hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35)); app.key(kB2); app.jog(1); app.pad(4, false); // step 5: Length 3/4
+        seq::Step& s1 = hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0];
+        seq::Step& s5 = hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][4];
+        CHECK(s1.length() == 0 && s5.length() == 1, "before selecting a range, steps 1 and 5 genuinely differ");
+
+        app.setShift(true); app.pad(0, true); app.pad(0, false); app.setShift(false); // Shift + step 1: start the range
+        app.setShift(true); app.pad(4, true); app.pad(4, false); app.setShift(false); // Shift + step 5: extend it to cover 1 to 5
+        CHECK(app.screen() == Screen::InstrumentSeq, "selecting a range doesn't navigate anywhere");
+        app.key(kB2); // focus Length (tile 1) - the same B-keys a single held step uses
+        app.jog(1); // reads step 1's own Length (Full), nudges it once to 3/4, writes that to every step in the range
+        CHECK(s1.length() == 1 && s5.length() == 1, "the jog converged both ends of the range to the same value, instead of nudging each independently");
+        seq::Step& s3 = hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][2];
+        CHECK(s3.length() == 1, "a step in the middle of the range (step 3, never touched directly) converged too");
+
+        app.key(kB8); // leaving the sequencer clears the selection
+        app.key(kB1); // slot 1 again (already Drum kit, so this reopens it directly)
+        app.key(kB2); app.jog(1);
+        CHECK(s1.length() == 1, "B8 cleared the selection - this B2/jog is an ordinary, unrelated press that touches nothing");
+    }
+    {   // The same range mechanism works on a lane-based machine too (Mono synth), not just Drum kit
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB3); app.key(kB8); // slot 1: Mono synth
+        app.pad(0, true); app.pad(0, false); app.pad(1, true); app.pad(1, false); app.pad(2, true); app.pad(2, false); // three real hits
+
+        app.setShift(true); app.pad(0, true); app.pad(0, false); app.setShift(false);
+        app.setShift(true); app.pad(2, true); app.pad(2, false); app.setShift(false); // steps 1 to 3 selected
+        app.key(kB1); app.jog(1); app.jog(1); // Velocity (tile 0): Hit -> Accent, on every step in the range
+        seq::LanePart& part = hal.instrumentStore[0].lane.part[seq::Main];
+        CHECK(part.steps[0].strength() == seq::Accent && part.steps[1].strength() == seq::Accent && part.steps[2].strength() == seq::Accent, "a range on Mono synth's lane converges all three steps too, not just Drum kit's per-voice grid");
+    }
     {   // Drum kit's Sound page (design A5): Left/Right switch pages, the voice's own Tune/Decay/
         // Tone/Level/Pan (VoiceCfg) edit when no step is held, and holding a step there locks one of
         // those same five fields just for that step (design A2) - Shift + its key clears the lock.
@@ -2608,7 +2656,11 @@ int main()
         CHECK(bytes() < 8172, "the held-step Trig panel is under the display chip's limit too");
         app.pad(0, false);
 
-        app.key(kRight); // the Sound page, no step held
+        app.setShift(true); app.pad(8, true); app.pad(8, false); app.setShift(false);
+        app.setShift(true); app.pad(16, true); app.pad(16, false); app.setShift(false); // a range, steps 9 to 17, to measure that panel too
+        std::printf("Instrument Seq, Drum kit, range selected: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "the selected-range Trig panel is under the display chip's limit too");
+        app.key(kRight); // switching pages clears the selection too, same as leaving the screen does; the Sound page, no step held
         std::printf("Instrument Seq, Drum kit, Sound page: %d bytes\n", bytes());
         CHECK(bytes() < 8172, "the Sound page is under the display chip's limit");
         app.pad(0, true);

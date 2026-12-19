@@ -79,6 +79,46 @@ int clampv(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 // Drum kit's Sound page (design A5): the same five fields as a Lock, named in the page order so
 // the voice-wide value (VoiceCfg) and a step's lock read the same labels either way.
 const char* const kSoundName[5] = { "Tune", "Decay", "Tone", "Level", "Pan" };
+
+// The Trig page's five plain fields (Velocity, Length, Micro, Condition, Retrig), as a value a
+// single held step edits one at a time (instrumentSeqJog) or a selected range of steps (design A8,
+// App::rangeApply) converges together - the same clamp/wrap math either way, so it lives once.
+int trigFieldGet(const seq::Step& s, int field)
+{
+    switch (field)
+    {
+        case 0: return s.strength();
+        case 1: return s.length();
+        case 2: return s.micro;
+        case 3: return s.condition();
+        case 4: return s.ratchet();
+        default: return 0;
+    }
+}
+void trigFieldSet(seq::Step& s, int field, int v)
+{
+    switch (field)
+    {
+        case 0: s.setStrength((seq::Strength)v); break;
+        case 1: s.setLength(v); break;
+        case 2: s.micro = (int8_t)v; break;
+        case 3: s.setCondition((seq::Cond)v); break;
+        case 4: s.setRatchet(v); break;
+        default: break;
+    }
+}
+int trigFieldNext(int field, int cur, int dir)
+{
+    switch (field)
+    {
+        case 0: return cur + dir < seq::Rest ? seq::Rest : (cur + dir > seq::Accent ? seq::Accent : cur + dir);
+        case 1: return cur + dir < 0 ? 0 : (cur + dir > 4 ? 4 : cur + dir);
+        case 2: { const int m = cur + dir * 5; return m < -50 ? -50 : (m > 50 ? 50 : m); }
+        case 3: return ((cur + dir) % seq::kConds + seq::kConds) % seq::kConds;
+        case 4: return cur + dir < 1 ? 1 : (cur + dir > 4 ? 4 : cur + dir);
+        default: return cur;
+    }
+}
 void sortAscending4(int8_t* v, int n)
 {
     for (int i = 1; i < n; i++) { const int8_t x = v[i]; int j = i - 1; while (j >= 0 && v[j] > x) { v[j + 1] = v[j]; j--; } v[j + 1] = x; }
@@ -255,7 +295,7 @@ void App::instrumentHomeKey(int k)
         if (k != kB1 + i) continue;
         instSelected = i;
         if (instrumentAt(i).empty()) { pickFocus = 0; open(Screen::InstrumentPick); }
-        else { seqVoiceSel = seq::Kick; chordFocus = 0; monoDegreeFocus = 0; monoOctFocus = 0; heldStep = -1; pendingHoldPad = -1; seqPage = 0; soundFocus = 0; open(Screen::InstrumentSeq); }
+        else { seqVoiceSel = seq::Kick; chordFocus = 0; monoDegreeFocus = 0; monoOctFocus = 0; heldStep = -1; pendingHoldPad = -1; seqPage = 0; soundFocus = 0; rangeStart = -1; rangeEnd = -1; open(Screen::InstrumentSeq); }
         return;
     }
 }
@@ -326,7 +366,7 @@ void App::instrumentPickKey(int k)
         // real to choose per step right away.
         if (ins != nullptr && ins->machine == seq::Machine::Chord) buildDiatonicChords(*ins);
         seqVoiceSel = seq::Kick;
-        chordFocus = 0; monoDegreeFocus = 0; monoOctFocus = 0; heldStep = -1; pendingHoldPad = -1; seqPage = 0; soundFocus = 0;
+        chordFocus = 0; monoDegreeFocus = 0; monoOctFocus = 0; heldStep = -1; pendingHoldPad = -1; seqPage = 0; soundFocus = 0; rangeStart = -1; rangeEnd = -1;
         // If playback is already running, this freshly-configured instrument needs to join in with
         // a real clock right away - otherwise it sits with a zero stepMs and floods instrumentTickAll
         // (now - lastStepAt < 0 is never true, so it would "advance" on every single tick forever).
@@ -389,6 +429,7 @@ void App::drawInstrumentSeq(Pen& p) const
         else if (!on && step % 4 == 0) { char b[8]; fmt(b, sizeof b, "%d.%d", (step >> 4) + 1, ((step >> 2) & 3) + 1); p.text(x + 6, y + 4, b, F12, c.dim); }
         if (step == playStep) p.rect(x + 10, y + kStepH - 7, kStepW - 20, 3, on ? c.bg : c.text);
         if (step == heldStep) p.ring(x, y, kStepW, kStepH, c.text);
+        if (rangeStart >= 0 && step >= (rangeStart < rangeEnd ? rangeStart : rangeEnd) && step <= (rangeStart < rangeEnd ? rangeEnd : rangeStart)) p.ring(x, y, kStepW, kStepH, c.text);
     }
 
     if (heldStep >= 0 && ins.machine == seq::Machine::Drum && seqPage == 1)
@@ -435,6 +476,35 @@ void App::drawInstrumentSeq(Pen& p) const
         return;
     }
 
+    if (rangeStart >= 0 && seqPage == 0)
+    {
+        // A selected range (design A8): each tile reads "varies" when the steps in it disagree,
+        // the same way the design describes - turning the jog (App::rangeApply) converges them.
+        const int lo = rangeStart < rangeEnd ? rangeStart : rangeEnd;
+        const int hi = rangeStart < rangeEnd ? rangeEnd : rangeStart;
+        char hdr[40]; fmt(hdr, sizeof hdr, "Steps %d to %d selected - Trig page", lo + 1, hi + 1);
+        p.text(16, 42, hdr, F12, c.dim);
+        auto stepAt = [&](int st) -> const seq::Step& { return ins.machine == seq::Machine::Drum ? ins.drum.part[seq::Main].steps[seqVoiceSel][st] : ins.lane.part[seq::Main].steps[st]; };
+        char tiles[5][24];
+        for (int f = 0; f < 5; f++)
+        {
+            const int v0 = trigFieldGet(stepAt(lo), f);
+            bool varies = false;
+            for (int st = lo + 1; st <= hi && !varies; st++) if (trigFieldGet(stepAt(st), f) != v0) varies = true;
+            if (varies) fmt(tiles[f], sizeof tiles[f], "%s: varies", f == 0 ? "Velocity" : f == 1 ? "Length" : f == 2 ? "Micro" : f == 3 ? "Plays" : "Retrig");
+            else if (f == 0) fmt(tiles[f], sizeof tiles[f], "Velocity: %s", kStrengthName[v0]);
+            else if (f == 1) fmt(tiles[f], sizeof tiles[f], "Length: %s", kLenName[v0]);
+            else if (f == 2) fmt(tiles[f], sizeof tiles[f], "Micro: %+d", v0);
+            else if (f == 3) fmt(tiles[f], sizeof tiles[f], "Plays: %s", kCondName[v0]);
+            else fmt(tiles[f], sizeof tiles[f], "Retrig: x%d", v0);
+            p.text(16, 300 + f * 20, tiles[f], f == heldTileFocus ? F14B : F12, f == heldTileFocus ? c.text : c.dim);
+        }
+        p.text(16, 418, "B1 to B5 focus a value; the jog sets it on every selected step.", F12, c.dim);
+        const char* labels[8] = { tiles[0], tiles[1], tiles[2], tiles[3], tiles[4], "", "", "" };
+        p.buttons(labels, (uint8_t)(1 << heldTileFocus));
+        return;
+    }
+
     if (ins.machine == seq::Machine::Drum && seqPage == 1)
     {
         // Sound page (design A5), no step held: the voice's own pattern-wide setting (VoiceCfg) -
@@ -462,6 +532,7 @@ void App::drawInstrumentSeq(Pen& p) const
         char vn[24]; fmt(vn, sizeof vn, "Voice: %s", seqVoiceName(seqVoiceSel));
         p.text(16, 300, vn, F14B, c.text);
         p.text(16, 320, "Up/Down change the voice. Left/Right: Sound page. Hold a step to edit it.", F12, c.dim);
+        p.text(16, 356, "Shift + a step, then another: select a range to edit together.", F12, c.dim);
         char hint1[64]; fmt(hint1, sizeof hint1, "%s in Drums. Pads 1 to 32 toggle a hit for this voice.", seqVoiceName(seqVoiceSel));
         p.text(16, 396, hint1, F14B, c.text);
     }
@@ -504,6 +575,7 @@ void App::drawInstrumentSeq(Pen& p) const
         char cn[40]; fmt(cn, sizeof cn, "Chord to place: %s (%s)", kChordLabel[cf], kChordJob[cf]);
         p.text(16, 300, cn, F14B, c.text);
         p.text(16, 320, "Up/Down change which chord a pad places. Left: Voicing page. Right: Key page. Hold a step to edit it.", F12, c.dim);
+        p.text(16, 356, "Shift + a step, then another: select a range to edit together.", F12, c.dim);
         char hint1[80]; fmt(hint1, sizeof hint1, "Chords. Pads 1 to 32 place %s on that step; press again to remove or replace it.", kChordLabel[cf]);
         p.text(16, 396, hint1, F14B, c.text);
     }
@@ -532,6 +604,7 @@ void App::drawInstrumentSeq(Pen& p) const
         char nv[40]; fmt(nv, sizeof nv, "Note to place: %s, octave %+d", kNoteNames[((previewNote % 12) + 12) % 12], monoOctFocus);
         p.text(16, 300, nv, F14B, c.text);
         p.text(16, 320, ins.follows >= 0 ? "Following another instrument's key. Up/Down note. Left/Right: Key page." : "Up/Down change the note. Left/Right: Key page. Shift + Left/Right: octave.", F12, c.dim);
+        p.text(16, 356, "Shift + a step, then another: select a range to edit together.", F12, c.dim);
         p.text(16, 396, "Mono. Pads 1 to 32 place that note on the step; press again to remove or replace it.", F14B, c.text);
     }
     p.text(16, 418, "Play/Stop play every instrument together. B8 goes back to the instruments.", F12, c.dim);
@@ -552,7 +625,7 @@ void App::instrumentSeqKey(int k)
     // instrument's screen no longer stops it; only pressing Play again, or backing all the way
     // out to Main (App::back()), does. Real Play toggle, not a start-only key - see the same
     // note on instrumentHomeKey about why there's no separate real Stop key reaching here.
-    if (k == kB8) { heldStep = -1; pendingHoldPad = -1; open(Screen::InstrumentHome); return; }
+    if (k == kB8) { heldStep = -1; pendingHoldPad = -1; rangeStart = -1; rangeEnd = -1; open(Screen::InstrumentHome); return; }
     if (k == kPlay) { if (instAllPlaying) instrumentStopAll(); else instrumentPlayAll(); refresh(true); return; }
     if (k == kStop) { instrumentStopAll(); refresh(true); return; }
     // Mono synth's own octave shift (unrelated to pages) is Shift + Left/Right now, so every
@@ -577,7 +650,16 @@ void App::instrumentSeqKey(int k)
         heldTileFocus = 0;
         soundFocus = 0;
         keyFocus = 0;
+        rangeStart = -1; rangeEnd = -1; // a range only exists on the Trig page
         if (ins.machine != seq::Machine::Drum) { heldStep = -1; pendingHoldPad = -1; }
+        refresh(true);
+        return;
+    }
+    if (rangeStart >= 0)
+    {
+        // A selected range (design A8): B1 to B5 focus one of the five Trig tiles, same as a single
+        // held step - instrumentSeqJog then converges every step in the range onto one shared value.
+        for (int i = 0; i < 5; i++) if (k == kB1 + i) { heldTileFocus = i; break; }
         refresh(true);
         return;
     }
@@ -637,11 +719,13 @@ void App::instrumentSeqKey(int k)
 // One instrument's own step boundary: see instrumentAdvanceOne for how this is actually used.
 // This overload reads the right Step for the held step, whatever the machine is - Drum kit's steps
 // are per-voice (seqVoiceSel, the voice currently in view), Chord and Mono synth have one lane.
-seq::Step* App::heldStepPtr(seq::Instrument* ins, int voice) const
+seq::Step* App::heldStepPtr(seq::Instrument* ins, int voice) const { return stepPtrAt(ins, voice, heldStep); }
+
+seq::Step* App::stepPtrAt(seq::Instrument* ins, int voice, int step) const
 {
-    if (ins == nullptr || heldStep < 0) return nullptr;
-    if (ins->machine == seq::Machine::Drum) return &ins->drum.part[seq::Main].steps[voice][heldStep];
-    if (ins->machine == seq::Machine::Chord || ins->machine == seq::Machine::Mono) return &ins->lane.part[seq::Main].steps[heldStep];
+    if (ins == nullptr || step < 0) return nullptr;
+    if (ins->machine == seq::Machine::Drum) return &ins->drum.part[seq::Main].steps[voice][step];
+    if (ins->machine == seq::Machine::Chord || ins->machine == seq::Machine::Mono) return &ins->lane.part[seq::Main].steps[step];
     return nullptr;
 }
 
@@ -669,6 +753,7 @@ void App::instrumentSeqJog(int delta)
     seq::Instrument* ins = instrumentSlot(instSelected);
     if (ins == nullptr) return;
     const int dir = delta > 0 ? 1 : -1;
+    if (rangeStart >= 0) { rangeApply(heldTileFocus, dir); return; }
     if (heldStep < 0 && ins->machine == seq::Machine::Drum && seqPage == 1)
     {
         // Drum kit's Sound page (design A5), no step held: the jog changes the current voice's own
@@ -737,39 +822,27 @@ void App::instrumentSeqJog(int delta)
     }
     seq::Step* s = heldStepPtr(ins, seqVoiceSel);
     if (s == nullptr) return;
-    switch (heldTileFocus)
+    trigFieldSet(*s, heldTileFocus, trigFieldNext(heldTileFocus, trigFieldGet(*s, heldTileFocus), dir));
+    refresh(true);
+}
+
+// A selected range of steps (design A8): reads the lowest step's own value for the focused field,
+// nudges it once (trigFieldNext - the same clamp/wrap every single-step edit already uses), then
+// writes that one result to every step in the range - converging them to a shared value rather than
+// nudging each independently, since the latter would never resolve a "the steps differ" state.
+void App::rangeApply(int field, int dir)
+{
+    seq::Instrument* ins = instrumentSlot(instSelected);
+    if (ins == nullptr || rangeStart < 0) return;
+    const int lo = rangeStart < rangeEnd ? rangeStart : rangeEnd;
+    const int hi = rangeStart < rangeEnd ? rangeEnd : rangeStart;
+    seq::Step* first = stepPtrAt(ins, seqVoiceSel, lo);
+    if (first == nullptr) return;
+    const int next = trigFieldNext(field, trigFieldGet(*first, field), dir);
+    for (int st = lo; st <= hi; st++)
     {
-        case 0: // Velocity: Rest, Ghost, HitStep, Accent
-        {
-            int v = (int)s->strength() + dir;
-            s->setStrength((seq::Strength)(v < seq::Rest ? seq::Rest : (v > seq::Accent ? seq::Accent : v)));
-            break;
-        }
-        case 1: // Length: 0 to 4
-        {
-            int l = s->length() + dir;
-            s->setLength(l < 0 ? 0 : (l > 4 ? 4 : l));
-            break;
-        }
-        case 2: // Micro timing: -50 to 50, in steps of 5
-        {
-            int m = s->micro + dir * 5;
-            s->micro = (int8_t)(m < -50 ? -50 : (m > 50 ? 50 : m));
-            break;
-        }
-        case 3: // Condition
-        {
-            int v = ((int)s->condition() + dir + seq::kConds) % seq::kConds;
-            s->setCondition((seq::Cond)v);
-            break;
-        }
-        case 4: // Retrig (ratchet): 1 to 4 hits
-        {
-            int r = s->ratchet() + dir;
-            s->setRatchet(r < 1 ? 1 : (r > 4 ? 4 : r));
-            break;
-        }
-        default: break;
+        seq::Step* s = stepPtrAt(ins, seqVoiceSel, st);
+        if (s != nullptr) trigFieldSet(*s, field, next);
     }
     refresh(true);
 }
@@ -909,6 +982,19 @@ void App::instrumentSeqPad(int pad, bool down, int velocity)
     (void)velocity;
     const int step = seq::padToStep(pad);
     if (step < 0) return; // only the step grid does anything here yet
+    if (shift && seqPage == 0)
+    {
+        // A range of steps (design A8): Shift + a step starts it; Shift + another extends it;
+        // Shift + the only selected step again lets go. Acts on press, like every other Shift +
+        // key gesture - there is no hold/tap distinction to wait and see here.
+        if (!down) return;
+        heldStep = -1; pendingHoldPad = -1; // a range and a single held step are mutually exclusive
+        if (rangeStart == step && rangeEnd == step) { rangeStart = -1; rangeEnd = -1; }
+        else if (rangeStart < 0) { rangeStart = step; rangeEnd = step; heldTileFocus = 0; }
+        else rangeEnd = step;
+        refresh(true);
+        return;
+    }
     if (down)
     {
         // Don't toggle yet - wait to see whether this turns into a genuine hold
@@ -952,6 +1038,7 @@ void App::instrumentSeqHoldTick()
     if (step < 0) return;
     heldStep = step;
     heldTileFocus = 0;
+    rangeStart = -1; rangeEnd = -1; // a range and a single held step are mutually exclusive
     refresh(true);
 }
 

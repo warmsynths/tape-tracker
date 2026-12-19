@@ -456,10 +456,21 @@ class App
     // per-instrument setting yet, so there is nothing real yet to build a page on.
     int seqPage = 0;        // 0 Trig, 1 the machine's second page: Sound (Drum kit) or Key (Chord/Mono synth)
     int heldStep = -1;     // the step currently held on an instrument's own sequencer, or -1
-    int heldTileFocus = 0; // which of the current page's 5 tiles the jog edits while a step is held
+    int heldTileFocus = 0; // which of the current page's 5 tiles the jog edits while a step is held, or a range is selected
     int soundFocus = 0;    // which of the Sound page's 5 tiles the jog edits when no step is held
     seq::Step* heldStepPtr(seq::Instrument* ins, int voice) const; // the right Step for the held step, by machine
+    seq::Step* stepPtrAt(seq::Instrument* ins, int voice, int step) const; // the same, for any step index - heldStepPtr is this at heldStep
     seq::Lock* drumLockFor(seq::Instrument* ins, int voice) const; // the held step's lock, allocating one if it has none yet
+    // A range of steps selected on the Trig page (design A8): Shift + a step starts it, Shift +
+    // another extends it, Shift + the only selected step lets go. B1 to B5 focus one of the same
+    // five Trig tiles the single-step editor uses (heldTileFocus, shared); the jog reads the
+    // range's lowest step as the value to nudge, then writes the result to every step in the range -
+    // converging them, rather than nudging each one independently, since "varies" is otherwise
+    // permanent. Scoped to Trig's five plain fields, the same across every machine; a range of
+    // locks (Drum kit's Sound page) is a later increment - Shift + a key clearing just the range's
+    // locks (A8's own "Shift + key") needs it and isn't built either.
+    int rangeStart = -1, rangeEnd = -1; // step indices, inclusive; -1 -1 when nothing is selected
+    void rangeApply(int field, int dir);
     // A quick press toggles a step; a genuine hold (pendingHoldPad still down past the threshold,
     // caught by instrumentSeqHoldTick from tick()) instead opens it for editing without toggling -
     // only one pad's hold is tracked at a time, a reasonable simplification for a single-hand gesture.
