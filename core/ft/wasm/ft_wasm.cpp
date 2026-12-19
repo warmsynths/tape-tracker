@@ -443,7 +443,17 @@ class EmuHal : public Hal
     void synthNote(int note, int velocity, bool on) override { if (on) synth.noteOn(note, velocity); else synth.noteOff(note); }
     float synthAmp = 1.0f;
     void synthAllOff() override { synth.allNotesOff(); }
-    void synthDrum(int voice, int velocity) override { synth.drums.trigger(voice, velocity); }
+    void synthDrum(int voice, int velocity, const ft::Hal::SynthOpt* opt) override
+    {
+        if (opt == nullptr) { synth.drums.trigger(voice, velocity); return; }
+        ft::DrumKit::Opt o;
+        o.tune = opt->tune;
+        o.decay = opt->decay;
+        o.tone = opt->tone;
+        o.level = opt->level;
+        o.pan = opt->pan;
+        synth.drums.trigger(voice, velocity, &o);
+    }
     void synthSetKit(int kit) override { synth.drums.setKit(kit); }
     seq::Pattern seqStore[seq::kSlots];
     bool seqInit = false;

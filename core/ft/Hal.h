@@ -205,12 +205,26 @@ class Hal
     // The light of a pad, 0 (off) to 31 (full). Only the Tracker has lights; the emulator draws them.
     virtual void padLight(int /*pad*/, int /*level*/) {}
 
+    // How one drum hit differs from the voice's own sound: the Instrument Sequencer's Sound page
+    // (design A5, Drum kit) and its per-step locks (A2) - the pattern's own per-voice setting and
+    // any per-step lock, already added together, so the backend just applies the final numbers.
+    // Mirrors ft::DrumKit::Opt (core/ft/dsp/Drums.h) field for field; kept separate so this header
+    // doesn't have to include the DSP headers.
+    struct SynthOpt
+    {
+        int8_t tune = 0;    // semitones
+        int8_t decay = 0;   // percent of the kit's decay, -100 to +100
+        int8_t tone = 0;    // percent, -100 to +100
+        float level = 1.0f; // gain multiplier, independent of velocity
+        float pan = 0.0f;   // -1 to +1
+    };
+
     // Notes from the chord pads and the synth. `note` is a MIDI note. A sample plays pitched from
     // its original pitch at note 60; `id` tells the note's voice apart so it can be released.
     virtual void synthSetPatch(const SynthPatch& /*patch*/) {}
     virtual void synthNote(int /*note*/, int /*velocity*/, bool /*on*/) {}
     virtual void synthAllOff() {}
-    virtual void synthDrum(int /*voice*/, int /*velocity*/) {}   // a drum hit (the Drums role), voice 0 to 15, velocity 1 to 127
+    virtual void synthDrum(int /*voice*/, int /*velocity*/, const SynthOpt* /*opt*/ = nullptr) {}   // a drum hit, voice 0 to 15, velocity 1 to 127
     virtual void synthSetKit(int /*kit*/) {}
     virtual int synthOverruns() { return 0; } // blocks the synth took nearly all its time for, since start
     virtual int audioPeak(bool /*clear*/) { return -1; } // the heaviest block of the whole audio chain since cleared, percent; -1 when not measured

@@ -227,7 +227,14 @@ struct FakeHal : Hal
     int seqStepNow = 0, seqPhaseNow = 0;
     SeqView seqView() override { SeqView v; v.running = seqRunning; v.part = seq::Main; v.step = (uint8_t)seqStepNow; v.phase = (uint8_t)seqPhaseNow; return v; }
     int lastDrumVel = -1;
-    void synthDrum(int voice, int vel) override { drumHits++; lastDrum = voice; lastDrumVel = vel; }
+    bool lastDrumHadOpt = false;
+    Hal::SynthOpt lastDrumOpt;
+    void synthDrum(int voice, int vel, const Hal::SynthOpt* opt) override
+    {
+        drumHits++; lastDrum = voice; lastDrumVel = vel;
+        lastDrumHadOpt = opt != nullptr;
+        if (opt != nullptr) lastDrumOpt = *opt;
+    }
     void synthSetKit(int kit) override { kitSet = kit; }
     float bend = 0, vib = 0;
     void synthMod(float b, float v) override { bend = b; vib = v; }
@@ -2318,6 +2325,70 @@ int main()
         CHECK(s5.condition() == seq::NotFirst, "Condition wraps backwards past Always to the last condition");
         CHECK(s5.strength() == seq::HitStep, "and Velocity (not in focus this time) was left alone");
     }
+    {   // Drum kit's Sound page (design A5): Left/Right switch pages, the voice's own Tune/Decay/
+        // Tone/Level/Pan (VoiceCfg) edit when no step is held, and holding a step there locks one of
+        // those same five fields just for that step (design A2) - Shift + its key clears the lock.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit, voice defaults to Kick
+        app.key(kRight); // Trig -> Sound
+        app.key(kB1); app.jog(1); app.jog(1); // Tune (tile 0, the default focus): +2 semitones
+        app.key(kB2); app.jog(-1); // Decay (tile 1): -5%
+        const seq::VoiceCfg& kickVc = hal.instrumentStore[0].drum.voice[seq::Kick];
+        CHECK(kickVc.tune == 2, "Sound page, no step held: the jog changes the voice's own Tune");
+        CHECK(kickVc.decay == -5, "and the voice's own Decay, independently");
+
+        app.key(kLeft); // Sound -> Trig
+        app.pad(0, true); app.pad(0, false); // a quick tap on the Trig page: toggles a Kick hit, as always
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() == seq::HitStep, "back on Trig, B1/jog (and a tap) mean what they always did - the page really switched back");
+
+        app.key(kRight); // Trig -> Sound again
+        app.pad(0, true); // hold step 1 (the one just given a hit, so there's something real to lock)
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35));
+        app.key(kB1); app.jog(1); app.jog(1); app.jog(1); // lock Tune on step 1: +3
+        const seq::Step& s0 = hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0];
+        CHECK(s0.hasLock(), "holding a step on the Sound page and turning the jog gives it a real lock");
+        const seq::Lock& lk0 = hal.instrumentStore[0].drum.locks[s0.lock];
+        CHECK((lk0.set & seq::Lock::kTune) != 0 && lk0.tune == 3, "the lock's Tune is set, independent of the voice's own Tune");
+        CHECK((lk0.set & seq::Lock::kDecay) == 0, "Decay was never touched on this step, so it isn't locked");
+
+        app.setShift(true); app.key(kB1); app.setShift(false); // Shift + the same key: clear that one lock
+        CHECK((hal.instrumentStore[0].drum.locks[s0.lock].set & seq::Lock::kTune) == 0, "Shift + key clears just that lock, not the whole step");
+        app.pad(0, false); // let go of the hold
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() == seq::HitStep, "releasing the hold didn't touch the step's own hit");
+    }
+    {   // Drum kit's Sound page actually reaches the synth: instrumentAdvanceOne combines the
+        // voice's own VoiceCfg with a step's lock, exactly as the old Drums role's engine does
+        // (Sequencer.cpp), and passes the result through Hal::SynthOpt.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit, voice defaults to Kick
+        app.pad(0, true); app.pad(0, false); // a hit on step 1
+        app.key(kRight); // Sound page
+        app.key(kB1); app.jog(1); app.jog(1); // voice Tune: +2
+        app.key(kB4); app.jog(1); // voice Level: +5%
+
+        app.key(kPlay);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15)); // just past step 1
+        CHECK(hal.drumHits == 1 && hal.lastDrumHadOpt, "the hit actually carried a SynthOpt, not the old plain two-argument call");
+        CHECK(hal.lastDrumOpt.tune == 2, "with no lock on this step, the voice's own Tune reaches the synth as-is");
+        CHECK(hal.lastDrumOpt.level > 1.049f && hal.lastDrumOpt.level < 1.051f, "and the voice's own Level (105%), as a plain gain multiplier");
+        app.key(kStop);
+
+        // Now lock Tune on step 1 too, on top of the voice's own +2 - the two must add, not replace.
+        app.pad(0, true);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35));
+        app.key(kB1); app.jog(1); app.jog(1); app.jog(1); // lock Tune: +3
+        app.pad(0, false);
+
+        app.key(kPlay);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
+        CHECK(hal.lastDrumOpt.tune == 5, "the voice's Tune (+2) and the step's locked Tune (+3) add together to +5");
+    }
     {   // Chord synth: each step can hold its own chord, not just chord I everywhere
         FakeHal hal;
         App app(hal, palette());
@@ -2463,6 +2534,17 @@ int main()
         std::printf("Instrument Seq, Drum kit, step held: %d bytes\n", bytes());
         CHECK(bytes() < 8172, "the held-step Trig panel is under the display chip's limit too");
         app.pad(0, false);
+
+        app.key(kRight); // the Sound page, no step held
+        std::printf("Instrument Seq, Drum kit, Sound page: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "the Sound page is under the display chip's limit");
+        app.pad(0, true);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35)); // a genuine hold, to measure the lock panel too
+        app.key(kB1); app.jog(1); // give it a real lock, not an empty one, for a true worst case
+        std::printf("Instrument Seq, Drum kit, Sound page, step held: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "the Sound page's held-step lock panel is under the display chip's limit too");
+        app.pad(0, false);
+        app.key(kLeft); // back to Trig, leaving the screen as the next measurement expects it
         app.key(kB8);
 
         app.key(kB2);

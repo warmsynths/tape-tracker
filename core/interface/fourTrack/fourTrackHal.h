@@ -118,7 +118,7 @@ class FourTrackHal : public ft::Hal
     void synthSetPatch(const ft::SynthPatch& patch) override;
     void synthNote(int note, int velocity, bool on) override;
     void synthAllOff() override;
-    void synthDrum(int voice, int velocity) override;
+    void synthDrum(int voice, int velocity, const ft::Hal::SynthOpt* opt = nullptr) override;
     void synthSetKit(int kit) override;
     int synthLoad() override;
     int synthVoices() override;

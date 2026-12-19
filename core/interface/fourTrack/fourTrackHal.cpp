@@ -312,7 +312,17 @@ void FourTrackHal::synthNote(int note, int velocity, bool on)
 }
 void FourTrackHal::synthSetLevelDb10(int db10) { engine.getSynthPlayer()->setLevelDb10(db10); }
 void FourTrackHal::synthAllOff() { engine.getSynthPlayer()->allNotesOff(); }
-void FourTrackHal::synthDrum(int voice, int velocity) { engine.getSynthPlayer()->drum(voice, velocity); }
+void FourTrackHal::synthDrum(int voice, int velocity, const ft::Hal::SynthOpt* opt)
+{
+    if (opt == nullptr) { engine.getSynthPlayer()->drum(voice, velocity); return; }
+    ft::DrumKit::Opt o;
+    o.tune = opt->tune;
+    o.decay = opt->decay;
+    o.tone = opt->tone;
+    o.level = opt->level;
+    o.pan = opt->pan;
+    engine.getSynthPlayer()->drum(voice, velocity, &o);
+}
 void FourTrackHal::synthMod(float bend, float vibrato) { engine.getSynthPlayer()->setMod(bend, vibrato); }
 int FourTrackHal::synthOverruns() { return engine.getSynthPlayer()->overrunCount(); }
 int FourTrackHal::audioPeak(bool clear)

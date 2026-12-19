@@ -433,12 +433,22 @@ class App
     int monoOctFocus = 0;    // Mono synth sequencer: the octave shift a pad places along with the degree (-2 to 2)
     // Holding a step (design A2): the keys and jog switch to that one step's own values instead of
     // choosing what a pad places. Scoped to the Step fields that already exist for every machine
-    // (SeqTypes.h) - velocity, length, micro timing, condition and ratchet (retrig) - the Trig page
-    // only; Sound/Voicing/Filter/Amp/FX/Mod and the Lock mechanism they'd use (SeqTypes.h's own
-    // Lock/lockCount, already real for Drums) are a later increment, not built here.
+    // (SeqTypes.h) - velocity, length, micro timing, condition and ratchet (retrig) - the Trig page.
+    // Drum kit also has a real Sound page (design A5): Tune, Decay, Tone, Level and Pan, the same
+    // five fields SeqTypes.h's Lock already carries and the old Drums role's sequencer (Sequencer.cpp)
+    // already applies during playback - reused here rather than reinvented. Held, they lock to that
+    // one step; not held, they edit the current voice's own VoiceCfg. Left/Right switch between the
+    // two pages (Up/Down is already spent on Drum kit's own voice selection, unlike the design's
+    // generic Up/Down - a known, deliberate deviation until the right-hand pads take over voice
+    // selection, matching the design, in a later pass). Voicing/Filter/Amp/FX/Mod, and Sound for
+    // Chord/Mono/Sampler, are a later increment - those machines have no VoiceCfg-like per-instrument
+    // settings yet, so there is nothing real yet to build a page on.
+    int seqPage = 0;        // 0 Trig, 1 Sound - Drum kit only until more pages exist
     int heldStep = -1;     // the step currently held on an instrument's own sequencer, or -1
-    int heldTileFocus = 0; // which of the 5 Trig tiles the jog edits while a step is held
+    int heldTileFocus = 0; // which of the current page's 5 tiles the jog edits while a step is held
+    int soundFocus = 0;    // which of the Sound page's 5 tiles the jog edits when no step is held
     seq::Step* heldStepPtr(seq::Instrument* ins, int voice) const; // the right Step for the held step, by machine
+    seq::Lock* drumLockFor(seq::Instrument* ins, int voice) const; // the held step's lock, allocating one if it has none yet
     // A quick press toggles a step; a genuine hold (pendingHoldPad still down past the threshold,
     // caught by instrumentSeqHoldTick from tick()) instead opens it for editing without toggling -
     // only one pad's hold is tracked at a time, a reasonable simplification for a single-hand gesture.

@@ -22,7 +22,7 @@ class AudioPlaySynth : public AudioStream
     void noteOn(int note, int velocity);
     void noteOff(int note);
     void allNotesOff();
-    void drum(int voice, int velocity);
+    void drum(int voice, int velocity, const ft::DrumKit::Opt* opt = nullptr);
     void setMod(float bend, float vibrato);
     int voiceLimit() const { return limitNow; }
     int overrunCount() const { return (int)overruns; }

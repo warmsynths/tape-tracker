@@ -75,6 +75,10 @@ const char* const kChordLabel[7] = { "I", "ii", "iii", "IV", "V", "vi", "vii" };
 const char* const kCondName[seq::kConds] = { "Always", "Half 1", "Half 2", "Qtr 1", "Qtr 2", "Qtr 3", "Qtr 4", "On fill", "Not fill", "First", "Not first" };
 const char* const kStrengthName[4] = { "Rest", "Ghost", "Hit", "Accent" };
 const char* const kLenName[5] = { "Full", "3/4", "1/2", "1/4", "Choke" };
+int clampv(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
+// Drum kit's Sound page (design A5): the same five fields as a Lock, named in the page order so
+// the voice-wide value (VoiceCfg) and a step's lock read the same labels either way.
+const char* const kSoundName[5] = { "Tune", "Decay", "Tone", "Level", "Pan" };
 void buildDiatonicChords(seq::Instrument& ins)
 {
     const uint8_t* semis = Chords::scaleSemis(ins.scale);
@@ -211,7 +215,7 @@ void App::instrumentHomeKey(int k)
         if (k != kB1 + i) continue;
         instSelected = i;
         if (instrumentAt(i).empty()) { pickFocus = 0; open(Screen::InstrumentPick); }
-        else { seqVoiceSel = seq::Kick; chordFocus = 0; monoDegreeFocus = 0; monoOctFocus = 0; heldStep = -1; pendingHoldPad = -1; open(Screen::InstrumentSeq); }
+        else { seqVoiceSel = seq::Kick; chordFocus = 0; monoDegreeFocus = 0; monoOctFocus = 0; heldStep = -1; pendingHoldPad = -1; seqPage = 0; soundFocus = 0; open(Screen::InstrumentSeq); }
         return;
     }
 }
@@ -282,7 +286,7 @@ void App::instrumentPickKey(int k)
         // real to choose per step right away.
         if (ins != nullptr && ins->machine == seq::Machine::Chord) buildDiatonicChords(*ins);
         seqVoiceSel = seq::Kick;
-        chordFocus = 0; monoDegreeFocus = 0; monoOctFocus = 0; heldStep = -1; pendingHoldPad = -1;
+        chordFocus = 0; monoDegreeFocus = 0; monoOctFocus = 0; heldStep = -1; pendingHoldPad = -1; seqPage = 0; soundFocus = 0;
         // If playback is already running, this freshly-configured instrument needs to join in with
         // a real clock right away - otherwise it sits with a zero stepMs and floods instrumentTickAll
         // (now - lastStepAt < 0 is never true, so it would "advance" on every single tick forever).
@@ -347,6 +351,30 @@ void App::drawInstrumentSeq(Pen& p) const
         if (step == heldStep) p.ring(x, y, kStepW, kStepH, c.text);
     }
 
+    if (heldStep >= 0 && ins.machine == seq::Machine::Drum && seqPage == 1)
+    {
+        // Holding a step on the Sound page (design A2/A5): the same five fields as the voice's own
+        // Sound page below, but as a lock on just this one step - set only shows what's actually
+        // locked (Lock::set), not the voice's base value, so it's clear what this step overrides.
+        const seq::Step& hs = ins.drum.part[seq::Main].steps[seqVoiceSel][heldStep];
+        const seq::Lock* lk = hs.hasLock() && hs.lock < ins.drum.lockCount ? &ins.drum.locks[hs.lock] : nullptr;
+        char hdr[32]; fmt(hdr, sizeof hdr, "Step %d held - Sound page", heldStep + 1);
+        p.text(16, 42, hdr, F12, c.dim);
+        char tiles[5][24];
+        const uint8_t bits[5] = { seq::Lock::kTune, seq::Lock::kDecay, seq::Lock::kTone, seq::Lock::kLevel, seq::Lock::kPan };
+        const int vals[5] = { lk ? lk->tune : 0, lk ? lk->decay : 0, lk ? lk->tone : 0, lk ? lk->level : 0, lk ? lk->pan : 0 };
+        for (int i = 0; i < 5; i++)
+        {
+            const bool locked = lk != nullptr && (lk->set & bits[i]) != 0;
+            if (locked) fmt(tiles[i], sizeof tiles[i], "%s: %+d", kSoundName[i], vals[i]);
+            else fmt(tiles[i], sizeof tiles[i], "%s: -", kSoundName[i]);
+            p.text(16, 300 + i * 20, tiles[i], i == heldTileFocus ? F14B : F12, i == heldTileFocus ? c.text : c.dim);
+        }
+        p.text(16, 418, "B1 to B5 focus a lock, jog sets it. Shift + key clears it. Let go to stop.", F12, c.dim);
+        const char* labels[8] = { tiles[0], tiles[1], tiles[2], tiles[3], tiles[4], "", "", "" };
+        p.buttons(labels, (uint8_t)(1 << heldTileFocus));
+        return;
+    }
     if (heldStep >= 0)
     {
         // Holding a step (design A2): the keys and jog switch to that step's own Trig values -
@@ -367,12 +395,33 @@ void App::drawInstrumentSeq(Pen& p) const
         return;
     }
 
+    if (ins.machine == seq::Machine::Drum && seqPage == 1)
+    {
+        // Sound page (design A5), no step held: the voice's own pattern-wide setting (VoiceCfg) -
+        // what a per-step lock, above, then adds to on top of this.
+        const seq::VoiceCfg& vc = ins.drum.voice[seqVoiceSel];
+        p.text(16, 42, "The voice's own sound - every step plays it, unless that step locks one.", F12, c.dim);
+        char vn[24]; fmt(vn, sizeof vn, "Voice: %s", seqVoiceName(seqVoiceSel));
+        p.text(16, 220, vn, F14B, c.text);
+        char tiles[5][24];
+        fmt(tiles[0], sizeof tiles[0], "Tune: %+d st", vc.tune);
+        fmt(tiles[1], sizeof tiles[1], "Decay: %+d%%", vc.decay);
+        fmt(tiles[2], sizeof tiles[2], "Tone: %+d%%", vc.tone);
+        fmt(tiles[3], sizeof tiles[3], "Level: %d%%", vc.level);
+        fmt(tiles[4], sizeof tiles[4], "Pan: %+d", vc.pan);
+        for (int i = 0; i < 5; i++) p.text(16, 260 + i * 20, tiles[i], i == soundFocus ? F14B : F12, i == soundFocus ? c.text : c.dim);
+        p.text(16, 396, "Up/Down change the voice. Left/Right: Trig page. Hold a step to lock a value.", F12, c.dim);
+        p.text(16, 418, "Play/Stop play every instrument together. B8 goes back to the instruments.", F12, c.dim);
+        const char* labels[8] = { tiles[0], tiles[1], tiles[2], tiles[3], tiles[4], "", "", "Home" };
+        p.buttons(labels, (uint8_t)(1 << soundFocus));
+        return;
+    }
     if (ins.machine == seq::Machine::Drum)
     {
         p.text(16, 42, "Steps 1 to 32 - 2 bars - jog cycles coming later; pads toggle a hit", F12, c.dim);
         char vn[24]; fmt(vn, sizeof vn, "Voice: %s", seqVoiceName(seqVoiceSel));
         p.text(16, 300, vn, F14B, c.text);
-        p.text(16, 320, "Up and Down change the voice. Hold a step to edit it.", F12, c.dim);
+        p.text(16, 320, "Up/Down change the voice. Left/Right: Sound page. Hold a step to edit it.", F12, c.dim);
         char hint1[64]; fmt(hint1, sizeof hint1, "%s in Drums. Pads 1 to 32 toggle a hit for this voice.", seqVoiceName(seqVoiceSel));
         p.text(16, 396, hint1, F14B, c.text);
     }
@@ -417,11 +466,34 @@ void App::instrumentSeqKey(int k)
     if (k == kB8) { heldStep = -1; pendingHoldPad = -1; open(Screen::InstrumentHome); return; }
     if (k == kPlay) { if (instAllPlaying) instrumentStopAll(); else instrumentPlayAll(); refresh(true); return; }
     if (k == kStop) { instrumentStopAll(); refresh(true); return; }
+    // Left/Right switch pages (design A1's own key for this is Up/Down - moved here because Drum
+    // kit's Up/Down already picks the voice; see the note on seqPage in App.h). Works whether or
+    // not a step is held, same as the design's "Hold step + Up, Down: page through its settings."
+    if (ins.machine == seq::Machine::Drum && (k == kLeft || k == kRight))
+    {
+        seqPage = seqPage == 0 ? 1 : 0;
+        heldTileFocus = 0;
+        soundFocus = 0;
+        refresh(true);
+        return;
+    }
     if (heldStep >= 0)
     {
-        // Holding a step (design A2): B1 to B5 are its five Trig tiles; the jog (instrumentSeqJog)
-        // changes whichever is focused. Up/Down would page through this step's other settings
-        // pages once they exist (A2's own "hold step + Up, Down") - there is only Trig for now.
+        // Holding a step (design A2): B1 to B5 are the current page's five tiles; the jog
+        // (instrumentSeqJog) changes whichever is focused. On the Sound page, Shift + a key clears
+        // that one lock instead of focusing it (A2's "Hold step + Shift + key: Clear that lock").
+        if (shift && ins.machine == seq::Machine::Drum && seqPage == 1)
+        {
+            seq::Instrument* mut = instrumentSlot(instSelected);
+            seq::Lock* lk = drumLockFor(mut, seqVoiceSel);
+            for (int i = 0; i < 5; i++)
+            {
+                if (k != kB1 + i) continue;
+                if (lk != nullptr) lk->set &= (uint8_t)~(1u << i);
+                refresh(true);
+                return;
+            }
+        }
         for (int i = 0; i < 5; i++) if (k == kB1 + i) { heldTileFocus = i; break; }
         refresh(true);
         return;
@@ -430,6 +502,10 @@ void App::instrumentSeqKey(int k)
     {
         int i = 0; for (; i < seq::kVoices; i++) if (seq::kUiOrder[i] == seqVoiceSel) break;
         seqVoiceSel = seq::kUiOrder[(i + (k == kUp ? seq::kVoices - 1 : 1)) % seq::kVoices];
+    }
+    else if (ins.machine == seq::Machine::Drum && seqPage == 1)
+    {
+        for (int i = 0; i < 5; i++) if (k == kB1 + i) { soundFocus = i; break; }
     }
     else if (ins.machine == seq::Machine::Chord && (k == kUp || k == kDown) && ins.chordCount > 0)
     {
@@ -454,14 +530,68 @@ seq::Step* App::heldStepPtr(seq::Instrument* ins, int voice) const
     return nullptr;
 }
 
+// The held step's own Lock on Drum kit's Sound page (design A2/A5): allocates a fresh one from the
+// pattern's shared pool (SeqTypes.h's Lock/lockCount) the first time this step is touched, same as
+// the old Drums role's own sequencer screens already do (SeqPages.cpp's lockFor()) - this is that
+// same, already-tested mechanism, not a new one.
+seq::Lock* App::drumLockFor(seq::Instrument* ins, int voice) const
+{
+    if (ins == nullptr || heldStep < 0 || ins->machine != seq::Machine::Drum) return nullptr;
+    seq::Pattern& pat = ins->drum;
+    seq::Step& st = pat.part[seq::Main].steps[voice][heldStep];
+    if (st.hasLock() && st.lock < pat.lockCount) return &pat.locks[st.lock];
+    if (pat.lockCount >= seq::kLocks) return nullptr;
+    pat.locks[pat.lockCount] = seq::Lock();
+    st.lock = pat.lockCount++;
+    st.cond |= 0x80; // Step::hasLock()'s bit; SeqTypes.h has no setter for it, same as SeqPages.cpp
+    return &pat.locks[st.lock];
+}
+
 
 void App::instrumentSeqJog(int delta)
 {
-    if (heldStep < 0 || delta == 0) return;
+    if (delta == 0) return;
     seq::Instrument* ins = instrumentSlot(instSelected);
+    if (ins == nullptr) return;
+    const int dir = delta > 0 ? 1 : -1;
+    if (heldStep < 0)
+    {
+        // Drum kit's Sound page (design A5), no step held: the jog changes the current voice's own
+        // pattern-wide setting (VoiceCfg) - what a per-step lock, below, then adds to on top of it.
+        if (ins->machine != seq::Machine::Drum || seqPage != 1) return;
+        seq::VoiceCfg& vc = ins->drum.voice[seqVoiceSel];
+        switch (soundFocus)
+        {
+            case 0: vc.tune = (int8_t)clampv((int)vc.tune + dir, -24, 24); break;
+            case 1: vc.decay = (int8_t)clampv((int)vc.decay + dir * (shift ? 1 : 5), -100, 100); break;
+            case 2: vc.tone = (int8_t)clampv((int)vc.tone + dir * (shift ? 1 : 5), -100, 100); break;
+            case 3: vc.level = (uint8_t)clampv((int)vc.level + dir * (shift ? 1 : 5), 0, 200); break;
+            case 4: vc.pan = (int8_t)clampv((int)vc.pan + dir * (shift ? 1 : 5), -100, 100); break;
+            default: break;
+        }
+        refresh(true);
+        return;
+    }
+    if (ins->machine == seq::Machine::Drum && seqPage == 1)
+    {
+        // The held step's own lock (design A2): the same five fields as the Sound page above, added
+        // on top of the voice's own value for just this one step.
+        seq::Lock* lk = drumLockFor(ins, seqVoiceSel);
+        if (lk == nullptr) return;
+        switch (heldTileFocus)
+        {
+            case 0: lk->tune = (int8_t)clampv((int)lk->tune + dir, -24, 24); lk->set |= seq::Lock::kTune; break;
+            case 1: lk->decay = (int8_t)clampv((int)lk->decay + dir * (shift ? 1 : 5), -100, 100); lk->set |= seq::Lock::kDecay; break;
+            case 2: lk->tone = (int8_t)clampv((int)lk->tone + dir * (shift ? 1 : 5), -100, 100); lk->set |= seq::Lock::kTone; break;
+            case 3: lk->level = (int8_t)clampv((int)lk->level + dir * (shift ? 1 : 5), -100, 100); lk->set |= seq::Lock::kLevel; break;
+            case 4: lk->pan = (int8_t)clampv((int)lk->pan + dir * (shift ? 1 : 5), -100, 100); lk->set |= seq::Lock::kPan; break;
+            default: break;
+        }
+        refresh(true);
+        return;
+    }
     seq::Step* s = heldStepPtr(ins, seqVoiceSel);
     if (s == nullptr) return;
-    const int dir = delta > 0 ? 1 : -1;
     switch (heldTileFocus)
     {
         case 0: // Velocity: Rest, Ghost, HitStep, Accent
@@ -571,7 +701,24 @@ void App::instrumentAdvanceOne(int slot)
         {
             const seq::Step& s = ins.drum.part[seq::Main].steps[v][st.lastStep];
             if (s.strength() == seq::Rest) continue;
-            hal.synthDrum(v, applyLevel(s.strength() == seq::Accent ? 118 : (s.strength() == seq::HitStep ? 92 : 38), ins.levelDb));
+            // The voice's own Sound page setting (VoiceCfg), plus this step's lock on top of it if
+            // it has one - the same combination the old Drums role's engine applies (Sequencer.cpp),
+            // now reaching this machine's simpler, main-loop-driven trigger path too.
+            const seq::VoiceCfg& vc = ins.drum.voice[v];
+            Hal::SynthOpt opt;
+            opt.tune = vc.tune; opt.decay = vc.decay; opt.tone = vc.tone; opt.pan = (float)vc.pan / 100.0f;
+            float level = (float)vc.level / 100.0f;
+            if (s.hasLock() && s.lock < ins.drum.lockCount)
+            {
+                const seq::Lock& lk = ins.drum.locks[s.lock];
+                if (lk.set & seq::Lock::kTune) opt.tune = (int8_t)(opt.tune + lk.tune);
+                if (lk.set & seq::Lock::kDecay) opt.decay = (int8_t)(opt.decay + lk.decay);
+                if (lk.set & seq::Lock::kTone) opt.tone = (int8_t)(opt.tone + lk.tone);
+                if (lk.set & seq::Lock::kLevel) level *= (100.0f + (float)lk.level) / 100.0f;
+                if (lk.set & seq::Lock::kPan) opt.pan += (float)lk.pan / 100.0f;
+            }
+            opt.level = level < 0.0f ? 0.0f : level;
+            hal.synthDrum(v, applyLevel(s.strength() == seq::Accent ? 118 : (s.strength() == seq::HitStep ? 92 : 38), ins.levelDb), &opt);
         }
         return;
     }

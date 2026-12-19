@@ -40,10 +40,10 @@ void AudioPlaySynth::allNotesOff()
     AudioInterrupts();
 }
 
-void AudioPlaySynth::drum(int voice, int velocity)
+void AudioPlaySynth::drum(int voice, int velocity, const ft::DrumKit::Opt* opt)
 {
     AudioNoInterrupts();
-    if (started) synth.drums.trigger(voice, velocity);
+    if (started) synth.drums.trigger(voice, velocity, opt);
     AudioInterrupts();
 }
 
