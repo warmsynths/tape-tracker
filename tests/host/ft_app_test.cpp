@@ -2457,6 +2457,50 @@ int main()
         std::printf("Mixer, all 8 populated: %d bytes\n", bytes());
         CHECK(bytes() < 8172, "the mixer screen with all 8 slots filled is under the display chip's limit too");
     }
+    {   // Mute is real: Shift + a key silences an instrument outright, on Home and on the Mixer,
+        // and cuts anything already sounding immediately rather than waiting for its next step
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit
+        app.pad(0, true); app.pad(0, false); // a Kick hit on step 1
+        app.key(kB8); // back to Home
+
+        app.setShift(true); app.key(kB1); app.setShift(false); // mute slot 1 from Home
+        CHECK(hal.instrumentStore[0].muted, "Shift + B1 on Home muted the instrument");
+        app.key(kPlay);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
+        CHECK(hal.drumHits == 0, "a muted instrument still advances but doesn't sound");
+        app.key(kStop);
+
+        app.setShift(true); app.key(kB1); app.setShift(false); // unmute it again
+        CHECK(!hal.instrumentStore[0].muted, "Shift + B1 again unmutes it");
+        app.key(kPlay);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
+        CHECK(hal.drumHits == 1 && hal.lastDrum == seq::Kick, "unmuted, it sounds again");
+        app.key(kStop);
+
+        app.key(kMaster); // the mixer
+        CHECK(app.screen() == Screen::InstrumentMix, "Master opens the mixer");
+        app.setShift(true); app.key(kB1); app.setShift(false); // mute from the mixer instead
+        CHECK(hal.instrumentStore[0].muted, "Shift + B1 on the mixer mutes it too");
+
+        // Muting a Chord synth mid-note cuts it immediately, not at its next step
+        app.key(kMaster); // leave the mixer back to Main (pressed a second time)
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB2); app.key(kB2); app.key(kB8); // slot 2: Chord synth
+        app.pad(0, true); app.pad(0, false); // the chord on step 1
+        app.key(kB8);
+        hal.logNoteOns = true;
+        app.key(kPlay);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15)); // the chord is now sounding
+        CHECK(hal.notesOn == 3, "the chord is sounding before it's muted");
+        app.setShift(true); app.key(kB2); app.setShift(false); // mute it mid-note
+        CHECK(hal.notesOn == 0, "muting cuts the chord immediately, not at the next step");
+        app.key(kStop);
+        hal.logNoteOns = false;
+    }
     {   // Mixer: level is real - it scales the velocity of every note or hit as it triggers
         FakeHal hal;
         App app(hal, palette());

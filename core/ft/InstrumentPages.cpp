@@ -155,32 +155,41 @@ void App::drawInstrumentHome(Pen& p) const
         }
 
         const uint32_t m = c.ih[i], d = c.ihD[i], l = c.ihL[i];
-        p.round(x, 44, 92, 342, l, 16);
-        p.dot(x + 22, 66, 12, d);
-        p.textMid(x + 10, 24, 57, n, F14B, c.bg);
-        p.text(x + 40, 57, ins.name, F14B, c.text);
-        machineIcon(p, ins.machine, x + 10, 89, d);
+        p.round(x, 44, 92, 342, ins.muted ? c.panel : l, 16);
+        p.dot(x + 22, 66, 12, ins.muted ? mixColor(c.bg, c.text, 30) : d);
+        p.textMid(x + 10, 24, 57, n, F14B, ins.muted ? c.text : c.bg);
+        p.text(x + 40, 57, ins.name, F14B, ins.muted ? c.dim : c.text);
+        machineIcon(p, ins.machine, x + 10, 89, ins.muted ? c.dim : d);
         p.text(x + 30, 86, seq::Instrument::machineName(ins.machine), F12, c.dim);
-        // a plain fill bar instead of drawing all 32 steps individually - a full per-instrument grid
-        // here would be the exact ~5 KB-for-256-cells trap the round-8 brief warned about for Drums,
-        // multiplied by 8 instruments; the real per-step grid lives on the instrument's own sequencer.
-        const int used = countSteps(ins);
-        p.bar(x + 10, 130, 72, 6, used * 100 / 32, m, mixColor(c.bg, c.text, 10));
-        p.text(x + 10, 166, "steps", F12, c.dim);
-        char usedStr[16]; fmt(usedStr, sizeof usedStr, "%d", used);
-        p.text(x + 10, 182, usedStr, F17B, c.text);
-        p.round(x + 10, 354, 34, 22, mixColor(c.bg, c.text, 8), 11);
-        p.textMid(x + 10, 34, 356, "M", F14B, c.text);
+        if (ins.muted) p.text(x + 10, 166, "Muted", F14B, c.text);
+        else
+        {
+            // a plain fill bar instead of drawing all 32 steps individually - a full per-instrument
+            // grid here would be the exact ~5 KB-for-256-cells trap the round-8 brief warned about
+            // for Drums, multiplied by 8 instruments; the real grid lives on its own sequencer.
+            const int used = countSteps(ins);
+            p.bar(x + 10, 130, 72, 6, used * 100 / 32, m, mixColor(c.bg, c.text, 10));
+            p.text(x + 10, 166, "steps", F12, c.dim);
+            char usedStr[16]; fmt(usedStr, sizeof usedStr, "%d", used);
+            p.text(x + 10, 182, usedStr, F17B, c.text);
+        }
+        p.round(x + 10, 354, 34, 22, ins.muted ? c.text : mixColor(c.bg, c.text, 8), 11);
+        p.textMid(x + 10, 34, 356, "M", F14B, ins.muted ? c.bg : c.text);
         p.round(x + 48, 354, 34, 22, mixColor(c.bg, c.text, 8), 11);
         p.textMid(x + 48, 34, 356, "S", F14B, c.text);
     }
 
     p.text(16, 396, instAllPlaying ? "Playing. Drum kit, Chord synth and Mono synth all run together." : "Stopped. Drum kit, Chord synth and Mono synth are real; Sampler comes next.", F14B, c.text);
-    p.text(16, 418, "Play/Stop play every instrument together. B1 to B8 open one to edit.", F12, c.dim);
+    p.text(16, 418, "Play/Stop play every instrument together. B1 to B8 open one; Shift + a key mutes it.", F12, c.dim);
 
     const char* labels[8];
-    for (int i = 0; i < seq::kInstruments; i++) labels[i] = instrumentAt(i).empty() ? "Empty" : instrumentAt(i).name;
-    p.buttons(labels);
+    uint8_t dimMask = 0;
+    for (int i = 0; i < seq::kInstruments; i++)
+    {
+        labels[i] = instrumentAt(i).empty() ? "Empty" : instrumentAt(i).name;
+        if (instrumentAt(i).muted) dimMask = (uint8_t)(dimMask | (1 << i));
+    }
+    p.buttons(labels, 0, -1, dimMask);
 }
 
 void App::instrumentHomeKey(int k)
@@ -192,6 +201,11 @@ void App::instrumentHomeKey(int k)
     // for tests - but pressing Play again is the only way to stop this on real hardware.
     if (k == kPlay) { if (instAllPlaying) instrumentStopAll(); else instrumentPlayAll(); refresh(true); return; }
     if (k == kStop) { instrumentStopAll(); refresh(true); return; }
+    if (shift)
+    {
+        for (int i = 0; i < seq::kInstruments; i++)
+            if (k == kB1 + i) { instrumentToggleMute(i); return; }
+    }
     for (int i = 0; i < seq::kInstruments; i++)
     {
         if (k != kB1 + i) continue;
@@ -550,6 +564,7 @@ void App::instrumentAdvanceOne(int slot)
     instrumentReleaseOne(slot);
     InstPlayState& st = instPlay[slot];
     st.lastStep = (st.lastStep + 1) % 32;
+    if (ins.muted) return; // still advances in step with everything else - just doesn't sound
     if (ins.machine == seq::Machine::Drum)
     {
         for (int v = 0; v < seq::kVoices; v++)
@@ -770,8 +785,24 @@ void App::instrumentMixKey(int k)
     // same note on instrumentHomeKey about why Play is a real toggle and kStop a harmless synonym.
     if (k == kPlay) { if (instAllPlaying) instrumentStopAll(); else instrumentPlayAll(); refresh(true); return; }
     if (k == kStop) { instrumentStopAll(); refresh(true); return; }
+    if (shift)
+    {
+        for (int i = 0; i < seq::kInstruments; i++)
+            if (k == kB1 + i) { instrumentToggleMute(i); return; }
+    }
     for (int i = 0; i < seq::kInstruments; i++)
         if (k == kB1 + i) { mixFocus = i; refresh(true); return; }
+}
+
+// Shift + a key mutes an instrument (design H1/H2's Mute mode, and M1's "Shift + key: Mute"),
+// immediately silencing anything it has sounding rather than waiting for its next step.
+void App::instrumentToggleMute(int slot)
+{
+    seq::Instrument* ins = instrumentSlot(slot);
+    if (ins == nullptr) return;
+    ins->muted = !ins->muted;
+    if (ins->muted) instrumentReleaseOne(slot);
+    refresh(true);
 }
 
 void App::instrumentMixJog(int delta)
@@ -801,11 +832,11 @@ void App::drawInstrumentMix(Pen& p) const
             continue;
         }
         const uint32_t m = c.ih[i], d = c.ihD[i], l = c.ihL[i];
-        p.round(x, 44, 92, 342, l, 16);
+        p.round(x, 44, 92, 342, ins.muted ? c.panel : l, 16);
         if (i == mixFocus) p.ring(x, 44, 92, 342, c.text);
-        p.dot(x + 22, 66, 12, d);
-        p.textMid(x + 10, 24, 57, n, F14B, c.bg);
-        p.text(x + 40, 57, ins.name, F14B, c.text);
+        p.dot(x + 22, 66, 12, ins.muted ? mixColor(c.bg, c.text, 30) : d);
+        p.textMid(x + 10, 24, 57, n, F14B, ins.muted ? c.text : c.bg);
+        p.text(x + 40, 57, ins.name, F14B, ins.muted ? c.dim : c.text);
 
         const int fh = 168, fill = fh * (24 + ins.levelDb) / 24;
         p.round(x + 14, 92, 14, fh, mixColor(c.bg, c.text, 12), 7);
@@ -824,14 +855,14 @@ void App::drawInstrumentMix(Pen& p) const
         p.text(x + 10, 328, "Dly", F12, c.dim);
         p.round(x + 38, 334, 44, 5, mixColor(c.bg, c.text, 20), 2);
 
-        p.round(x + 10, 356, 34, 22, mixColor(c.bg, c.text, 8), 11);
-        p.textMid(x + 10, 34, 358, "M", F14B, c.text);
+        p.round(x + 10, 356, 34, 22, ins.muted ? c.text : mixColor(c.bg, c.text, 8), 11);
+        p.textMid(x + 10, 34, 358, "M", F14B, ins.muted ? c.bg : c.text);
         p.round(x + 48, 356, 34, 22, mixColor(c.bg, c.text, 8), 11);
         p.textMid(x + 48, 34, 358, "S", F14B, c.text);
     }
     char hint1[80]; fmt(hint1, sizeof hint1, "Instrument %d is in focus. Turn the jog for its level.", mixFocus + 1);
     p.text(16, 396, hint1, F14B, c.text);
-    p.text(16, 418, "B1 to B8 focus an instrument. Pan and sends aren't real yet.", F12, c.dim);
+    p.text(16, 418, "B1 to B8 focus an instrument; Shift + a key mutes it. Pan and sends aren't real yet.", F12, c.dim);
     const char* labels[8];
     for (int i = 0; i < seq::kInstruments; i++) labels[i] = instrumentAt(i).empty() ? "Empty" : instrumentAt(i).name;
     p.buttons(labels, (uint8_t)(1 << mixFocus));

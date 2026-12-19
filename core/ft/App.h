@@ -492,12 +492,13 @@ class App
     void patternBankKey(int k);
     void patternBankPad(int pad, bool down);
     void drawPatternBank(class Pen& p) const;
-    // ---- Mixer (InstrumentPages.cpp, design M1): level is real - it scales the velocity of every
-    // note or hit as it triggers (instrumentAdvanceOne). Pan and the reverb/delay sends are drawn
-    // as the design shows them but aren't wired to real DSP yet, and Mute/Solo (also drawn on Home)
-    // have no real effect yet either - all three need the synth engine to grow per-instrument
-    // routing it doesn't have today, which is its own piece of work, not a Mixer-screen detail.
+    // ---- Mixer (InstrumentPages.cpp, design M1): level and mute are real - level scales the
+    // velocity of every note or hit as it triggers (instrumentAdvanceOne), mute silences it
+    // outright and cuts anything already sounding immediately. Pan and the reverb/delay sends are
+    // drawn as the design shows them but aren't wired to real DSP yet; Solo (drawn on Home too)
+    // has no documented gesture in the design source and no real effect yet either.
     int mixFocus = 0; // which instrument's key is lit / which the jog changes
+    void instrumentToggleMute(int slot); // Shift + a key, on Home and the Mixer
     void instrumentMixKey(int k);
     void instrumentMixJog(int delta);
     void drawInstrumentMix(class Pen& p) const;
