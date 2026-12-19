@@ -157,12 +157,15 @@ void App::key(int k)
         // Within the Instrument Sequencer, Pattern instead always opens the pattern bank (design
         // N1: "Pattern opens this, always") - pressing it again from the bank itself falls through
         // to the ordinary case below, which leaves all the way out to Main.
-        if (current == Screen::InstrumentHome || current == Screen::InstrumentPick || current == Screen::InstrumentSeq) { open(Screen::PatternBank); return; }
+        if (inInstrumentWorld() && current != Screen::PatternBank) { open(Screen::PatternBank); return; }
         if (current == Screen::Main && padsChords && job == Job::None && session.mode() != FourTrackSession::Mode::ChoosingBars) open(Screen::Play); // Pattern again: the Play view
         else if (current != Screen::Main) back();
         else refresh(true);
         return;
     }
+    // Master likewise always opens the Instrument Sequencer's mixer (design M1) - pressed again
+    // from the mixer itself, it falls through to instrumentMixKey, which leaves to Main.
+    if (k == kMaster && inInstrumentWorld() && current != Screen::InstrumentMix) { open(Screen::InstrumentMix); return; }
     if (k == kPlay && shift && job == Job::None && !fwUpdating && current != Screen::NameEntry && current != Screen::Tempo)
     {
         // Shift + Play switches the click (metronome) on or off

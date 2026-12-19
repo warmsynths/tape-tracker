@@ -315,6 +315,7 @@ void App::keyScreen(int k)
         case Screen::InstrumentPick: instrumentPickKey(k); break;
         case Screen::InstrumentSeq: instrumentSeqKey(k); break;
         case Screen::PatternBank: patternBankKey(k); break;
+        case Screen::InstrumentMix: instrumentMixKey(k); break;
         case Screen::SoundAdv: soundAdvKey(k); break;
         case Screen::Load: loadKey(k); break;
         case Screen::Resample: resampleKey(k); break;
@@ -383,6 +384,7 @@ void App::jogScreen(int delta)
 {
     switch (current)
     {
+        case Screen::InstrumentMix: instrumentMixJog(delta); break;
         case Screen::Tempo:
             if (sRow == 0)
             {

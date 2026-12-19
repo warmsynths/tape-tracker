@@ -55,7 +55,8 @@ enum class Screen : uint8_t
     InstrumentHome, // the Instrument Sequencer rebuild's Home screen (design H1/H2), reached for now from Main with Shift + Instr - a staged preview, not yet the real entry point
     InstrumentPick, // choosing a machine for an empty slot (design I1)
     InstrumentSeq,  // one instrument's own sequencer - Drum kit, Chord synth and Mono synth are real (design A1 to A7); Sampler shows a plain placeholder until its stage lands
-    PatternBank     // the pattern bank (design N1/N2) - reached with Pattern from anywhere in the Instrument Sequencer
+    PatternBank,    // the pattern bank (design N1/N2) - reached with Pattern from anywhere in the Instrument Sequencer
+    InstrumentMix   // the mixer (design M1) - reached with Master from anywhere in the Instrument Sequencer
 };
 
 enum class Popup : uint8_t
@@ -476,7 +477,16 @@ class App
     void patternBankKey(int k);
     void patternBankPad(int pad, bool down);
     void drawPatternBank(class Pen& p) const;
-    bool inInstrumentWorld() const { return current == Screen::InstrumentHome || current == Screen::InstrumentPick || current == Screen::InstrumentSeq || current == Screen::PatternBank; }
+    // ---- Mixer (InstrumentPages.cpp, design M1): level is real - it scales the velocity of every
+    // note or hit as it triggers (instrumentAdvanceOne). Pan and the reverb/delay sends are drawn
+    // as the design shows them but aren't wired to real DSP yet, and Mute/Solo (also drawn on Home)
+    // have no real effect yet either - all three need the synth engine to grow per-instrument
+    // routing it doesn't have today, which is its own piece of work, not a Mixer-screen detail.
+    int mixFocus = 0; // which instrument's key is lit / which the jog changes
+    void instrumentMixKey(int k);
+    void instrumentMixJog(int delta);
+    void drawInstrumentMix(class Pen& p) const;
+    bool inInstrumentWorld() const { return current == Screen::InstrumentHome || current == Screen::InstrumentPick || current == Screen::InstrumentSeq || current == Screen::PatternBank || current == Screen::InstrumentMix; }
     // ---- Recording: the ready screen, what is heard while recording, the loop region (RecPages.cpp)
     struct RecUi
     {

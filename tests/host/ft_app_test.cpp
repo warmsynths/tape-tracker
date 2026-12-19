@@ -226,7 +226,8 @@ struct FakeHal : Hal
     void seqStop() override { seqRunning = false; }
     int seqStepNow = 0, seqPhaseNow = 0;
     SeqView seqView() override { SeqView v; v.running = seqRunning; v.part = seq::Main; v.step = (uint8_t)seqStepNow; v.phase = (uint8_t)seqPhaseNow; return v; }
-    void synthDrum(int voice, int) override { drumHits++; lastDrum = voice; }
+    int lastDrumVel = -1;
+    void synthDrum(int voice, int vel) override { drumHits++; lastDrum = voice; lastDrumVel = vel; }
     void synthSetKit(int kit) override { kitSet = kit; }
     float bend = 0, vib = 0;
     void synthMod(float b, float v) override { bend = b; vib = v; }
@@ -2141,14 +2142,18 @@ int main()
         app.enter();
         app.setShift(true); app.key(kInstr); app.setShift(false);
         CHECK(app.screen() == Screen::InstrumentHome, "starts on Home");
-        app.key(kMaster);
-        CHECK(app.screen() == Screen::InstrumentHome, "Master does nothing here, rather than leaving to the old four-track Mixer");
         app.key(kFile);
-        CHECK(app.screen() == Screen::InstrumentHome, "File does nothing here either");
+        CHECK(app.screen() == Screen::InstrumentHome, "File does nothing here, rather than leaving to the old four-track Project screen");
         app.key(kCopy);
         CHECK(app.screen() == Screen::InstrumentHome, "nor does Copy");
         app.key(kDelete);
         CHECK(app.screen() == Screen::InstrumentHome, "nor does Delete");
+        // Master is the one old-world key that now does something here on purpose: it opens the
+        // Instrument Sequencer's own Mixer (design M1), not the old four-track one.
+        app.key(kMaster);
+        CHECK(app.screen() == Screen::InstrumentMix, "Master opens the Instrument Sequencer's own mixer");
+        app.key(kMaster);
+        CHECK(app.screen() == Screen::Main, "Master again, from the mixer itself, leaves all the way out");
     }
     {   // Pattern bank: switching saves the pattern being left and loads the one chosen - a round
         // trip comes back exactly as it was, and the two slots' step data never leaks into each other
@@ -2406,6 +2411,35 @@ int main()
         app.key(kPattern);
         std::printf("Pattern bank: %d bytes\n", bytes());
         CHECK(bytes() < 8172, "the pattern bank screen is under the display chip's limit too");
+
+        app.key(kPattern); // back to Home (Pattern from the bank itself leaves to Main - go via Home instead)
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kMaster);
+        std::printf("Mixer, all 8 populated: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "the mixer screen with all 8 slots filled is under the display chip's limit too");
+    }
+    {   // Mixer: level is real - it scales the velocity of every note or hit as it triggers
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit
+        app.pad(0, true); app.pad(0, false); // a Kick hit on step 1
+        app.key(kB8); // back to Home
+
+        app.key(kMaster);
+        CHECK(app.screen() == Screen::InstrumentMix, "Master opens the mixer");
+        for (int i = 0; i < 12; i++) app.jog(-1); // instrument 1 is already in focus (mixFocus starts at 0): drive its level well down
+        CHECK(hal.instrumentStore[0].levelDb == -12, "the jog actually changed the focused instrument's level");
+        app.key(kB2); // focus slot 2 instead
+        for (int i = 0; i < 3; i++) app.jog(-1);
+        CHECK(hal.instrumentStore[1].levelDb == -3 && hal.instrumentStore[0].levelDb == -12, "B1 to B8 focus which instrument the jog changes - slot 1's level is untouched");
+
+        app.key(kPlay); // Play is global transport, reachable from the mixer itself - no need to leave first
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
+        CHECK(hal.drumHits == 1 && hal.lastDrum == seq::Kick, "the Kick still sounds with the fader pulled down");
+        CHECK(hal.lastDrumVel > 0 && hal.lastDrumVel < 92, "but at a lower velocity than the plain HitStep value (92), because of the fader");
+        app.key(kStop);
     }
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;

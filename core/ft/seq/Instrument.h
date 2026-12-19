@@ -72,6 +72,7 @@ struct Instrument
     Machine machine = Machine::Empty;
     char name[16] = {};
     uint8_t hue = 0; // which of the 8 instrument colours (HK in the design source)
+    int8_t levelDb = 0; // the Mixer's fader (design M1), -24 to 0, applied to every note/hit as it triggers
 
     // Drum kit: the existing 16-voice drum pattern, unchanged.
     Pattern drum;

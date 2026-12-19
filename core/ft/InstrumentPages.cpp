@@ -25,13 +25,13 @@ namespace
 // else in this freestanding/bare-metal codebase relies on (the wasm build even disables it
 // explicitly - see build_wasm.sh's -fno-threadsafe-statics). File-scope statics don't need it.
 const seq::Instrument kEmptyInstrument;
-// A small icon standing in for the design's four machine glyphs - simplified, not pixel-matched.
+// The design's own four machine glyphs (icon() in the .dc.html), pixel for pixel.
 void machineIcon(Pen& p, seq::Machine m, int x, int y, uint32_t col)
 {
     switch (m)
     {
         case seq::Machine::Drum:
-            p.rect(x, y, 6, 6, col); p.rect(x + 8, y, 6, 6, col); p.rect(x, y + 8, 6, 6, col); p.rect(x + 8, y + 8, 6, 6, col);
+            p.rect(x, y, 6, 6, col); p.rect(x + 8, y, 6, 6, col); p.rect(x, y + 7, 6, 6, col); p.rect(x + 8, y + 7, 6, 6, col);
             break;
         case seq::Machine::Chord:
             p.rect(x, y, 14, 3, col); p.rect(x + 2, y + 5, 10, 3, col); p.rect(x, y + 10, 14, 3, col);
@@ -42,7 +42,7 @@ void machineIcon(Pen& p, seq::Machine m, int x, int y, uint32_t col)
         case seq::Machine::Sampler:
         {
             const int h[5] = { 5, 11, 7, 13, 4 };
-            for (int i = 0; i < 5; i++) p.rect(x + i * 3, y + (13 - h[i]) / 2, 2, h[i], col);
+            for (int i = 0; i < 5; i++) p.rect(x + i * 3, y + (14 - h[i]) / 2, 2, h[i], col); // (13 - h) / 2, rounded to nearest like the design's Math.round
             break;
         }
         default: break;
@@ -88,6 +88,17 @@ void buildDiatonicChords(seq::Instrument& ins)
     }
     ins.chordCount = 7;
 }
+
+// The Mixer's fader (design M1): -24 to 0 dB, applied to a step's own velocity as it triggers. A
+// fixed-point table (gain * 128, unity at levelDb 0) rather than powf() - exact, and doesn't pull
+// a libm call into the per-step trigger path for what is only ever one of 25 values.
+int applyLevel(int vel, int levelDb)
+{
+    static const uint8_t kGain128[25] = { 8, 9, 10, 11, 13, 14, 16, 18, 20, 23, 26, 29, 32, 36, 40, 45, 51, 57, 64, 72, 81, 91, 102, 114, 128 };
+    const int i = levelDb < -24 ? 0 : (levelDb > 0 ? 24 : levelDb + 24);
+    const int v = (vel * kGain128[i] + 64) / 128;
+    return v < 1 ? 1 : (v > 127 ? 127 : v); // never fully silent from the fader alone - that's Mute's job
+}
 } // namespace
 
 const seq::Instrument& App::instrumentAt(int slot) const
@@ -129,20 +140,20 @@ void App::drawInstrumentHome(Pen& p) const
         {
             p.round(x, 44, 92, 342, mixColor(c.bg, c.text, 4), 16);
             p.dot(x + 22, 66, 12, mixColor(c.bg, c.text, 20));
-            p.textMid(x + 10, 24, 50, n, F14B, c.text);
-            p.text(x + 40, 50, "Empty", F14B, c.dim);
+            p.textMid(x + 10, 24, 57, n, F14B, c.text);
+            p.text(x + 40, 57, "Empty", F14B, c.dim);
             char press[16]; fmt(press, sizeof press, "Press %s", n);
-            p.text(x + 10, 159, press, F14B, c.text);
-            p.text(x + 10, 179, "to pick a", F12, c.dim);
-            p.text(x + 10, 195, "machine", F12, c.dim);
+            p.text(x + 10, 166, press, F14B, c.text);
+            p.text(x + 10, 186, "to pick a", F12, c.dim);
+            p.text(x + 10, 202, "machine", F12, c.dim);
             continue;
         }
 
         const uint32_t m = c.ih[i], d = c.ihD[i], l = c.ihL[i];
         p.round(x, 44, 92, 342, l, 16);
         p.dot(x + 22, 66, 12, d);
-        p.textMid(x + 10, 24, 50, n, F14B, c.bg);
-        p.text(x + 40, 50, ins.name, F14B, c.text);
+        p.textMid(x + 10, 24, 57, n, F14B, c.bg);
+        p.text(x + 40, 57, ins.name, F14B, c.text);
         machineIcon(p, ins.machine, x + 10, 89, d);
         p.text(x + 30, 86, seq::Instrument::machineName(ins.machine), F12, c.dim);
         // a plain fill bar instead of drawing all 32 steps individually - a full per-instrument grid
@@ -454,13 +465,13 @@ void App::instrumentAdvanceOne(int slot)
         {
             const seq::Step& s = ins.drum.part[seq::Main].steps[v][st.lastStep];
             if (s.strength() == seq::Rest) continue;
-            hal.synthDrum(v, s.strength() == seq::Accent ? 118 : (s.strength() == seq::HitStep ? 92 : 38));
+            hal.synthDrum(v, applyLevel(s.strength() == seq::Accent ? 118 : (s.strength() == seq::HitStep ? 92 : 38), ins.levelDb));
         }
         return;
     }
     const seq::Step& s = ins.lane.part[seq::Main].steps[st.lastStep];
     if (s.strength() == seq::Rest) return;
-    const int vel = s.strength() == seq::Accent ? 118 : (s.strength() == seq::HitStep ? 92 : 38);
+    const int vel = applyLevel(s.strength() == seq::Accent ? 118 : (s.strength() == seq::HitStep ? 92 : 38), ins.levelDb);
     const seq::StepNote& n = ins.lane.part[seq::Main].note[st.lastStep]; // which chord or note this step chose
     if (ins.machine == seq::Machine::Chord && n.value < ins.chordCount)
     {
@@ -595,6 +606,10 @@ void App::patternSwitch(int slot)
 void App::patternBankKey(int k)
 {
     if (k == kB8) { open(Screen::InstrumentHome); return; }
+    // Play/Stop are global transport, reachable from every Instrument Sequencer screen - see the
+    // same note on instrumentHomeKey about why Play is a real toggle and kStop a harmless synonym.
+    if (k == kPlay) { if (instAllPlaying) instrumentStopAll(); else instrumentPlayAll(); refresh(true); return; }
+    if (k == kStop) { instrumentStopAll(); refresh(true); return; }
     refresh(true);
 }
 
@@ -627,5 +642,84 @@ void App::drawPatternBank(Pen& p) const
     p.text(16, 418, "B8 goes back to the instruments.", F12, c.dim);
     const char* labels[8] = { "", "", "", "", "", "", "", "Home" };
     p.buttons(labels);
+}
+
+//--------------------------------------------------------------------------------------------
+// Mixer (design M1): level is real (see applyLevel above); pan and the reverb/delay sends are
+// drawn as the design shows them, fixed at their centre/zero defaults, since the synth has no
+// per-instrument routing for them yet - see the note on mixFocus in App.h.
+
+void App::instrumentMixKey(int k)
+{
+    if (k == kMaster) { back(); return; } // pressed again, from the mixer itself: leave to Main
+    // Play/Stop are global transport, reachable from every Instrument Sequencer screen - see the
+    // same note on instrumentHomeKey about why Play is a real toggle and kStop a harmless synonym.
+    if (k == kPlay) { if (instAllPlaying) instrumentStopAll(); else instrumentPlayAll(); refresh(true); return; }
+    if (k == kStop) { instrumentStopAll(); refresh(true); return; }
+    for (int i = 0; i < seq::kInstruments; i++)
+        if (k == kB1 + i) { mixFocus = i; refresh(true); return; }
+}
+
+void App::instrumentMixJog(int delta)
+{
+    seq::Instrument* ins = instrumentSlot(mixFocus);
+    if (ins == nullptr) return;
+    int db = ins->levelDb + (delta > 0 ? 1 : -1);
+    ins->levelDb = (int8_t)(db < -24 ? -24 : (db > 0 ? 0 : db));
+    refresh(true);
+}
+
+void App::drawInstrumentMix(Pen& p) const
+{
+    const Palette& c = pal;
+    p.text(16, 9, "Mix", F17B, c.text);
+    for (int i = 0; i < seq::kInstruments; i++)
+    {
+        const seq::Instrument& ins = instrumentAt(i);
+        const int x = i * 100 + 4;
+        char n[8]; fmt(n, sizeof n, "%d", i + 1);
+        if (ins.empty())
+        {
+            p.round(x, 44, 92, 342, mixColor(c.bg, c.text, 4), 16);
+            p.dot(x + 22, 66, 12, mixColor(c.bg, c.text, 20));
+            p.textMid(x + 10, 24, 57, n, F14B, c.text);
+            p.text(x + 40, 57, "Empty", F14B, c.dim);
+            continue;
+        }
+        const uint32_t m = c.ih[i], d = c.ihD[i], l = c.ihL[i];
+        p.round(x, 44, 92, 342, l, 16);
+        if (i == mixFocus) p.ring(x, 44, 92, 342, c.text);
+        p.dot(x + 22, 66, 12, d);
+        p.textMid(x + 10, 24, 57, n, F14B, c.bg);
+        p.text(x + 40, 57, ins.name, F14B, c.text);
+
+        const int fh = 168, fill = fh * (24 + ins.levelDb) / 24;
+        p.round(x + 14, 92, 14, fh, mixColor(c.bg, c.text, 12), 7);
+        p.round(x + 14, 92 + fh - fill, 14, fill, d, 7);
+        char db[8]; fmt(db, sizeof db, "%d", ins.levelDb);
+        p.text(x + 44, 92, db, F17B, c.text);
+        p.text(x + 44, 112, "dB", F12, c.dim);
+
+        // Pan and the sends: drawn at their fixed centre/zero defaults - not wired to real DSP yet.
+        p.round(x + 10, 278, 72, 6, mixColor(c.bg, c.text, 20), 3);
+        p.rect(x + 45, 273, 2, 16, c.dim);
+        p.dot(x + 46, 281, 6, d);
+        p.text(x + 10, 290, "centre", F12, c.dim);
+        p.text(x + 10, 310, "Rev", F12, c.dim);
+        p.round(x + 38, 316, 44, 5, mixColor(c.bg, c.text, 20), 2);
+        p.text(x + 10, 328, "Dly", F12, c.dim);
+        p.round(x + 38, 334, 44, 5, mixColor(c.bg, c.text, 20), 2);
+
+        p.round(x + 10, 356, 34, 22, mixColor(c.bg, c.text, 8), 11);
+        p.textMid(x + 10, 34, 358, "M", F14B, c.text);
+        p.round(x + 48, 356, 34, 22, mixColor(c.bg, c.text, 8), 11);
+        p.textMid(x + 48, 34, 358, "S", F14B, c.text);
+    }
+    char hint1[80]; fmt(hint1, sizeof hint1, "Instrument %d is in focus. Turn the jog for its level.", mixFocus + 1);
+    p.text(16, 396, hint1, F14B, c.text);
+    p.text(16, 418, "B1 to B8 focus an instrument. Pan and sends aren't real yet.", F12, c.dim);
+    const char* labels[8];
+    for (int i = 0; i < seq::kInstruments; i++) labels[i] = instrumentAt(i).empty() ? "Empty" : instrumentAt(i).name;
+    p.buttons(labels, (uint8_t)(1 << mixFocus));
 }
 } // namespace ft
