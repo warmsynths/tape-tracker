@@ -461,6 +461,7 @@ class App
     seq::Step* heldStepPtr(seq::Instrument* ins, int voice) const; // the right Step for the held step, by machine
     seq::Step* stepPtrAt(seq::Instrument* ins, int voice, int step) const; // the same, for any step index - heldStepPtr is this at heldStep
     seq::Lock* drumLockFor(seq::Instrument* ins, int voice) const; // the held step's lock, allocating one if it has none yet
+    seq::Lock* drumLockForStep(seq::Instrument* ins, int voice, int step) const; // same, for an arbitrary step (range editing)
     // A range of steps selected on the Trig page (design A8): Shift + a step starts it, Shift +
     // another extends it, Shift + the only selected step lets go. B1 to B5 focus one of the same
     // five Trig tiles the single-step editor uses (heldTileFocus, shared); the jog reads the

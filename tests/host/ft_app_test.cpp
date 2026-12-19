@@ -2439,6 +2439,44 @@ int main()
         hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
         CHECK(hal.lastDrumOpt.tune == 5, "the voice's Tune (+2) and the step's locked Tune (+3) add together to +5");
     }
+    {   // A selected range also works on Drum kit's Sound page (design A2/A5/A8 together): the jog
+        // locks every step in the range to one shared value, and Shift + a key clears that lock
+        // across the whole range, not just the single step the plain A2 gesture covers.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit, voice defaults to Kick
+        app.key(kRight); // Trig -> Sound
+
+        // Give steps 1 and 3 genuinely different locked Tune values first, same discipline the Trig
+        // range test above uses - converged-vs-nudged-independently looks identical if every step
+        // happens to start equal (e.g. all freshly allocated at 0), so this has to start unequal.
+        seq::Pattern& pat = hal.instrumentStore[0].drum;
+        app.pad(0, true); hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35)); app.key(kB1); app.jog(1); app.pad(0, false); // step 1: Tune +1
+        app.pad(2, true); hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35)); app.key(kB1); app.jog(1); app.jog(1); app.jog(1); app.jog(1); app.jog(1); app.pad(2, false); // step 3: Tune +5
+        seq::Step& r1 = pat.part[seq::Main].steps[seq::Kick][0];
+        seq::Step& r3 = pat.part[seq::Main].steps[seq::Kick][2];
+        CHECK(pat.locks[r1.lock].tune == 1 && pat.locks[r3.lock].tune == 5, "before selecting a range, steps 1 and 3's locked Tune genuinely differ");
+
+        app.setShift(true); app.pad(0, true); app.pad(0, false); app.setShift(false); // Shift + step 1
+        app.setShift(true); app.pad(2, true); app.pad(2, false); app.setShift(false); // Shift + step 3: range 1 to 3
+        CHECK(app.screen() == Screen::InstrumentSeq, "selecting a range on the Sound page doesn't navigate anywhere");
+
+        app.key(kB1); app.jog(1); // Tune (tile 0): reads step 1's own +1, nudges it once to +2, converges every step in 1-3 onto it
+        seq::Step& r2 = pat.part[seq::Main].steps[seq::Kick][1];
+        seq::Step& r4 = pat.part[seq::Main].steps[seq::Kick][3];
+        CHECK(r1.hasLock() && r2.hasLock() && r3.hasLock(), "all three steps in the range have a real lock, including step 2, never touched directly");
+        CHECK(!r4.hasLock(), "step 4, outside the range, got nothing");
+        CHECK(pat.locks[r1.lock].tune == 2 && pat.locks[r2.lock].tune == 2 && pat.locks[r3.lock].tune == 2, "every locked step converged to the same +2 Tune (step 1's own value, nudged once), instead of each nudging from its own starting value");
+
+        app.key(kB2); app.jog(-1); // Decay (tile 1): also lock it across the range, to prove clearing Tune leaves Decay alone
+        CHECK((pat.locks[r1.lock].set & seq::Lock::kDecay) != 0 && (pat.locks[r3.lock].set & seq::Lock::kDecay) != 0, "Decay got locked across the range too");
+
+        app.setShift(true); app.key(kB1); app.setShift(false); // Shift + Tune's key: clear Tune's lock across the whole range
+        CHECK((pat.locks[r1.lock].set & seq::Lock::kTune) == 0 && (pat.locks[r2.lock].set & seq::Lock::kTune) == 0 && (pat.locks[r3.lock].set & seq::Lock::kTune) == 0, "Shift + key cleared Tune's lock on every step in the range");
+        CHECK((pat.locks[r1.lock].set & seq::Lock::kDecay) != 0, "and left Decay's lock alone - only the focused field's lock was cleared");
+    }
     {   // Chord synth: each step can hold its own chord, not just chord I everywhere
         FakeHal hal;
         App app(hal, palette());
@@ -2713,6 +2751,13 @@ int main()
         std::printf("Instrument Seq, Drum kit, Sound page, step held: %d bytes\n", bytes());
         CHECK(bytes() < 8172, "the Sound page's held-step lock panel is under the display chip's limit too");
         app.pad(0, false);
+
+        app.setShift(true); app.pad(0, true); app.pad(0, false); app.setShift(false);
+        app.setShift(true); app.pad(2, true); app.pad(2, false); app.setShift(false); // a range on the Sound page too, steps 1 to 3
+        app.key(kB1); app.jog(1); // a real lock on every step, for a true worst case
+        std::printf("Instrument Seq, Drum kit, Sound page, range selected: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "the Sound page's selected-range lock panel is under the display chip's limit too");
+
         app.key(kLeft); // back to Trig, leaving the screen as the next measurement expects it
         app.key(kB8);
 

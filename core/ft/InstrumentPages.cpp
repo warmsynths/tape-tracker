@@ -124,6 +124,33 @@ void sortAscending4(int8_t* v, int n)
     for (int i = 1; i < n; i++) { const int8_t x = v[i]; int j = i - 1; while (j >= 0 && v[j] > x) { v[j + 1] = v[j]; j--; } v[j + 1] = x; }
 }
 
+// A lock's own set/clamp for one of the 5 Sound fields (design A2/A5) - shared by the single held-
+// step editor and the range editor, so both apply the exact same math.
+void lockFieldApply(seq::Lock& lk, int field, int value)
+{
+    switch (field)
+    {
+        case 0: lk.tune = (int8_t)clampv(value, -24, 24); lk.set |= seq::Lock::kTune; break;
+        case 1: lk.decay = (int8_t)clampv(value, -100, 100); lk.set |= seq::Lock::kDecay; break;
+        case 2: lk.tone = (int8_t)clampv(value, -100, 100); lk.set |= seq::Lock::kTone; break;
+        case 3: lk.level = (int8_t)clampv(value, -100, 100); lk.set |= seq::Lock::kLevel; break;
+        case 4: lk.pan = (int8_t)clampv(value, -100, 100); lk.set |= seq::Lock::kPan; break;
+        default: break;
+    }
+}
+int lockFieldGet(const seq::Lock& lk, int field)
+{
+    switch (field)
+    {
+        case 0: return lk.tune;
+        case 1: return lk.decay;
+        case 2: return lk.tone;
+        case 3: return lk.level;
+        case 4: return lk.pan;
+        default: return 0;
+    }
+}
+
 // The same transform the old Chords role already applies to a live-played chord (Chords.cpp's
 // voice() - sortAscending there is file-local, so this is its own small copy against a 4-note
 // stack rather than exposing that function): Open spreads the third up an octave; Drop2 takes the
@@ -476,6 +503,43 @@ void App::drawInstrumentSeq(Pen& p) const
         return;
     }
 
+    if (rangeStart >= 0 && ins.machine == seq::Machine::Drum && seqPage == 1)
+    {
+        // A selected range on the Sound page (design A2/A5/A8 together): same "varies" idea as the
+        // Trig range below, but over each step's Lock rather than its Trig bits - a step with no
+        // lock at all reads as unlocked, same as "-" does for a single held step above.
+        const int lo = rangeStart < rangeEnd ? rangeStart : rangeEnd;
+        const int hi = rangeStart < rangeEnd ? rangeEnd : rangeStart;
+        char hdr[40]; fmt(hdr, sizeof hdr, "Steps %d to %d selected - Sound page", lo + 1, hi + 1);
+        p.text(16, 42, hdr, F12, c.dim);
+        const uint8_t bits[5] = { seq::Lock::kTune, seq::Lock::kDecay, seq::Lock::kTone, seq::Lock::kLevel, seq::Lock::kPan };
+        auto lockAt = [&](int st) -> const seq::Lock* {
+            const seq::Step& s = ins.drum.part[seq::Main].steps[seqVoiceSel][st];
+            return s.hasLock() && s.lock < ins.drum.lockCount ? &ins.drum.locks[s.lock] : nullptr;
+        };
+        char tiles[5][24];
+        for (int f = 0; f < 5; f++)
+        {
+            const seq::Lock* l0 = lockAt(lo);
+            const bool locked0 = l0 != nullptr && (l0->set & bits[f]) != 0;
+            const int v0 = locked0 ? lockFieldGet(*l0, f) : 0;
+            bool varies = false;
+            for (int st = lo + 1; st <= hi && !varies; st++)
+            {
+                const seq::Lock* l = lockAt(st);
+                const bool lockedN = l != nullptr && (l->set & bits[f]) != 0;
+                if (lockedN != locked0 || (lockedN && lockFieldGet(*l, f) != v0)) varies = true;
+            }
+            if (varies) fmt(tiles[f], sizeof tiles[f], "%s: varies", kSoundName[f]);
+            else if (locked0) fmt(tiles[f], sizeof tiles[f], "%s: %+d", kSoundName[f], v0);
+            else fmt(tiles[f], sizeof tiles[f], "%s: -", kSoundName[f]);
+            p.text(16, 300 + f * 20, tiles[f], f == heldTileFocus ? F14B : F12, f == heldTileFocus ? c.text : c.dim);
+        }
+        p.text(16, 418, "B1-B5 focus a lock, jog sets it on every step. Shift + key clears it.", F12, c.dim);
+        const char* labels[8] = { tiles[0], tiles[1], tiles[2], tiles[3], tiles[4], "", "", "" };
+        p.buttons(labels, (uint8_t)(1 << heldTileFocus));
+        return;
+    }
     if (rangeStart >= 0 && seqPage == 0)
     {
         // A selected range (design A8): each tile reads "varies" when the steps in it disagree,
@@ -520,7 +584,7 @@ void App::drawInstrumentSeq(Pen& p) const
         fmt(tiles[3], sizeof tiles[3], "Level: %d%%", vc.level);
         fmt(tiles[4], sizeof tiles[4], "Pan: %+d", vc.pan);
         for (int i = 0; i < 5; i++) p.text(16, 260 + i * 20, tiles[i], i == soundFocus ? F14B : F12, i == soundFocus ? c.text : c.dim);
-        p.text(16, 396, "Up/Down change the voice. Left/Right: Trig page. Hold a step to lock a value.", F12, c.dim);
+        p.text(16, 396, "Up/Down: voice. Left/Right: Trig page. Hold a step, or Shift + two, to lock.", F12, c.dim);
         p.text(16, 418, "Play/Stop play every instrument together. B8 goes back to the instruments.", F12, c.dim);
         const char* labels[8] = { tiles[0], tiles[1], tiles[2], tiles[3], tiles[4], "", "", "Home" };
         p.buttons(labels, (uint8_t)(1 << soundFocus));
@@ -650,15 +714,34 @@ void App::instrumentSeqKey(int k)
         heldTileFocus = 0;
         soundFocus = 0;
         keyFocus = 0;
-        rangeStart = -1; rangeEnd = -1; // a range only exists on the Trig page
+        rangeStart = -1; rangeEnd = -1; // kept simple: a range doesn't carry across a page switch
         if (ins.machine != seq::Machine::Drum) { heldStep = -1; pendingHoldPad = -1; }
         refresh(true);
         return;
     }
     if (rangeStart >= 0)
     {
-        // A selected range (design A8): B1 to B5 focus one of the five Trig tiles, same as a single
-        // held step - instrumentSeqJog then converges every step in the range onto one shared value.
+        // A selected range (design A8): B1 to B5 focus one of the five tiles, same as a single
+        // held step - instrumentSeqJog then converges every step in the range onto one shared
+        // value. On Drum kit's Sound page, Shift + a key clears that lock across the whole range
+        // instead of focusing it, generalising A2's single-step "Shift + key: Clear that lock".
+        if (shift && ins.machine == seq::Machine::Drum && seqPage == 1)
+        {
+            seq::Instrument* mut = instrumentSlot(instSelected);
+            const int lo = rangeStart < rangeEnd ? rangeStart : rangeEnd;
+            const int hi = rangeStart < rangeEnd ? rangeEnd : rangeStart;
+            for (int i = 0; i < 5; i++)
+            {
+                if (k != kB1 + i) continue;
+                for (int st = lo; st <= hi; st++)
+                {
+                    seq::Lock* lk = drumLockForStep(mut, seqVoiceSel, st);
+                    if (lk != nullptr) lk->set &= (uint8_t)~(1u << i);
+                }
+                refresh(true);
+                return;
+            }
+        }
         for (int i = 0; i < 5; i++) if (k == kB1 + i) { heldTileFocus = i; break; }
         refresh(true);
         return;
@@ -733,11 +816,11 @@ seq::Step* App::stepPtrAt(seq::Instrument* ins, int voice, int step) const
 // pattern's shared pool (SeqTypes.h's Lock/lockCount) the first time this step is touched, same as
 // the old Drums role's own sequencer screens already do (SeqPages.cpp's lockFor()) - this is that
 // same, already-tested mechanism, not a new one.
-seq::Lock* App::drumLockFor(seq::Instrument* ins, int voice) const
+seq::Lock* App::drumLockForStep(seq::Instrument* ins, int voice, int step) const
 {
-    if (ins == nullptr || heldStep < 0 || ins->machine != seq::Machine::Drum) return nullptr;
+    if (ins == nullptr || step < 0 || ins->machine != seq::Machine::Drum) return nullptr;
     seq::Pattern& pat = ins->drum;
-    seq::Step& st = pat.part[seq::Main].steps[voice][heldStep];
+    seq::Step& st = pat.part[seq::Main].steps[voice][step];
     if (st.hasLock() && st.lock < pat.lockCount) return &pat.locks[st.lock];
     if (pat.lockCount >= seq::kLocks) return nullptr;
     pat.locks[pat.lockCount] = seq::Lock();
@@ -746,6 +829,10 @@ seq::Lock* App::drumLockFor(seq::Instrument* ins, int voice) const
     return &pat.locks[st.lock];
 }
 
+seq::Lock* App::drumLockFor(seq::Instrument* ins, int voice) const
+{
+    return drumLockForStep(ins, voice, heldStep);
+}
 
 void App::instrumentSeqJog(int delta)
 {
@@ -808,15 +895,8 @@ void App::instrumentSeqJog(int delta)
         // on top of the voice's own value for just this one step.
         seq::Lock* lk = drumLockFor(ins, seqVoiceSel);
         if (lk == nullptr) return;
-        switch (heldTileFocus)
-        {
-            case 0: lk->tune = (int8_t)clampv((int)lk->tune + dir, -24, 24); lk->set |= seq::Lock::kTune; break;
-            case 1: lk->decay = (int8_t)clampv((int)lk->decay + dir * (shift ? 1 : 5), -100, 100); lk->set |= seq::Lock::kDecay; break;
-            case 2: lk->tone = (int8_t)clampv((int)lk->tone + dir * (shift ? 1 : 5), -100, 100); lk->set |= seq::Lock::kTone; break;
-            case 3: lk->level = (int8_t)clampv((int)lk->level + dir * (shift ? 1 : 5), -100, 100); lk->set |= seq::Lock::kLevel; break;
-            case 4: lk->pan = (int8_t)clampv((int)lk->pan + dir * (shift ? 1 : 5), -100, 100); lk->set |= seq::Lock::kPan; break;
-            default: break;
-        }
+        const int step = (heldTileFocus == 0) ? dir : dir * (shift ? 1 : 5);
+        lockFieldApply(*lk, heldTileFocus, lockFieldGet(*lk, heldTileFocus) + step);
         refresh(true);
         return;
     }
@@ -836,6 +916,23 @@ void App::rangeApply(int field, int dir)
     if (ins == nullptr || rangeStart < 0) return;
     const int lo = rangeStart < rangeEnd ? rangeStart : rangeEnd;
     const int hi = rangeStart < rangeEnd ? rangeEnd : rangeStart;
+    if (ins->machine == seq::Machine::Drum && seqPage == 1)
+    {
+        // Drum kit's Sound page (design A2/A8 together): same convergence idea as the Trig case
+        // below, but onto a per-step Lock instead of the step's own bits - allocating one for
+        // every step in the range, same as holding each one individually would.
+        seq::Lock* first = drumLockForStep(ins, seqVoiceSel, lo);
+        if (first == nullptr) return;
+        const int step = (field == 0) ? dir : dir * (shift ? 1 : 5);
+        const int next = lockFieldGet(*first, field) + step;
+        for (int st = lo; st <= hi; st++)
+        {
+            seq::Lock* lk = drumLockForStep(ins, seqVoiceSel, st);
+            if (lk != nullptr) lockFieldApply(*lk, field, next);
+        }
+        refresh(true);
+        return;
+    }
     seq::Step* first = stepPtrAt(ins, seqVoiceSel, lo);
     if (first == nullptr) return;
     const int next = trigFieldNext(field, trigFieldGet(*first, field), dir);
@@ -982,11 +1079,13 @@ void App::instrumentSeqPad(int pad, bool down, int velocity)
     (void)velocity;
     const int step = seq::padToStep(pad);
     if (step < 0) return; // only the step grid does anything here yet
-    if (shift && seqPage == 0)
+    // A range of steps (design A8) works on the Trig page for every machine, and on Drum kit's
+    // Sound page too (design A2's "Shift + key: Clear that lock", generalised to a range of them).
+    if (shift && (seqPage == 0 || (instrumentAt(instSelected).machine == seq::Machine::Drum && seqPage == 1)))
     {
-        // A range of steps (design A8): Shift + a step starts it; Shift + another extends it;
-        // Shift + the only selected step again lets go. Acts on press, like every other Shift +
-        // key gesture - there is no hold/tap distinction to wait and see here.
+        // Shift + a step starts it; Shift + another extends it; Shift + the only selected step
+        // again lets go. Acts on press, like every other Shift + key gesture - there is no
+        // hold/tap distinction to wait and see here.
         if (!down) return;
         heldStep = -1; pendingHoldPad = -1; // a range and a single held step are mutually exclusive
         if (rangeStart == step && rangeEnd == step) { rangeStart = -1; rangeEnd = -1; }
