@@ -431,6 +431,20 @@ class App
     int chordFocus = 0;      // Chord synth sequencer: which of the instrument's chords a pad places (0 to 6)
     int monoDegreeFocus = 0; // Mono synth sequencer: which scale degree a pad places (0 to 7, 7 is the root an octave up)
     int monoOctFocus = 0;    // Mono synth sequencer: the octave shift a pad places along with the degree (-2 to 2)
+    // Holding a step (design A2): the keys and jog switch to that one step's own values instead of
+    // choosing what a pad places. Scoped to the Step fields that already exist for every machine
+    // (SeqTypes.h) - velocity, length, micro timing, condition and ratchet (retrig) - the Trig page
+    // only; Sound/Voicing/Filter/Amp/FX/Mod and the Lock mechanism they'd use (SeqTypes.h's own
+    // Lock/lockCount, already real for Drums) are a later increment, not built here.
+    int heldStep = -1;     // the step currently held on an instrument's own sequencer, or -1
+    int heldTileFocus = 0; // which of the 5 Trig tiles the jog edits while a step is held
+    seq::Step* heldStepPtr(seq::Instrument* ins, int voice) const; // the right Step for the held step, by machine
+    // A quick press toggles a step; a genuine hold (pendingHoldPad still down past the threshold,
+    // caught by instrumentSeqHoldTick from tick()) instead opens it for editing without toggling -
+    // only one pad's hold is tracked at a time, a reasonable simplification for a single-hand gesture.
+    int pendingHoldPad = -1;
+    uint32_t pendingHoldAt = 0;
+    void instrumentSeqHoldTick();
     // All 8 instruments play together, each on its own clock, driven by the main loop (tick()) -
     // not the audio-interrupt engine the old Drums role uses. That's a real step down in timing
     // precision for Drum kit specifically (a few ms of main-loop jitter instead of sample-accurate),
@@ -449,6 +463,7 @@ class App
     void instrumentHomeKey(int k);
     void instrumentPickKey(int k);
     void instrumentSeqKey(int k);
+    void instrumentSeqJog(int delta); // adjusts the held step's focused Trig tile
     void instrumentSeqPad(int pad, bool down, int velocity);
     void instrumentPlayAll();
     void instrumentStopAll();

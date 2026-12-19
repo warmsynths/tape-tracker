@@ -385,6 +385,7 @@ void App::jogScreen(int delta)
     switch (current)
     {
         case Screen::InstrumentMix: instrumentMixJog(delta); break;
+        case Screen::InstrumentSeq: instrumentSeqJog(delta); break;
         case Screen::Tempo:
             if (sRow == 0)
             {

@@ -177,12 +177,15 @@
 
   // ------------------------------------------------------------------------------------------
   // The device: screen scaling, buttons, jog wheel, pads
+  // Same reordering risk as the pads' down() above: sent synchronously once the worklet exists,
+  // so a quick tap's keyup message (release(), always synchronous) can't overtake this one.
   function press(key) {
-    start().then(() => {
+    const go = () => {
       send({ type: 'key', key });
       // the on-screen Shift button is a latch: it counts for one button, then lets go
       if (shiftOn && shiftFromClick) { shiftFromClick = false; setShift(false); }
-    });
+    };
+    if (node) go(); else start().then(go);
   }
   function release(key) { send({ type: 'keyup', key }); }
 
@@ -236,7 +239,11 @@
     const b = document.createElement('button');
     b.className = 'pad';
     b.dataset.pad = i;
-    const down = (e) => { e.preventDefault(); b.classList.add('on'); start().then(() => send({ type: 'pad', pad: i, down: true })); };
+    // Sent synchronously once the worklet exists (true for every press after the very first -
+    // the start overlay already starts it): deferring through start().then() here, while up()
+    // below sends synchronously, let a quick tap's "up" message overtake its own "down" message,
+    // since a promise callback always runs after the synchronous code that follows it.
+    const down = (e) => { e.preventDefault(); b.classList.add('on'); if (node) send({ type: 'pad', pad: i, down: true }); else start().then(() => send({ type: 'pad', pad: i, down: true })); };
     const up = () => { if (b.classList.contains('on')) { b.classList.remove('on'); send({ type: 'pad', pad: i, down: false }); } };
     b.addEventListener('pointerdown', down);
     b.addEventListener('pointerup', up);

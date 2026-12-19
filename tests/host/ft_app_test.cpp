@@ -2241,6 +2241,39 @@ int main()
         CHECK(hal.notesOn == 0, "Stop with nothing sounding is a no-op");
         hal.logNoteOns = false;
     }
+    {   // Holding a step (design A2) opens its own Trig values without toggling it - a plain quick
+        // tap still toggles, exactly as before this feature existed
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit
+        app.pad(0, true); app.pad(0, false); // a quick tap: Kick hit on step 1
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() == seq::HitStep, "a quick tap still toggles");
+
+        app.pad(0, true); // press and keep holding
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35)); // past the 300ms hold threshold
+        CHECK(app.screen() == Screen::InstrumentSeq, "still on the sequencer - holding doesn't navigate");
+        app.jog(1); app.jog(1); // Velocity (tile 0, the default focus): Hit -> Accent
+        app.pad(0, false); // let go of a genuine hold: must not toggle the step off
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() == seq::Accent, "holding let the jog raise it to Accent, and releasing a hold doesn't clear it");
+
+        app.pad(0, true); app.pad(0, false); // a plain tap again, no hold this time
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() == seq::Rest, "a plain tap afterwards still toggles it off");
+
+        app.pad(4, true); app.pad(4, false); // a hit to hold on step 5, so there is something real to edit
+        app.pad(4, true);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35));
+        app.key(kB2); // focus the Length tile
+        app.jog(1); // Full -> 3/4
+        app.key(kB4); // focus the Plays (condition) tile
+        app.jog(-1); // Always wraps back to Not first (the last of 11 conditions)
+        app.pad(4, false);
+        seq::Step& s5 = hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][4];
+        CHECK(s5.length() == 1, "B1 to B5 focus which tile the jog changes - Length moved");
+        CHECK(s5.condition() == seq::NotFirst, "Condition wraps backwards past Always to the last condition");
+        CHECK(s5.strength() == seq::HitStep, "and Velocity (not in focus this time) was left alone");
+    }
     {   // Chord synth: each step can hold its own chord, not just chord I everywhere
         FakeHal hal;
         App app(hal, palette());
@@ -2380,6 +2413,12 @@ int main()
         app.pad(0, true); app.pad(0, false);
         std::printf("Instrument Seq, Drum kit: %d bytes\n", bytes());
         CHECK(bytes() < 8172, "Drum kit's sequencer screen is under the display chip's limit");
+
+        app.pad(0, true);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35)); // a genuine hold, to measure the Trig panel too
+        std::printf("Instrument Seq, Drum kit, step held: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "the held-step Trig panel is under the display chip's limit too");
+        app.pad(0, false);
         app.key(kB8);
 
         app.key(kB2);

@@ -70,6 +70,11 @@ int countSteps(const seq::Instrument& ins)
 // a higher scale degree naturally needs offsets above 11 once its third or fifth wraps past the
 // seventh degree back into the next octave, which this accounts for (`idx / 7` below).
 const char* const kChordLabel[7] = { "I", "ii", "iii", "IV", "V", "vi", "vii" };
+// The Trig page a held step opens onto (design A2): names matching what Drums' own step-detail
+// already uses (SeqPages.cpp) rather than inventing them twice.
+const char* const kCondName[seq::kConds] = { "Always", "Half 1", "Half 2", "Qtr 1", "Qtr 2", "Qtr 3", "Qtr 4", "On fill", "Not fill", "First", "Not first" };
+const char* const kStrengthName[4] = { "Rest", "Ghost", "Hit", "Accent" };
+const char* const kLenName[5] = { "Full", "3/4", "1/2", "1/4", "Choke" };
 void buildDiatonicChords(seq::Instrument& ins)
 {
     const uint8_t* semis = Chords::scaleSemis(ins.scale);
@@ -192,7 +197,7 @@ void App::instrumentHomeKey(int k)
         if (k != kB1 + i) continue;
         instSelected = i;
         if (instrumentAt(i).empty()) { pickFocus = 0; open(Screen::InstrumentPick); }
-        else { seqVoiceSel = seq::Kick; chordFocus = 0; monoDegreeFocus = 0; monoOctFocus = 0; open(Screen::InstrumentSeq); }
+        else { seqVoiceSel = seq::Kick; chordFocus = 0; monoDegreeFocus = 0; monoOctFocus = 0; heldStep = -1; pendingHoldPad = -1; open(Screen::InstrumentSeq); }
         return;
     }
 }
@@ -263,7 +268,7 @@ void App::instrumentPickKey(int k)
         // real to choose per step right away.
         if (ins != nullptr && ins->machine == seq::Machine::Chord) buildDiatonicChords(*ins);
         seqVoiceSel = seq::Kick;
-        chordFocus = 0; monoDegreeFocus = 0; monoOctFocus = 0;
+        chordFocus = 0; monoDegreeFocus = 0; monoOctFocus = 0; heldStep = -1; pendingHoldPad = -1;
         // If playback is already running, this freshly-configured instrument needs to join in with
         // a real clock right away - otherwise it sits with a zero stepMs and floods instrumentTickAll
         // (now - lastStepAt < 0 is never true, so it would "advance" on every single tick forever).
@@ -325,6 +330,27 @@ void App::drawInstrumentSeq(Pen& p) const
         if (on && label) p.textMid(x, kStepW, y + (kStepH - 18) / 2, label, F14B, c.bg);
         else if (!on && step % 4 == 0) { char b[8]; fmt(b, sizeof b, "%d.%d", (step >> 4) + 1, ((step >> 2) & 3) + 1); p.text(x + 6, y + 4, b, F12, c.dim); }
         if (step == playStep) p.rect(x + 10, y + kStepH - 7, kStepW - 20, 3, on ? c.bg : c.text);
+        if (step == heldStep) p.ring(x, y, kStepW, kStepH, c.text);
+    }
+
+    if (heldStep >= 0)
+    {
+        // Holding a step (design A2): the keys and jog switch to that step's own Trig values -
+        // the step grid above is unchanged, only this panel and the keys differ.
+        const seq::Step& hs = ins.machine == seq::Machine::Drum ? ins.drum.part[seq::Main].steps[seqVoiceSel][heldStep] : ins.lane.part[seq::Main].steps[heldStep];
+        char hdr[32]; fmt(hdr, sizeof hdr, "Step %d held - Trig page", heldStep + 1);
+        p.text(16, 42, hdr, F12, c.dim);
+        char tiles[5][24];
+        fmt(tiles[0], sizeof tiles[0], "Velocity: %s", kStrengthName[hs.strength()]);
+        fmt(tiles[1], sizeof tiles[1], "Length: %s", kLenName[hs.length()]);
+        fmt(tiles[2], sizeof tiles[2], "Micro: %+d", hs.micro);
+        fmt(tiles[3], sizeof tiles[3], "Plays: %s", kCondName[hs.condition()]);
+        fmt(tiles[4], sizeof tiles[4], "Retrig: x%d", hs.ratchet());
+        for (int i = 0; i < 5; i++) p.text(16, 300 + i * 20, tiles[i], i == heldTileFocus ? F14B : F12, i == heldTileFocus ? c.text : c.dim);
+        p.text(16, 418, "B1 to B5 focus a value; the jog changes it. Let go to stop editing.", F12, c.dim);
+        const char* labels[8] = { tiles[0], tiles[1], tiles[2], tiles[3], tiles[4], "", "", "" };
+        p.buttons(labels, (uint8_t)(1 << heldTileFocus));
+        return;
     }
 
     if (ins.machine == seq::Machine::Drum)
@@ -332,7 +358,7 @@ void App::drawInstrumentSeq(Pen& p) const
         p.text(16, 42, "Steps 1 to 32 - 2 bars - jog cycles coming later; pads toggle a hit", F12, c.dim);
         char vn[24]; fmt(vn, sizeof vn, "Voice: %s", seqVoiceName(seqVoiceSel));
         p.text(16, 300, vn, F14B, c.text);
-        p.text(16, 320, "Up and Down change the voice.", F12, c.dim);
+        p.text(16, 320, "Up and Down change the voice. Hold a step to edit it.", F12, c.dim);
         char hint1[64]; fmt(hint1, sizeof hint1, "%s in Drums. Pads 1 to 32 toggle a hit for this voice.", seqVoiceName(seqVoiceSel));
         p.text(16, 396, hint1, F14B, c.text);
     }
@@ -343,7 +369,7 @@ void App::drawInstrumentSeq(Pen& p) const
         p.text(16, 42, "Steps 1 to 32 - each can hold its own chord of the key", F12, c.dim);
         char cn[40]; fmt(cn, sizeof cn, "Chord to place: %s (%s)", kChordLabel[cf], kChordJob[cf]);
         p.text(16, 300, cn, F14B, c.text);
-        p.text(16, 320, "Up and Down change which chord a pad places.", F12, c.dim);
+        p.text(16, 320, "Up and Down change which chord a pad places. Hold a step to edit it.", F12, c.dim);
         char hint1[80]; fmt(hint1, sizeof hint1, "Chords. Pads 1 to 32 place %s on that step; press again to remove or replace it.", kChordLabel[cf]);
         p.text(16, 396, hint1, F14B, c.text);
     }
@@ -353,7 +379,7 @@ void App::drawInstrumentSeq(Pen& p) const
         p.text(16, 42, "Steps 1 to 32 - each can hold its own note of the key", F12, c.dim);
         char nv[40]; fmt(nv, sizeof nv, "Note to place: %s, octave %+d", kNoteNames[((previewNote % 12) + 12) % 12], monoOctFocus);
         p.text(16, 300, nv, F14B, c.text);
-        p.text(16, 320, ins.follows >= 0 ? "Following another instrument's key. Up/Down note, Left/Right octave." : "Up and Down change the note; Left and Right the octave.", F12, c.dim);
+        p.text(16, 320, ins.follows >= 0 ? "Following another instrument's key. Up/Down note, Left/Right octave." : "Up and Down change the note; Left and Right the octave. Hold a step to edit it.", F12, c.dim);
         p.text(16, 396, "Mono. Pads 1 to 32 place that note on the step; press again to remove or replace it.", F14B, c.text);
     }
     p.text(16, 418, "Play/Stop play every instrument together. B8 goes back to the instruments.", F12, c.dim);
@@ -374,9 +400,18 @@ void App::instrumentSeqKey(int k)
     // instrument's screen no longer stops it; only pressing Play again, or backing all the way
     // out to Main (App::back()), does. Real Play toggle, not a start-only key - see the same
     // note on instrumentHomeKey about why there's no separate real Stop key reaching here.
-    if (k == kB8) { open(Screen::InstrumentHome); return; }
+    if (k == kB8) { heldStep = -1; pendingHoldPad = -1; open(Screen::InstrumentHome); return; }
     if (k == kPlay) { if (instAllPlaying) instrumentStopAll(); else instrumentPlayAll(); refresh(true); return; }
     if (k == kStop) { instrumentStopAll(); refresh(true); return; }
+    if (heldStep >= 0)
+    {
+        // Holding a step (design A2): B1 to B5 are its five Trig tiles; the jog (instrumentSeqJog)
+        // changes whichever is focused. Up/Down would page through this step's other settings
+        // pages once they exist (A2's own "hold step + Up, Down") - there is only Trig for now.
+        for (int i = 0; i < 5; i++) if (k == kB1 + i) { heldTileFocus = i; break; }
+        refresh(true);
+        return;
+    }
     if (ins.machine == seq::Machine::Drum && (k == kUp || k == kDown))
     {
         int i = 0; for (; i < seq::kVoices; i++) if (seq::kUiOrder[i] == seqVoiceSel) break;
@@ -390,6 +425,62 @@ void App::instrumentSeqKey(int k)
     {
         if (k == kUp || k == kDown) monoDegreeFocus = (monoDegreeFocus + (k == kUp ? 7 : 1)) % 8;
         else if (k == kLeft || k == kRight) monoOctFocus = (monoOctFocus + (k == kRight ? 1 : -1) + 7) % 5 - 2; // wraps -2..2
+    }
+    refresh(true);
+}
+
+// One instrument's own step boundary: see instrumentAdvanceOne for how this is actually used.
+// This overload reads the right Step for the held step, whatever the machine is - Drum kit's steps
+// are per-voice (seqVoiceSel, the voice currently in view), Chord and Mono synth have one lane.
+seq::Step* App::heldStepPtr(seq::Instrument* ins, int voice) const
+{
+    if (ins == nullptr || heldStep < 0) return nullptr;
+    if (ins->machine == seq::Machine::Drum) return &ins->drum.part[seq::Main].steps[voice][heldStep];
+    if (ins->machine == seq::Machine::Chord || ins->machine == seq::Machine::Mono) return &ins->lane.part[seq::Main].steps[heldStep];
+    return nullptr;
+}
+
+
+void App::instrumentSeqJog(int delta)
+{
+    if (heldStep < 0 || delta == 0) return;
+    seq::Instrument* ins = instrumentSlot(instSelected);
+    seq::Step* s = heldStepPtr(ins, seqVoiceSel);
+    if (s == nullptr) return;
+    const int dir = delta > 0 ? 1 : -1;
+    switch (heldTileFocus)
+    {
+        case 0: // Velocity: Rest, Ghost, HitStep, Accent
+        {
+            int v = (int)s->strength() + dir;
+            s->setStrength((seq::Strength)(v < seq::Rest ? seq::Rest : (v > seq::Accent ? seq::Accent : v)));
+            break;
+        }
+        case 1: // Length: 0 to 4
+        {
+            int l = s->length() + dir;
+            s->setLength(l < 0 ? 0 : (l > 4 ? 4 : l));
+            break;
+        }
+        case 2: // Micro timing: -50 to 50, in steps of 5
+        {
+            int m = s->micro + dir * 5;
+            s->micro = (int8_t)(m < -50 ? -50 : (m > 50 ? 50 : m));
+            break;
+        }
+        case 3: // Condition
+        {
+            int v = ((int)s->condition() + dir + seq::kConds) % seq::kConds;
+            s->setCondition((seq::Cond)v);
+            break;
+        }
+        case 4: // Retrig (ratchet): 1 to 4 hits
+        {
+            int r = s->ratchet() + dir;
+            s->setRatchet(r < 1 ? 1 : (r > 4 ? 4 : r));
+            break;
+        }
+        default: break;
     }
     refresh(true);
 }
@@ -509,9 +600,18 @@ void App::instrumentTickAll()
 void App::instrumentSeqPad(int pad, bool down, int velocity)
 {
     (void)velocity;
-    if (!down) return; // a plain press toggles a hit; the design's richer gestures (hold + jog) come later
     const int step = seq::padToStep(pad);
     if (step < 0) return; // only the step grid does anything here yet
+    if (down)
+    {
+        // Don't toggle yet - wait to see whether this turns into a genuine hold
+        // (instrumentSeqHoldTick) or a plain tap (handled below, on release).
+        pendingHoldPad = pad;
+        pendingHoldAt = hal.millis();
+        return;
+    }
+    if (pendingHoldPad == pad) pendingHoldPad = -1;
+    if (heldStep == step) { heldStep = -1; refresh(true); return; } // ending a genuine hold: no toggle
     seq::Instrument* ins = instrumentSlot(instSelected);
     if (ins == nullptr) return;
     if (ins->machine == seq::Machine::Drum)
@@ -531,6 +631,20 @@ void App::instrumentSeqPad(int pad, bool down, int velocity)
         else if (part.note[step].value == want.value && part.note[step].octave == want.octave) s.setStrength(seq::Rest);
         else part.note[step] = want; // already on with something else chosen - retarget it to the focus instead of clearing
     }
+    refresh(true);
+}
+
+// Called every App::tick(): promotes a pad that's been down past the hold threshold into a genuine
+// held step, same spirit as the design's own "hold a step" gesture (A2) - 300ms, a plain, ordinary
+// long-press threshold, not a value taken from anywhere else in this codebase.
+void App::instrumentSeqHoldTick()
+{
+    if (pendingHoldPad < 0 || hal.millis() - pendingHoldAt < 300) return;
+    const int step = seq::padToStep(pendingHoldPad);
+    pendingHoldPad = -1;
+    if (step < 0) return;
+    heldStep = step;
+    heldTileFocus = 0;
     refresh(true);
 }
 

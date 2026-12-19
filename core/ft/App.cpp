@@ -1693,6 +1693,7 @@ void App::tick()
     if (latencyDirty && hal.millis() - latencyDirtyAt > 1500) { latencyDirty = false; latencySave(); loopCfgSave(); }
     seqPoll();
     instrumentTickAll();
+    instrumentSeqHoldTick();
     seqHearPoll();
     readyPoll();
     serviceLights();
