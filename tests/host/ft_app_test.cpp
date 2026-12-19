@@ -2434,7 +2434,7 @@ int main()
         app.pad(0, true); app.pad(0, false); // step 1 gets the root (degree 0, the default focus)
         app.key(kDown); app.key(kDown); app.key(kDown); app.key(kDown); // degree focus to 4, the fifth
         app.pad(1, true); app.pad(1, false); // step 2 gets the fifth
-        app.key(kRight); // octave focus +1
+        app.setShift(true); app.key(kRight); app.setShift(false); // octave focus +1 (Shift + Right - plain Right is now the Key page, same as every other machine)
         app.pad(2, true); app.pad(2, false); // step 3 gets the fifth, an octave up
 
         CHECK(hal.instrumentStore[0].lane.part[seq::Main].note[0].value == 0, "step 1 kept the root");
@@ -2449,6 +2449,55 @@ int main()
         CHECK(hal.lastNote == 55, "the fifth sounds on step 2 - a genuinely different note");
         hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15)); // just past step 3
         CHECK(hal.lastNote == 67, "the same fifth sounds an octave higher on step 3");
+        app.key(kStop);
+        hal.logNoteOns = false;
+    }
+    {   // Chord synth's Key page (design A10's Harmony): the first way to actually set Key/Scale -
+        // they defaulted to C major forever before this, with no way to reach them.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB2); app.key(kB8); // slot 1: Chord synth
+        CHECK(hal.instrumentStore[0].key == 0 && hal.instrumentStore[0].scale == 0, "a fresh instrument starts at C major, same as always");
+
+        app.key(kRight); // Trig -> Key
+        app.jog(1); app.jog(1); // Key (tile 0, the default focus): C -> D
+        app.key(kB2); app.jog(1); // Scale (tile 1): Major -> Minor
+        CHECK(hal.instrumentStore[0].key == 2, "the jog actually moves the Key");
+        CHECK(hal.instrumentStore[0].scale == 1, "and independently the Scale");
+        CHECK(hal.instrumentStore[0].chords[0].tones[1] == 3, "changing Scale rebuilds the chord table - chord I's third is now minor (3 semitones), not major (4)");
+
+        app.key(kLeft); // Key -> Trig
+        app.pad(0, true); app.pad(0, false); // a quick tap on Trig: still places chord I, as always
+        CHECK(hal.instrumentStore[0].lane.part[seq::Main].steps[0].strength() == seq::HitStep, "back on Trig, a tap means what it always did - the page really switched back");
+    }
+    {   // Mono synth's own Key page (design A9): Key, Scale and - for the first time ever - a way
+        // to actually set Follows, which monoNoteFor already reads but nothing could ever reach.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB2); app.key(kB8); // slot 1: Chord synth, key D (so Follow has something real to borrow)
+        app.key(kRight); app.jog(1); app.jog(1); app.key(kLeft); // Key -> D, back to Trig
+        app.key(kB8); // back to Home
+
+        app.key(kB2); app.key(kB3); app.key(kB8); // slot 2: Mono synth
+        CHECK(hal.instrumentStore[1].follows == -1, "a fresh instrument doesn't follow anything - there was never a way to set it before now");
+
+        app.key(kRight); // Trig -> Key
+        app.key(kB3); app.jog(1); // Follows (tile 2): Off -> the first Chord synth it finds (slot 1)
+        CHECK(hal.instrumentStore[1].follows == 0, "the jog actually sets Follows, for the first time");
+        app.jog(-1);
+        CHECK(hal.instrumentStore[1].follows == -1, "and the other direction goes back to Off");
+        app.jog(1);
+
+        app.key(kLeft); // Key -> Trig
+        app.pad(0, true); app.pad(0, false); // the root, on step 1
+        hal.logNoteOns = true;
+        app.key(kPlay);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
+        CHECK(hal.lastNote == 50, "Follow actually changes what sounds - the root borrows the Chord synth's D (48 + 2), not its own C");
         app.key(kStop);
         hal.logNoteOns = false;
     }
@@ -2554,12 +2603,20 @@ int main()
         app.pad(0, true); app.pad(0, false);
         std::printf("Instrument Seq, Chord synth: %d bytes\n", bytes());
         CHECK(bytes() < 8172, "Chord synth's sequencer screen is under the display chip's limit");
+        app.key(kRight);
+        std::printf("Instrument Seq, Chord synth, Key page: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "Chord synth's Key page is under the display chip's limit");
+        app.key(kLeft);
         app.key(kB8);
 
         app.key(kB3); app.key(kB3); app.key(kB8); // slot 3: Mono synth
         app.pad(0, true); app.pad(0, false);
         std::printf("Instrument Seq, Mono synth: %d bytes\n", bytes());
         CHECK(bytes() < 8172, "Mono synth's sequencer screen is under the display chip's limit");
+        app.key(kRight);
+        std::printf("Instrument Seq, Mono synth, Key page: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "Mono synth's Key page is under the display chip's limit");
+        app.key(kLeft);
         app.key(kB8);
 
         // fill every remaining slot too, alternating machines - an all-populated Home is the worst case

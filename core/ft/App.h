@@ -431,6 +431,17 @@ class App
     int chordFocus = 0;      // Chord synth sequencer: which of the instrument's chords a pad places (0 to 6)
     int monoDegreeFocus = 0; // Mono synth sequencer: which scale degree a pad places (0 to 7, 7 is the root an octave up)
     int monoOctFocus = 0;    // Mono synth sequencer: the octave shift a pad places along with the degree (-2 to 2)
+    // Chord synth and Mono synth's Key page (design A9's "the machine's own page"): Key and Scale -
+    // every chord (Chord synth) or note (Mono synth) is drawn from these; Mono synth adds Follows,
+    // which borrows another instrument's Key outright (monoNoteFor) but leaves Scale alone, since
+    // the two are independent (design: "Chord tones still come first on the jog" of a borrowed key,
+    // in whatever scale this instrument is itself set to). Reached the same way as Drum kit's Sound
+    // page - Left/Right, seqPage 1 - except Mono synth's own Left/Right was already spent on octave
+    // shift, moved to Shift + Left/Right here so every machine's plain Left/Right means the same
+    // thing (a real, deliberate change from how it shipped a moment ago, while nothing yet depends
+    // on the old binding).
+    int keyFocus = 0;
+    int nextFollowTarget(int slot, int current, int dir) const; // the next Chord synth slot to follow, or -1 (off)
     // Holding a step (design A2): the keys and jog switch to that one step's own values instead of
     // choosing what a pad places. Scoped to the Step fields that already exist for every machine
     // (SeqTypes.h) - velocity, length, micro timing, condition and ratchet (retrig) - the Trig page.
@@ -440,10 +451,10 @@ class App
     // one step; not held, they edit the current voice's own VoiceCfg. Left/Right switch between the
     // two pages (Up/Down is already spent on Drum kit's own voice selection, unlike the design's
     // generic Up/Down - a known, deliberate deviation until the right-hand pads take over voice
-    // selection, matching the design, in a later pass). Voicing/Filter/Amp/FX/Mod, and Sound for
-    // Chord/Mono/Sampler, are a later increment - those machines have no VoiceCfg-like per-instrument
-    // settings yet, so there is nothing real yet to build a page on.
-    int seqPage = 0;        // 0 Trig, 1 Sound - Drum kit only until more pages exist
+    // selection, matching the design, in a later pass). Voicing/Filter/Amp/FX/Mod, and a Sound page
+    // for Chord/Mono/Sampler, are a later increment - those machines have no VoiceCfg-like
+    // per-instrument setting yet, so there is nothing real yet to build a page on.
+    int seqPage = 0;        // 0 Trig, 1 the machine's second page: Sound (Drum kit) or Key (Chord/Mono synth)
     int heldStep = -1;     // the step currently held on an instrument's own sequencer, or -1
     int heldTileFocus = 0; // which of the current page's 5 tiles the jog edits while a step is held
     int soundFocus = 0;    // which of the Sound page's 5 tiles the jog edits when no step is held

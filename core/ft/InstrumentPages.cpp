@@ -134,6 +134,24 @@ int App::monoNoteFor(const seq::Instrument& ins, int degree, int octaveShift) co
     return 48 + key + semis[d7] + 12 * degOct + 12 * octaveShift; // 48 = C3, a plain bass/lead register
 }
 
+// Cycles through "off" (-1) and every other slot that is a Chord synth (a Mono synth can only
+// follow a Chord synth - monoNoteFor only reads ins.key when f.machine == Machine::Chord). Bounded
+// so an instrument with no Chord synth anywhere else just returns to Off instead of looping forever.
+int App::nextFollowTarget(int slot, int current, int dir) const
+{
+    int v = current;
+    for (int tries = 0; tries < seq::kInstruments + 2; tries++)
+    {
+        v += dir;
+        if (v < -1) v = seq::kInstruments - 1;
+        if (v >= seq::kInstruments) v = -1;
+        if (v == -1) return -1;
+        if (v == slot) continue;
+        if (instrumentAt(v).machine == seq::Machine::Chord) return v;
+    }
+    return -1;
+}
+
 void App::drawInstrumentHome(Pen& p) const
 {
     const Palette& c = pal;
@@ -375,7 +393,7 @@ void App::drawInstrumentSeq(Pen& p) const
         p.buttons(labels, (uint8_t)(1 << heldTileFocus));
         return;
     }
-    if (heldStep >= 0)
+    if (heldStep >= 0 && seqPage == 0)
     {
         // Holding a step (design A2): the keys and jog switch to that step's own Trig values -
         // the step grid above is unchanged, only this panel and the keys differ.
@@ -425,6 +443,22 @@ void App::drawInstrumentSeq(Pen& p) const
         char hint1[64]; fmt(hint1, sizeof hint1, "%s in Drums. Pads 1 to 32 toggle a hit for this voice.", seqVoiceName(seqVoiceSel));
         p.text(16, 396, hint1, F14B, c.text);
     }
+    else if (ins.machine == seq::Machine::Chord && seqPage == 1)
+    {
+        // Key page (design A10's "the machine's own page", Chord synth's Harmony): every chord's
+        // notes come from here - Scale changes the chord table itself (buildDiatonicChords), not
+        // just this page's own display.
+        p.text(16, 42, "The key every chord is drawn from.", F12, c.dim);
+        char tiles[2][24];
+        fmt(tiles[0], sizeof tiles[0], "Key: %s", Chords::keyName(ins.key));
+        fmt(tiles[1], sizeof tiles[1], "Scale: %s", Chords::scaleName(ins.scale));
+        for (int i = 0; i < 2; i++) p.text(16, 260 + i * 20, tiles[i], i == keyFocus ? F14B : F12, i == keyFocus ? c.text : c.dim);
+        p.text(16, 396, "Left/Right: Trig page.", F12, c.dim);
+        p.text(16, 418, "Play/Stop play every instrument together. B8 goes back to the instruments.", F12, c.dim);
+        const char* labels[8] = { tiles[0], tiles[1], "", "", "", "", "", "Home" };
+        p.buttons(labels, (uint8_t)(1 << keyFocus));
+        return;
+    }
     else if (ins.machine == seq::Machine::Chord)
     {
         static const char* const kChordJob[7] = { "Home", "Away", "Home", "Away", "Tension", "Home", "Tension" };
@@ -432,9 +466,27 @@ void App::drawInstrumentSeq(Pen& p) const
         p.text(16, 42, "Steps 1 to 32 - each can hold its own chord of the key", F12, c.dim);
         char cn[40]; fmt(cn, sizeof cn, "Chord to place: %s (%s)", kChordLabel[cf], kChordJob[cf]);
         p.text(16, 300, cn, F14B, c.text);
-        p.text(16, 320, "Up and Down change which chord a pad places. Hold a step to edit it.", F12, c.dim);
+        p.text(16, 320, "Up/Down change which chord a pad places. Left/Right: Key page. Hold a step to edit it.", F12, c.dim);
         char hint1[80]; fmt(hint1, sizeof hint1, "Chords. Pads 1 to 32 place %s on that step; press again to remove or replace it.", kChordLabel[cf]);
         p.text(16, 396, hint1, F14B, c.text);
+    }
+    else if (seqPage == 1)
+    {
+        // Mono synth's own Key page (design A9): Key, Scale and Follows - the first place any of
+        // the three can actually be set; monoNoteFor already reads all of them.
+        p.text(16, 42, "The key and scale every note is drawn from, and what it can follow.", F12, c.dim);
+        char tiles[3][24];
+        fmt(tiles[0], sizeof tiles[0], "Key: %s", Chords::keyName(ins.key));
+        fmt(tiles[1], sizeof tiles[1], "Scale: %s", Chords::scaleName(ins.scale));
+        if (ins.follows >= 0 && ins.follows < seq::kInstruments) fmt(tiles[2], sizeof tiles[2], "Follows: %d %s", ins.follows + 1, instrumentAt(ins.follows).name);
+        else fmt(tiles[2], sizeof tiles[2], "Follows: Off");
+        for (int i = 0; i < 3; i++) p.text(16, 240 + i * 20, tiles[i], i == keyFocus ? F14B : F12, i == keyFocus ? c.text : c.dim);
+        if (ins.follows >= 0) p.text(16, 320, "Key is borrowed from what it follows; Scale still applies here.", F12, c.dim);
+        p.text(16, 396, "Left/Right: Trig page. Shift + Left/Right (on Trig): octave.", F12, c.dim);
+        p.text(16, 418, "Play/Stop play every instrument together. B8 goes back to the instruments.", F12, c.dim);
+        const char* labels[8] = { tiles[0], tiles[1], tiles[2], "", "", "", "", "Home" };
+        p.buttons(labels, (uint8_t)(1 << keyFocus));
+        return;
     }
     else
     {
@@ -442,7 +494,7 @@ void App::drawInstrumentSeq(Pen& p) const
         p.text(16, 42, "Steps 1 to 32 - each can hold its own note of the key", F12, c.dim);
         char nv[40]; fmt(nv, sizeof nv, "Note to place: %s, octave %+d", kNoteNames[((previewNote % 12) + 12) % 12], monoOctFocus);
         p.text(16, 300, nv, F14B, c.text);
-        p.text(16, 320, ins.follows >= 0 ? "Following another instrument's key. Up/Down note, Left/Right octave." : "Up and Down change the note; Left and Right the octave. Hold a step to edit it.", F12, c.dim);
+        p.text(16, 320, ins.follows >= 0 ? "Following another instrument's key. Up/Down note. Left/Right: Key page." : "Up/Down change the note. Left/Right: Key page. Shift + Left/Right: octave.", F12, c.dim);
         p.text(16, 396, "Mono. Pads 1 to 32 place that note on the step; press again to remove or replace it.", F14B, c.text);
     }
     p.text(16, 418, "Play/Stop play every instrument together. B8 goes back to the instruments.", F12, c.dim);
@@ -466,14 +518,26 @@ void App::instrumentSeqKey(int k)
     if (k == kB8) { heldStep = -1; pendingHoldPad = -1; open(Screen::InstrumentHome); return; }
     if (k == kPlay) { if (instAllPlaying) instrumentStopAll(); else instrumentPlayAll(); refresh(true); return; }
     if (k == kStop) { instrumentStopAll(); refresh(true); return; }
+    // Mono synth's own octave shift (unrelated to pages) is Shift + Left/Right now, so every
+    // machine's plain Left/Right means the same thing - see the note on keyFocus in App.h.
+    if (ins.machine == seq::Machine::Mono && shift && (k == kLeft || k == kRight))
+    {
+        monoOctFocus = (monoOctFocus + (k == kRight ? 1 : -1) + 7) % 5 - 2; // wraps -2..2
+        refresh(true);
+        return;
+    }
     // Left/Right switch pages (design A1's own key for this is Up/Down - moved here because Drum
     // kit's Up/Down already picks the voice; see the note on seqPage in App.h). Works whether or
-    // not a step is held, same as the design's "Hold step + Up, Down: page through its settings."
-    if (ins.machine == seq::Machine::Drum && (k == kLeft || k == kRight))
+    // not a step is held, same as the design's "Hold step + Up, Down: page through its settings" -
+    // except on Chord/Mono synth, which have nothing step-specific on their Key page, so a held
+    // step is released rather than carried across (there is nothing there to keep editing).
+    if ((ins.machine == seq::Machine::Drum || ins.machine == seq::Machine::Chord || ins.machine == seq::Machine::Mono) && (k == kLeft || k == kRight))
     {
         seqPage = seqPage == 0 ? 1 : 0;
         heldTileFocus = 0;
         soundFocus = 0;
+        keyFocus = 0;
+        if (ins.machine != seq::Machine::Drum) { heldStep = -1; pendingHoldPad = -1; }
         refresh(true);
         return;
     }
@@ -498,7 +562,7 @@ void App::instrumentSeqKey(int k)
         refresh(true);
         return;
     }
-    if (ins.machine == seq::Machine::Drum && (k == kUp || k == kDown))
+    if (ins.machine == seq::Machine::Drum && seqPage == 0 && (k == kUp || k == kDown))
     {
         int i = 0; for (; i < seq::kVoices; i++) if (seq::kUiOrder[i] == seqVoiceSel) break;
         seqVoiceSel = seq::kUiOrder[(i + (k == kUp ? seq::kVoices - 1 : 1)) % seq::kVoices];
@@ -507,14 +571,21 @@ void App::instrumentSeqKey(int k)
     {
         for (int i = 0; i < 5; i++) if (k == kB1 + i) { soundFocus = i; break; }
     }
-    else if (ins.machine == seq::Machine::Chord && (k == kUp || k == kDown) && ins.chordCount > 0)
+    else if (ins.machine == seq::Machine::Chord && seqPage == 0 && (k == kUp || k == kDown) && ins.chordCount > 0)
     {
         chordFocus = (chordFocus + (k == kUp ? ins.chordCount - 1 : 1)) % ins.chordCount;
     }
-    else if (ins.machine == seq::Machine::Mono)
+    else if (ins.machine == seq::Machine::Chord && seqPage == 1)
     {
-        if (k == kUp || k == kDown) monoDegreeFocus = (monoDegreeFocus + (k == kUp ? 7 : 1)) % 8;
-        else if (k == kLeft || k == kRight) monoOctFocus = (monoOctFocus + (k == kRight ? 1 : -1) + 7) % 5 - 2; // wraps -2..2
+        for (int i = 0; i < 2; i++) if (k == kB1 + i) { keyFocus = i; break; }
+    }
+    else if (ins.machine == seq::Machine::Mono && seqPage == 0 && (k == kUp || k == kDown))
+    {
+        monoDegreeFocus = (monoDegreeFocus + (k == kUp ? 7 : 1)) % 8;
+    }
+    else if (ins.machine == seq::Machine::Mono && seqPage == 1)
+    {
+        for (int i = 0; i < 3; i++) if (k == kB1 + i) { keyFocus = i; break; }
     }
     refresh(true);
 }
@@ -554,11 +625,10 @@ void App::instrumentSeqJog(int delta)
     seq::Instrument* ins = instrumentSlot(instSelected);
     if (ins == nullptr) return;
     const int dir = delta > 0 ? 1 : -1;
-    if (heldStep < 0)
+    if (heldStep < 0 && ins->machine == seq::Machine::Drum && seqPage == 1)
     {
         // Drum kit's Sound page (design A5), no step held: the jog changes the current voice's own
         // pattern-wide setting (VoiceCfg) - what a per-step lock, below, then adds to on top of it.
-        if (ins->machine != seq::Machine::Drum || seqPage != 1) return;
         seq::VoiceCfg& vc = ins->drum.voice[seqVoiceSel];
         switch (soundFocus)
         {
@@ -572,6 +642,28 @@ void App::instrumentSeqJog(int delta)
         refresh(true);
         return;
     }
+    if (ins->machine == seq::Machine::Chord && seqPage == 1)
+    {
+        // Chord synth's Key page (design A10's "the machine's own page"): Key is free (nothing
+        // caches it - it's added at trigger time, InstrumentPages.cpp's instrumentAdvanceOne);
+        // Scale rebuilds the chord table in place, so existing steps keep their chord's scale
+        // degree but now voice the new scale, which is the musically correct thing to do.
+        if (keyFocus == 0) ins->key = (uint8_t)(((int)ins->key + dir + 12) % 12);
+        else if (keyFocus == 1) { ins->scale = (uint8_t)(((int)ins->scale + dir + kScaleCount) % kScaleCount); buildDiatonicChords(*ins); }
+        refresh(true);
+        return;
+    }
+    if (ins->machine == seq::Machine::Mono && seqPage == 1)
+    {
+        // Mono synth's own Key page (design A9): Key and Scale, same as Chord synth's, plus Follows -
+        // monoNoteFor already reads all three; this is simply the first way to ever set them.
+        if (keyFocus == 0) ins->key = (uint8_t)(((int)ins->key + dir + 12) % 12);
+        else if (keyFocus == 1) ins->scale = (uint8_t)(((int)ins->scale + dir + kScaleCount) % kScaleCount);
+        else if (keyFocus == 2) ins->follows = (int8_t)nextFollowTarget(instSelected, ins->follows, dir);
+        refresh(true);
+        return;
+    }
+    if (heldStep < 0) return;
     if (ins->machine == seq::Machine::Drum && seqPage == 1)
     {
         // The held step's own lock (design A2): the same five fields as the Sound page above, added
