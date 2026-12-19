@@ -57,11 +57,13 @@ struct LanePattern
 };
 
 // A chord as Chord synth stores it: up to 4 tones (semitone offsets from the key's root), and the
-// job it plays in the key (drawn as 3 shades of the instrument's colour in the design).
+// job it plays in the key (drawn as 3 shades of the instrument's colour in the design). Signed,
+// not unsigned: a Drop2 voicing (InstrumentPages.cpp's applyVoicing) moves a note below the root,
+// a genuinely negative offset.
 enum class ChordJob : uint8_t { Home, Away, Tension };
 struct ChordDef
 {
-    uint8_t tones[4] = { 0, 0, 0, 0 };
+    int8_t tones[4] = { 0, 0, 0, 0 };
     uint8_t count = 0;
     ChordJob job = ChordJob::Home;
 };
@@ -81,11 +83,13 @@ struct Instrument
     // Chord synth / Mono synth / Sampler: one lane.
     LanePattern lane;
 
-    // Chord synth only.
+    // Chord synth and Mono synth share Key and Scale (design A9/A10's Harmony page) - Mono synth's
+    // own monoNoteFor reads them too, borrowing Key instead when it Follows a Chord synth.
     uint8_t key = 0;   // 0-11, semitone of the key's root
     uint8_t scale = 0; // 0 major, 1 minor, ... (meaning owned by the chord-theory code, not here)
     ChordDef chords[kChordSlots];
     uint8_t chordCount = 0;
+    uint8_t voicing = 0; // Chord synth only - 0 Close, 1 Open, 2 Drop2; see ft::Voicing/Chords::voicingName
 
     // Mono synth only.
     int8_t follows = -1; // index (0 to kInstruments-1) of a Chord synth instrument to follow, or -1
@@ -117,7 +121,7 @@ struct Instrument
         machine = m;
         drum.clear();
         lane.clear();
-        key = 0; scale = 0; chordCount = 0;
+        key = 0; scale = 0; chordCount = 0; voicing = 0;
         for (auto& c : chords) c = ChordDef();
         follows = -1;
         sampleSlot = 255; sliceCount = 8;

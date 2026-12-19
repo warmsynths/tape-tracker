@@ -79,19 +79,41 @@ int clampv(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 // Drum kit's Sound page (design A5): the same five fields as a Lock, named in the page order so
 // the voice-wide value (VoiceCfg) and a step's lock read the same labels either way.
 const char* const kSoundName[5] = { "Tune", "Decay", "Tone", "Level", "Pan" };
+void sortAscending4(int8_t* v, int n)
+{
+    for (int i = 1; i < n; i++) { const int8_t x = v[i]; int j = i - 1; while (j >= 0 && v[j] > x) { v[j + 1] = v[j]; j--; } v[j + 1] = x; }
+}
+
+// The same transform the old Chords role already applies to a live-played chord (Chords.cpp's
+// voice() - sortAscending there is file-local, so this is its own small copy against a 4-note
+// stack rather than exposing that function): Open spreads the third up an octave; Drop2 takes the
+// chord's own fifth down an octave to become its new bass note - genuinely below the root, which
+// is exactly why ChordDef::tones is signed.
+void applyVoicing(int8_t* tones, int count, uint8_t voicing)
+{
+    if (voicing == 1 && count > 2) { tones[1] = (int8_t)(tones[1] + 12); sortAscending4(tones, count); }
+    else if (voicing == 2 && count > 3) { tones[count - 2] = (int8_t)(tones[count - 2] - 12); sortAscending4(tones, count); }
+}
+
+// Builds the key's 7 diatonic chords as full sevenths (root, third, fifth, seventh), not plain
+// triads - matching the old Chords role's own top row (design "the top row is sevenths") and
+// giving Drop2 (below) an actual fourth note to drop. Called again whenever Scale or Voicing
+// changes (instrumentSeqJog), so every step's existing chord choice (just an index, 0 to 6) keeps
+// meaning "the key's ii chord" etc. and simply sounds different afterward - the musically correct
+// way to let a pattern's harmony evolve without re-entering every step.
 void buildDiatonicChords(seq::Instrument& ins)
 {
     const uint8_t* semis = Chords::scaleSemis(ins.scale);
     for (int d = 0; d < 7; d++)
     {
         seq::ChordDef& c = ins.chords[d];
-        c.count = 3;
-        for (int k = 0; k < 3; k++)
+        c.count = 4;
+        for (int k = 0; k < 4; k++)
         {
             const int idx = d + 2 * k;
-            c.tones[k] = (uint8_t)(semis[idx % 7] + 12 * (idx / 7));
+            c.tones[k] = (int8_t)(semis[idx % 7] + 12 * (idx / 7));
         }
-        c.tones[3] = 0;
+        applyVoicing(c.tones, c.count, ins.voicing);
         // The same Home (I, iii, vi) / Away (ii, IV) / Tension (V, vii) split Chords::family() uses.
         c.job = (d == 0 || d == 2 || d == 5) ? seq::ChordJob::Home : (d == 1 || d == 3) ? seq::ChordJob::Away : seq::ChordJob::Tension;
     }
@@ -453,10 +475,25 @@ void App::drawInstrumentSeq(Pen& p) const
         fmt(tiles[0], sizeof tiles[0], "Key: %s", Chords::keyName(ins.key));
         fmt(tiles[1], sizeof tiles[1], "Scale: %s", Chords::scaleName(ins.scale));
         for (int i = 0; i < 2; i++) p.text(16, 260 + i * 20, tiles[i], i == keyFocus ? F14B : F12, i == keyFocus ? c.text : c.dim);
-        p.text(16, 396, "Left/Right: Trig page.", F12, c.dim);
+        p.text(16, 396, "Left: Trig page. Right: Voicing page.", F12, c.dim);
         p.text(16, 418, "Play/Stop play every instrument together. B8 goes back to the instruments.", F12, c.dim);
         const char* labels[8] = { tiles[0], tiles[1], "", "", "", "", "", "Home" };
         p.buttons(labels, (uint8_t)(1 << keyFocus));
+        return;
+    }
+    else if (ins.machine == seq::Machine::Chord && seqPage == 2)
+    {
+        // Voicing page (design A10): Close (plain stacked thirds), Open (the third moved up an
+        // octave) or Drop2 (the fifth dropped an octave to become the new bass note) - the same
+        // real transform the old Chords role already applies to a chord played live, reused here
+        // on the diatonic table instead of reimplemented.
+        p.text(16, 42, "How every chord is spread - every step re-voices at once, nothing to re-enter.", F12, c.dim);
+        char tile[24]; fmt(tile, sizeof tile, "Voicing: %s", Chords::voicingName(ins.voicing));
+        p.text(16, 260, tile, F14B, c.text);
+        p.text(16, 396, "Left: Key page. Right: Trig page.", F12, c.dim);
+        p.text(16, 418, "Play/Stop play every instrument together. B8 goes back to the instruments.", F12, c.dim);
+        const char* labels[8] = { tile, "", "", "", "", "", "", "Home" };
+        p.buttons(labels, 1);
         return;
     }
     else if (ins.machine == seq::Machine::Chord)
@@ -466,7 +503,7 @@ void App::drawInstrumentSeq(Pen& p) const
         p.text(16, 42, "Steps 1 to 32 - each can hold its own chord of the key", F12, c.dim);
         char cn[40]; fmt(cn, sizeof cn, "Chord to place: %s (%s)", kChordLabel[cf], kChordJob[cf]);
         p.text(16, 300, cn, F14B, c.text);
-        p.text(16, 320, "Up/Down change which chord a pad places. Left/Right: Key page. Hold a step to edit it.", F12, c.dim);
+        p.text(16, 320, "Up/Down change which chord a pad places. Left: Voicing page. Right: Key page. Hold a step to edit it.", F12, c.dim);
         char hint1[80]; fmt(hint1, sizeof hint1, "Chords. Pads 1 to 32 place %s on that step; press again to remove or replace it.", kChordLabel[cf]);
         p.text(16, 396, hint1, F14B, c.text);
     }
@@ -533,7 +570,10 @@ void App::instrumentSeqKey(int k)
     // step is released rather than carried across (there is nothing there to keep editing).
     if ((ins.machine == seq::Machine::Drum || ins.machine == seq::Machine::Chord || ins.machine == seq::Machine::Mono) && (k == kLeft || k == kRight))
     {
-        seqPage = seqPage == 0 ? 1 : 0;
+        // Chord synth has three pages (Trig, Key, Voicing - design A10's Harmony and Voicing);
+        // Drum kit and Mono synth have two (Trig and Sound/Key).
+        const int pages = ins.machine == seq::Machine::Chord ? 3 : 2;
+        seqPage = (seqPage + (k == kRight ? 1 : -1) + pages) % pages;
         heldTileFocus = 0;
         soundFocus = 0;
         keyFocus = 0;
@@ -578,6 +618,10 @@ void App::instrumentSeqKey(int k)
     else if (ins.machine == seq::Machine::Chord && seqPage == 1)
     {
         for (int i = 0; i < 2; i++) if (k == kB1 + i) { keyFocus = i; break; }
+    }
+    else if (ins.machine == seq::Machine::Chord && seqPage == 2)
+    {
+        if (k == kB1) keyFocus = 0; // the page's one tile - B1 only, but matches every other page's "focus, then jog" shape
     }
     else if (ins.machine == seq::Machine::Mono && seqPage == 0 && (k == kUp || k == kDown))
     {
@@ -650,6 +694,15 @@ void App::instrumentSeqJog(int delta)
         // degree but now voice the new scale, which is the musically correct thing to do.
         if (keyFocus == 0) ins->key = (uint8_t)(((int)ins->key + dir + 12) % 12);
         else if (keyFocus == 1) { ins->scale = (uint8_t)(((int)ins->scale + dir + kScaleCount) % kScaleCount); buildDiatonicChords(*ins); }
+        refresh(true);
+        return;
+    }
+    if (ins->machine == seq::Machine::Chord && seqPage == 2)
+    {
+        // Voicing page (design A10): Close, Open or Drop2 - rebuilds the chord table the same way
+        // Scale does, so every step's chord re-voices immediately, not just new ones from here on.
+        ins->voicing = (uint8_t)(((int)ins->voicing + dir + kVoicings) % kVoicings);
+        buildDiatonicChords(*ins);
         refresh(true);
         return;
     }

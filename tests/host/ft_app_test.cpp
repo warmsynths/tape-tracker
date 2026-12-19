@@ -2129,9 +2129,9 @@ int main()
         CHECK(hal.instrumentStore[3].chordCount == 7, "a fresh Chord synth already has the key's 7 diatonic chords to choose from");
         {
             const seq::ChordDef& i = hal.instrumentStore[3].chords[0];
-            CHECK(i.count == 3 && i.tones[0] == 0 && i.tones[1] == 4 && i.tones[2] == 7 && i.job == seq::ChordJob::Home, "chord I is a plain major triad on the root");
+            CHECK(i.count == 4 && i.tones[0] == 0 && i.tones[1] == 4 && i.tones[2] == 7 && i.tones[3] == 11 && i.job == seq::ChordJob::Home, "chord I is a major seventh on the root (Cmaj7-shaped), the key's own top-row chord");
             const seq::ChordDef& ii = hal.instrumentStore[3].chords[1];
-            CHECK(ii.count == 3 && ii.tones[0] == 2 && ii.tones[1] == 5 && ii.tones[2] == 9 && ii.job == seq::ChordJob::Away, "chord ii is built from the scale, not copied from chord I");
+            CHECK(ii.count == 4 && ii.tones[0] == 2 && ii.tones[1] == 5 && ii.tones[2] == 9 && ii.tones[3] == 12 && ii.job == seq::ChordJob::Away, "chord ii is built from the scale, not copied from chord I");
         }
         app.pad(0, true); app.pad(0, false);
         CHECK(hal.instrumentStore[3].lane.part[seq::Main].steps[0].strength() == seq::HitStep, "a pad adds the chord to step 1 on a Chord synth");
@@ -2260,15 +2260,15 @@ int main()
         CHECK(hal.notesOn == 0, "nothing sounds until the scheduler actually reaches step 1");
         // 120 BPM (the default) is a 16th note every 125 ms; land just past the first step boundary
         hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
-        CHECK(hal.notesOn == 3, "the major triad on step 1 is sounding (3 notes)");
-        CHECK(hal.noteOnLog.size() >= 3, "the notes were actually triggered, not just left on from note 0");
+        CHECK(hal.notesOn == 4, "chord I's own seventh is sounding on step 1 (4 notes)");
+        CHECK(hal.noteOnLog.size() >= 4, "the notes were actually triggered, not just left on from note 0");
         hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15)); // past step 2, which has nothing on it
         CHECK(hal.notesOn == 0, "the chord lets go once its one step has passed");
         app.key(kStop);
         CHECK(hal.notesOn == 0, "Stop with nothing sounding is a no-op, not an extra note-off");
         app.key(kPlay); // starts over from step 1
         hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
-        CHECK(hal.notesOn == 3, "restarting still finds the chord on step 1");
+        CHECK(hal.notesOn == 4, "restarting still finds the chord on step 1");
         app.key(kStop);
         CHECK(hal.notesOn == 0, "Stop mid-chord releases it instead of leaving it stuck on");
         hal.logNoteOns = false;
@@ -2404,9 +2404,9 @@ int main()
         hal.logNoteOns = true;
         app.key(kPlay);
         hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15)); // just past step 1
-        CHECK(hal.lastNote == 67, "chord I's top note (the fifth) sounds on step 1");
+        CHECK(hal.lastNote == 71, "chord I's top note (the major seventh) sounds on step 1");
         hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15)); // just past step 2
-        CHECK(hal.lastNote == 69, "chord ii's top note sounds on step 2 - a genuinely different chord");
+        CHECK(hal.lastNote == 72, "chord ii's top note sounds on step 2 - a genuinely different chord");
         app.key(kStop);
         hal.logNoteOns = false;
 
@@ -2472,6 +2472,30 @@ int main()
         app.pad(0, true); app.pad(0, false); // a quick tap on Trig: still places chord I, as always
         CHECK(hal.instrumentStore[0].lane.part[seq::Main].steps[0].strength() == seq::HitStep, "back on Trig, a tap means what it always did - the page really switched back");
     }
+    {   // Chord synth's Voicing page (design A10): Close, Open and Drop2 - Drop2 genuinely needs a
+        // signed tones[] (a note moved below the root), which is exactly what the struct now is.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB2); app.key(kB8); // slot 1: Chord synth, C major (the default)
+        const seq::ChordDef& i = hal.instrumentStore[0].chords[0];
+        CHECK(i.count == 4 && i.tones[0] == 0 && i.tones[1] == 4 && i.tones[2] == 7 && i.tones[3] == 11, "Close (the default): a plain stacked seventh, root to top");
+
+        app.key(kRight); app.key(kRight); // Trig -> Key -> Voicing
+        app.jog(1); // Close -> Open
+        CHECK(i.tones[0] == 0 && i.tones[1] == 7 && i.tones[2] == 11 && i.tones[3] == 16, "Open: the third (4) moves up an octave (16) and the chord re-sorts around it");
+
+        app.jog(1); // Open -> Drop2
+        CHECK(i.tones[0] == -5 && i.tones[1] == 0 && i.tones[2] == 4 && i.tones[3] == 11, "Drop2: the fifth (7) drops an octave to -5, genuinely below the root - the whole reason tones[] is signed");
+
+        app.jog(1); // Drop2 -> Close, wrapping
+        CHECK(i.tones[0] == 0 && i.tones[1] == 4 && i.tones[2] == 7 && i.tones[3] == 11, "cycling past Drop2 wraps back to Close");
+
+        app.key(kRight); // Voicing -> Trig
+        app.pad(0, true); app.pad(0, false); // a quick tap on Trig: still works, unaffected by Voicing
+        CHECK(hal.instrumentStore[0].lane.part[seq::Main].steps[0].strength() == seq::HitStep, "Trig still works after cycling through every page");
+    }
     {   // Mono synth's own Key page (design A9): Key, Scale and - for the first time ever - a way
         // to actually set Follows, which monoNoteFor already reads but nothing could ever reach.
         FakeHal hal;
@@ -2520,7 +2544,7 @@ int main()
         // 120 BPM (the default) is a 16th note every 125 ms; land just past the first step boundary
         hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
         CHECK(hal.drumHits == 1 && hal.lastDrum == seq::Kick, "the Drum instrument sounds even though slot 2 is the one selected");
-        CHECK(hal.notesOn == 3, "the Chord instrument's triad sounds at the very same time, not instead of the drum");
+        CHECK(hal.notesOn == 4, "the Chord instrument's seventh sounds at the very same time, not instead of the drum");
         app.key(kStop);
         const int hitsAtStop = hal.drumHits;
         hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
@@ -2606,7 +2630,10 @@ int main()
         app.key(kRight);
         std::printf("Instrument Seq, Chord synth, Key page: %d bytes\n", bytes());
         CHECK(bytes() < 8172, "Chord synth's Key page is under the display chip's limit");
-        app.key(kLeft);
+        app.key(kRight);
+        std::printf("Instrument Seq, Chord synth, Voicing page: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "Chord synth's Voicing page is under the display chip's limit");
+        app.key(kRight); // back to Trig
         app.key(kB8);
 
         app.key(kB3); app.key(kB3); app.key(kB8); // slot 3: Mono synth
@@ -2678,7 +2705,7 @@ int main()
         hal.logNoteOns = true;
         app.key(kPlay);
         hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15)); // the chord is now sounding
-        CHECK(hal.notesOn == 3, "the chord is sounding before it's muted");
+        CHECK(hal.notesOn == 4, "the chord is sounding before it's muted");
         app.setShift(true); app.key(kB2); app.setShift(false); // mute it mid-note
         CHECK(hal.notesOn == 0, "muting cuts the chord immediately, not at the next step");
         app.key(kStop);
