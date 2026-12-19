@@ -1,0 +1,42 @@
+#ifndef FT_SEQ_PATTERNBANK_H_
+#define FT_SEQ_PATTERNBANK_H_
+
+#include "Instrument.h"
+
+// The Instrument Sequencer's pattern bank (design N1-N2): a slot bank where switching changes
+// what every instrument plays at once. Deliberately NOT built from `Instrument`/`Pattern`/
+// `LanePattern` (SeqTypes.h, Instrument.h) - those were sized for Drums' own single, standalone
+// pattern (4 parts, up to 64 steps, full per-voice config and locks), and multiplying that by 8
+// instruments and 32 bank slots would be ~4.8 MB, nowhere near the real firmware's remaining
+// external RAM. `BankTrack` instead holds only what the Instrument Sequencer actually uses today -
+// one 32-step part's worth of step/note data per instrument - at about 2.2 KB per instrument per
+// slot, so the full 32-slot bank the design calls for costs about 560 KB, comfortably within
+// budget. An instrument's identity (machine, name, colour, key, chords, kit, sample) stays on the
+// `Instrument` itself and is not duplicated per pattern - only its step data is pattern-specific,
+// the same way a Digitakt's patterns don't change which machine a track uses.
+namespace ft
+{
+namespace seq
+{
+constexpr int kPatternSlots = 32;
+
+struct BankTrack
+{
+    Step drumSteps[kVoices][32]; // meaningful only while that instrument is a Drum kit
+    Step laneSteps[32];          // meaningful only while that instrument is Chord, Mono or Sampler
+    StepNote laneNote[32];
+    uint8_t bars = 2; // steps / 16, same meaning as PartData::bars and LanePart::bars
+};
+
+struct BankPattern
+{
+    char name[16] = {};
+    uint16_t bpm = 120;
+    uint8_t swing = 50;
+    bool used = false; // false: nothing has ever been saved into this slot
+    BankTrack track[kInstruments];
+};
+} // namespace seq
+} // namespace ft
+
+#endif /* FT_SEQ_PATTERNBANK_H_ */

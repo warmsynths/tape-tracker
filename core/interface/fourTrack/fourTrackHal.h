@@ -42,6 +42,7 @@ class FourTrackHal : public ft::Hal
     ft::SendFxMemory* fxMemory() override;
     ft::seq::Pattern* seqPattern(int slot) override;
     ft::seq::Instrument* instrument(int slot) override;
+    ft::seq::BankPattern* patternBank(int slot) override;
     void seqLock() override;
     void seqUnlock() override;
     void seqSelect(int slot) override;

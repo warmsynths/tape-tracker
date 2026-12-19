@@ -54,7 +54,8 @@ enum class Screen : uint8_t
     Main, Tempo, Editor, Glitch, Master, Input, Project, NameEntry, Settings, Export, Pads, Memory, Mixer, PadSample, Load, Resample, Device, Chords, Sound, SoundAdv, Calibrate, Sets, Play, Fx, Filter, Role, RoleSound, ArmLevel, Seq, SeqStep, SeqLib, SeqInfo, SeqVoice, SeqHuman, SeqMidi, SeqPat, SeqChain, SeqPrint, RecReady, LoopEdit, Harmony,
     InstrumentHome, // the Instrument Sequencer rebuild's Home screen (design H1/H2), reached for now from Main with Shift + Instr - a staged preview, not yet the real entry point
     InstrumentPick, // choosing a machine for an empty slot (design I1)
-    InstrumentSeq   // one instrument's own sequencer - Drum kit and Chord synth are real (design S1/S2); Mono/Sampler show a plain placeholder until their stages land
+    InstrumentSeq,  // one instrument's own sequencer - Drum kit, Chord synth and Mono synth are real (design A1 to A7); Sampler shows a plain placeholder until its stage lands
+    PatternBank     // the pattern bank (design N1/N2) - reached with Pattern from anywhere in the Instrument Sequencer
 };
 
 enum class Popup : uint8_t
@@ -463,6 +464,19 @@ class App
     void drawInstrumentHome(class Pen& p) const;
     void drawInstrumentPick(class Pen& p) const;
     void drawInstrumentSeq(class Pen& p) const;
+    // ---- Pattern bank (InstrumentPages.cpp, design N1/N2): a bank of saved step-data snapshots,
+    // switching all 8 instruments' steps together. An instrument's own identity (machine, name,
+    // colour, key, chords, kit, sample) is not part of a pattern - only step data is. Scoped down
+    // from the full N1-N4 design for this first pass: switching is immediate (no cue-at-the-bar),
+    // there is no copy/paste (N3) or live arranging (N4) yet, and naming a slot isn't wired up.
+    int currentPatternSlot = 0;
+    void patternSaveCurrent(int slot); // copies every instrument's live step data into that slot
+    void patternLoad(int slot);        // copies that slot's step data into every instrument - blank if it was never saved
+    void patternSwitch(int slot);      // saves the slot being left, then loads the one chosen
+    void patternBankKey(int k);
+    void patternBankPad(int pad, bool down);
+    void drawPatternBank(class Pen& p) const;
+    bool inInstrumentWorld() const { return current == Screen::InstrumentHome || current == Screen::InstrumentPick || current == Screen::InstrumentSeq || current == Screen::PatternBank; }
     // ---- Recording: the ready screen, what is heard while recording, the loop region (RecPages.cpp)
     struct RecUi
     {

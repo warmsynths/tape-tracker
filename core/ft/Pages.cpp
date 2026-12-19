@@ -88,7 +88,7 @@ void App::back()
     liveFilter().held = false; // a held filter lets go when its page closes; a latched one stays in
     if (current == Screen::Load) loadStopPreview();
     if (current == Screen::Resample) resampleStopPreview();
-    if (current == Screen::InstrumentHome || current == Screen::InstrumentPick || current == Screen::InstrumentSeq) instrumentStopAll();
+    if (inInstrumentWorld()) instrumentStopAll();
     if (job == Job::Resample) { job = Job::None; rsState = Rs::Ready; }
     if (auditioning)
     {
@@ -314,6 +314,7 @@ void App::keyScreen(int k)
         case Screen::InstrumentHome: instrumentHomeKey(k); break;
         case Screen::InstrumentPick: instrumentPickKey(k); break;
         case Screen::InstrumentSeq: instrumentSeqKey(k); break;
+        case Screen::PatternBank: patternBankKey(k); break;
         case Screen::SoundAdv: soundAdvKey(k); break;
         case Screen::Load: loadKey(k); break;
         case Screen::Resample: resampleKey(k); break;

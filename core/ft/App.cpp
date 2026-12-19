@@ -154,6 +154,10 @@ void App::key(int k)
     {
         actionMenu = false;
         if (moveMode) moveKey(kB8);
+        // Within the Instrument Sequencer, Pattern instead always opens the pattern bank (design
+        // N1: "Pattern opens this, always") - pressing it again from the bank itself falls through
+        // to the ordinary case below, which leaves all the way out to Main.
+        if (current == Screen::InstrumentHome || current == Screen::InstrumentPick || current == Screen::InstrumentSeq) { open(Screen::PatternBank); return; }
         if (current == Screen::Main && padsChords && job == Job::None && session.mode() != FourTrackSession::Mode::ChoosingBars) open(Screen::Play); // Pattern again: the Play view
         else if (current != Screen::Main) back();
         else refresh(true);
@@ -169,15 +173,19 @@ void App::key(int k)
         return;
     }
     if (noteHint[0] != 0) { noteHint[0] = 0; refresh(true); } // a note in the hint line lasts until the next button
-    if ((k == kCopy || k == kDelete) && !onHome() && job == Job::None && !fwUpdating && current != Screen::NameEntry && current != Screen::Tempo)
+    if ((k == kCopy || k == kDelete) && !onHome() && !inInstrumentWorld() && job == Job::None && !fwUpdating && current != Screen::NameEntry && current != Screen::Tempo)
     {
         back();
         key(k);
         return;
     }
-    if (!onHome() && job == Job::None && !fwUpdating && current != Screen::NameEntry && current != Screen::Tempo)
+    if (!onHome() && !inInstrumentWorld() && job == Job::None && !fwUpdating && current != Screen::NameEntry && current != Screen::Tempo)
     {
-        // A button that opens a page also works from another page: go home, then open it
+        // A button that opens a page also works from another page: go home, then open it. The
+        // Instrument Sequencer screens are excluded - they have their own, separate navigation
+        // (Pattern, Instr, Master each always open one of the Instrument Sequencer's own screens
+        // instead), so without this exclusion any of these keys would silently eject out to Main
+        // and open the OLD four-track screen of the same name instead.
         struct Open { int key; Screen page; };
         static const Open pages[] = { { kSampleEdit, Screen::Editor }, { kPerformance, Screen::Glitch }, { kMaster, Screen::Master }, { kFile, Screen::Project },
                                       { kParams, Screen::Mixer }, { kSamplePlay, Screen::PadSample }, { kSampleLoad, Screen::Load }, { kSampleRec, Screen::Resample }, { kConfig, Screen::Device }, { kNote, Screen::Chords }, { kInstr, Screen::Sound }, { kFx1, Screen::Fx }, { kFx2, Screen::Filter } };
@@ -383,6 +391,7 @@ void App::pad(int p, bool down, int velocity)
     if (current == Screen::RecReady && shift && down) { readyToggleHear(p / 12); return; } // Shift + a pad row: hear that track
     if (current == Screen::Seq || current == Screen::SeqStep || current == Screen::SeqVoice) { seqPad(p, down, velocity); return; }
     if (current == Screen::InstrumentSeq) { instrumentSeqPad(p, down, velocity); return; }
+    if (current == Screen::PatternBank) { patternBankPad(p, down); return; }
     if (padsChords && current != Screen::PadSample && selectedRole() != TrackRole::Audio)
     {
         // Bass and Melody follow the chord: Shift + a chord pad picks it without playing it, so it is not recorded into the take

@@ -522,4 +522,110 @@ void App::instrumentSeqPad(int pad, bool down, int velocity)
     }
     refresh(true);
 }
+
+//--------------------------------------------------------------------------------------------
+// Pattern bank (design N1/N2): switching a slot copies step data in and out of the live
+// instruments, so instrumentTickAll/instrumentAdvanceOne and every per-instrument screen above
+// keep reading `ins.drum`/`ins.lane` exactly as they always have - a pattern switch is a pure
+// data copy, not a new code path for playback or editing to go through.
+
+void App::patternSaveCurrent(int slot)
+{
+    seq::BankPattern* bp = hal.patternBank(slot);
+    if (bp == nullptr) return;
+    bp->used = true;
+    for (int i = 0; i < seq::kInstruments; i++)
+    {
+        const seq::Instrument& ins = instrumentAt(i);
+        seq::BankTrack& t = bp->track[i];
+        if (ins.machine == seq::Machine::Drum)
+        {
+            for (int v = 0; v < seq::kVoices; v++)
+                for (int s = 0; s < 32; s++) t.drumSteps[v][s] = ins.drum.part[seq::Main].steps[v][s];
+            t.bars = ins.drum.part[seq::Main].bars;
+        }
+        else if (ins.machine != seq::Machine::Empty)
+        {
+            for (int s = 0; s < 32; s++) { t.laneSteps[s] = ins.lane.part[seq::Main].steps[s]; t.laneNote[s] = ins.lane.part[seq::Main].note[s]; }
+            t.bars = ins.lane.part[seq::Main].bars;
+        }
+    }
+}
+
+// If a step is actually sounding (instPlay[i].noteOn) at the moment a switch lands on its exact
+// step index, the release that follows reads the NEW pattern's note there, not the one that was
+// really triggered - a switch is a deliberate, occasional action, not continuous editing, so this
+// narrow glitch window is accepted rather than engineered around for this first pass.
+void App::patternLoad(int slot)
+{
+    seq::BankPattern* bp = hal.patternBank(slot);
+    const bool used = bp != nullptr && bp->used; // a never-saved slot is a real, empty pattern - it
+                                                  // clears every instrument's steps, not a no-op that
+                                                  // leaves whatever the previous pattern had showing
+    for (int i = 0; i < seq::kInstruments; i++)
+    {
+        seq::Instrument* ins = instrumentSlot(i);
+        if (ins == nullptr) continue;
+        if (ins->machine == seq::Machine::Drum)
+        {
+            for (int v = 0; v < seq::kVoices; v++)
+                for (int s = 0; s < 32; s++) ins->drum.part[seq::Main].steps[v][s] = used ? bp->track[i].drumSteps[v][s] : seq::Step();
+            ins->drum.part[seq::Main].bars = used ? bp->track[i].bars : 2;
+        }
+        else if (ins->machine != seq::Machine::Empty)
+        {
+            for (int s = 0; s < 32; s++)
+            {
+                ins->lane.part[seq::Main].steps[s] = used ? bp->track[i].laneSteps[s] : seq::Step();
+                ins->lane.part[seq::Main].note[s] = used ? bp->track[i].laneNote[s] : seq::StepNote();
+            }
+            ins->lane.part[seq::Main].bars = used ? bp->track[i].bars : 2;
+        }
+    }
+}
+
+void App::patternSwitch(int slot)
+{
+    if (slot < 0 || slot >= seq::kPatternSlots || slot == currentPatternSlot) return;
+    patternSaveCurrent(currentPatternSlot); // what's being left saves first, same as N1/N2 describe
+    currentPatternSlot = slot;
+    patternLoad(slot); // a never-saved slot loads as genuinely empty, not whatever was just playing
+}
+
+void App::patternBankKey(int k)
+{
+    if (k == kB8) { open(Screen::InstrumentHome); return; }
+    refresh(true);
+}
+
+void App::patternBankPad(int pad, bool down)
+{
+    if (!down) return;
+    const int slot = seq::padToStep(pad); // the left hand's 32 pads map onto the 32 slots directly
+    if (slot < 0 || slot >= seq::kPatternSlots) return;
+    patternSwitch(slot);
+    refresh(true);
+}
+
+void App::drawPatternBank(Pen& p) const
+{
+    const Palette& c = pal;
+    p.text(16, 9, "Patterns", F17B, c.text);
+    p.text(16, 42, "Switching saves the pattern you're leaving, then loads the one you pick.", F12, c.dim);
+    for (int slot = 0; slot < seq::kPatternSlots; slot++)
+    {
+        const int col = slot & 7, row = slot >> 3, x = stepX(col), y = kStepY0 + row * (kStepH + 6);
+        const bool here = slot == currentPatternSlot;
+        const seq::BankPattern* bp = hal.patternBank(slot);
+        const bool used = bp != nullptr && bp->used;
+        p.round(x, y, kStepW, kStepH, here ? c.text : (used ? mixColor(c.bg, c.text, 16) : c.panel), 12);
+        char label[8]; fmt(label, sizeof label, "%d", slot + 1);
+        p.textMid(x, kStepW, y + (kStepH - 18) / 2, label, F14B, here ? c.bg : c.text);
+    }
+    char hint1[64]; fmt(hint1, sizeof hint1, "Pattern %d is current. Press a pad to switch to it.", currentPatternSlot + 1);
+    p.text(16, 396, hint1, F14B, c.text);
+    p.text(16, 418, "B8 goes back to the instruments.", F12, c.dim);
+    const char* labels[8] = { "", "", "", "", "", "", "", "Home" };
+    p.buttons(labels);
+}
 } // namespace ft

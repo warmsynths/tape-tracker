@@ -449,6 +449,8 @@ class EmuHal : public Hal
     bool seqInit = false;
     seq::Instrument instrumentStore[seq::kInstruments];
     seq::Instrument* instrument(int slot) override { return slot >= 0 && slot < seq::kInstruments ? &instrumentStore[slot] : nullptr; }
+    seq::BankPattern patternBankStore[seq::kPatternSlots];
+    seq::BankPattern* patternBank(int slot) override { return slot >= 0 && slot < seq::kPatternSlots ? &patternBankStore[slot] : nullptr; }
     void seqPrep() { if (seqInit) return; seqInit = true; for (auto& p : seqStore) p.clear(); synth.setSequencerPattern(&seqStore[0]); }
     seq::Pattern* seqPattern(int slot) override { seqPrep(); return slot >= 0 && slot < seq::kSlots ? &seqStore[slot] : nullptr; }
     void seqSelect(int slot) override { seqPrep(); if (slot >= 0 && slot < seq::kSlots) synth.sequencer.queuePattern(&seqStore[slot]); }

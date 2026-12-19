@@ -214,6 +214,11 @@ struct FakeHal : Hal
     seq::Pattern* seqPattern(int slot) override { if (!seqInit) { seqInit = true; for (auto& q : seqStore) q.clear(); } return slot >= 0 && slot < seq::kSlots ? &seqStore[slot] : nullptr; }
     seq::Instrument instrumentStore[seq::kInstruments];
     seq::Instrument* instrument(int slot) override { return slot >= 0 && slot < seq::kInstruments ? &instrumentStore[slot] : nullptr; }
+    // Heap-backed, not an inline array like instrumentStore just above: at ~560 KB for the full 32
+    // slots, an inline member here would add that to every single FakeHal declared in this file's
+    // many sequential test blocks, which blew the stack (a real segfault caught while building this).
+    std::vector<seq::BankPattern> patternBankStore{ seq::kPatternSlots };
+    seq::BankPattern* patternBank(int slot) override { return slot >= 0 && slot < seq::kPatternSlots ? &patternBankStore[slot] : nullptr; }
     void seqSelect(int slot) override { seqSel = slot; seqLoaded = slot; }
     seq::Pattern* externalPattern = nullptr;
     void seqUseExternal(seq::Pattern* pat) override { externalPattern = pat; }
@@ -2123,8 +2128,54 @@ int main()
         app.pad(0, true); app.pad(0, false);
         CHECK(hal.instrumentStore[3].lane.part[seq::Main].steps[0].strength() == seq::HitStep, "a pad adds the chord to step 1 on a Chord synth");
         app.key(kB8);
-        app.key(kPattern); // the universal "leave a page" key still gets all the way back to Main
-        CHECK(app.screen() == Screen::Main, "Pattern still leaves the Instrument Sequencer preview entirely");
+        app.key(kPattern); // Pattern now opens the pattern bank from anywhere in the Instrument Sequencer
+        CHECK(app.screen() == Screen::PatternBank, "Pattern opens the pattern bank, not Main, from inside the Instrument Sequencer");
+        app.key(kPattern); // pressed again, from the bank itself, it's the universal "leave a page" key
+        CHECK(app.screen() == Screen::Main, "Pattern a second time still gets all the way back to Main");
+    }
+    {   // The Instrument Sequencer's own navigation isn't hijacked by the old four-track screens'
+        // keys - before this fix, any of these would silently eject to Main and open the OLD
+        // screen of the same name instead of doing nothing here.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        CHECK(app.screen() == Screen::InstrumentHome, "starts on Home");
+        app.key(kMaster);
+        CHECK(app.screen() == Screen::InstrumentHome, "Master does nothing here, rather than leaving to the old four-track Mixer");
+        app.key(kFile);
+        CHECK(app.screen() == Screen::InstrumentHome, "File does nothing here either");
+        app.key(kCopy);
+        CHECK(app.screen() == Screen::InstrumentHome, "nor does Copy");
+        app.key(kDelete);
+        CHECK(app.screen() == Screen::InstrumentHome, "nor does Delete");
+    }
+    {   // Pattern bank: switching saves the pattern being left and loads the one chosen - a round
+        // trip comes back exactly as it was, and the two slots' step data never leaks into each other
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit
+        app.pad(0, true); app.pad(0, false); // a Kick hit on step 1, in pattern 1 (the default current slot)
+        app.key(kB8); // back to Home
+
+        app.key(kPattern); // open the pattern bank
+        CHECK(app.screen() == Screen::PatternBank, "Pattern opens the bank from Home");
+        app.pad(1, true); app.pad(1, false); // switch to slot 2 (an empty, never-saved slot)
+        CHECK(app.screen() == Screen::PatternBank, "switching a pattern doesn't navigate away");
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() == seq::Rest, "slot 2 is empty: the instrument's steps are cleared");
+        CHECK(hal.patternBankStore[0].used && hal.patternBankStore[0].track[0].drumSteps[seq::Kick][0].strength() == seq::HitStep, "slot 1 was saved on the way out, with its Kick hit intact");
+
+        app.key(kB8); app.key(kB1); // the instrument's own sequencer again (still Drum kit; slot 2 is current)
+        app.pad(4, true); app.pad(4, false); // a different step this time, under slot 2
+        app.key(kB8); app.key(kPattern); // back to the bank
+        app.pad(0, true); app.pad(0, false); // switch back to slot 1
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() == seq::HitStep, "slot 1's own Kick hit on step 1 came back");
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][4].strength() == seq::Rest, "slot 2's step didn't leak into slot 1");
+        app.pad(1, true); app.pad(1, false); // back to slot 2
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][4].strength() == seq::HitStep, "slot 2's own step came back too");
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() == seq::Rest, "and slot 1's step didn't leak into slot 2");
     }
     {   // Instrument Sequencer Stage 3: Play/Stop actually sounds the instrument being viewed
         FakeHal hal;
@@ -2351,6 +2402,10 @@ int main()
         }
         std::printf("Instrument Home, all 8 populated: %d bytes\n", bytes());
         CHECK(bytes() < 8172, "Instrument Home with all 8 slots filled is under the display chip's limit");
+
+        app.key(kPattern);
+        std::printf("Pattern bank: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "the pattern bank screen is under the display chip's limit too");
     }
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;

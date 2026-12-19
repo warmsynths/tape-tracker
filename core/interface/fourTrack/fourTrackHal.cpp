@@ -173,6 +173,22 @@ ft::seq::Instrument* FourTrackHal::instrument(int slot)
     ft::seq::Instrument* p = instrumentPrepare();
     return slot >= 0 && slot < ft::seq::kInstruments ? &p[slot] : nullptr;
 }
+
+// The pattern bank (seq/PatternBank.h): same external-RAM, lazily-constructed-once storage as the
+// instrument slots just above - about 560 KB for the full 32 slots, well within what remains.
+__NOINIT(EXTERNAL_RAM) static uint8_t patternBankStoreRaw[sizeof(ft::seq::BankPattern) * ft::seq::kPatternSlots] __attribute__((aligned(4)));
+static bool patternBankReady = false;
+static ft::seq::BankPattern* patternBankPrepare()
+{
+    ft::seq::BankPattern* p = reinterpret_cast<ft::seq::BankPattern*>(patternBankStoreRaw);
+    if (!patternBankReady) { patternBankReady = true; for (int i = 0; i < ft::seq::kPatternSlots; i++) new (&p[i]) ft::seq::BankPattern(); }
+    return p;
+}
+ft::seq::BankPattern* FourTrackHal::patternBank(int slot)
+{
+    ft::seq::BankPattern* p = patternBankPrepare();
+    return slot >= 0 && slot < ft::seq::kPatternSlots ? &p[slot] : nullptr;
+}
 void FourTrackHal::seqLock() { AudioNoInterrupts(); }
 void FourTrackHal::seqUnlock() { AudioInterrupts(); }
 void FourTrackHal::seqSelect(int slot) { seqPrepare(); engine.getSynthPlayer()->seqSelect(slot); }
