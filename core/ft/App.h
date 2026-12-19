@@ -484,11 +484,17 @@ class App
     // switching all 8 instruments' steps together. An instrument's own identity (machine, name,
     // colour, key, chords, kit, sample) is not part of a pattern - only step data is. Scoped down
     // from the full N1-N4 design for this first pass: switching is immediate (no cue-at-the-bar),
-    // there is no copy/paste (N3) or live arranging (N4) yet, and naming a slot isn't wired up.
+    // live arranging (N4) doesn't exist, and naming a slot isn't wired up. Copy/paste (N3) is real,
+    // including its "the one place the screen asks twice" overwrite confirmation - just without
+    // the design's Shift + Delete undo afterwards, which would need its own ~18 KB scratch slot of
+    // Hal-backed storage for one pattern's worth of undo history; not worth it for a first pass.
     int currentPatternSlot = 0;
+    int patternCopySource = -1;  // a slot copied, waiting for a destination pad
+    int patternPasteConfirm = -1; // a destination that already has steps - needs a second press to overwrite it
     void patternSaveCurrent(int slot); // copies every instrument's live step data into that slot
     void patternLoad(int slot);        // copies that slot's step data into every instrument - blank if it was never saved
     void patternSwitch(int slot);      // saves the slot being left, then loads the one chosen
+    void patternPaste(int src, int dst); // overwrites dst's saved data with src's, live-reloading dst if it's the current slot
     void patternBankKey(int k);
     void patternBankPad(int pad, bool down);
     void drawPatternBank(class Pen& p) const;

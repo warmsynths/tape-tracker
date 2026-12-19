@@ -2182,6 +2182,50 @@ int main()
         CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][4].strength() == seq::HitStep, "slot 2's own step came back too");
         CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() == seq::Rest, "and slot 1's step didn't leak into slot 2");
     }
+    {   // Pattern bank copy/paste (design N3): pasting an empty destination is immediate, pasting
+        // over one that already has steps needs a second press, and "any other key: Cancel" backs
+        // the whole gesture out once that second press has been asked for.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit
+        app.pad(0, true); app.pad(0, false); // a Kick hit on step 1, in pattern 1
+        app.key(kB8); // back to Home
+
+        app.key(kPattern); // open the pattern bank, pattern 1 (slot 0) is current and has the Kick hit
+        app.key(kCopy); // start copying pattern 1
+        app.pad(1, true); app.pad(1, false); // paste into slot 2, which has never been used
+        CHECK(hal.patternBankStore[1].used && hal.patternBankStore[1].track[0].drumSteps[seq::Kick][0].strength() == seq::HitStep, "an empty destination pastes immediately");
+        app.pad(5, true); app.pad(5, false); // the copy already ended; this is an ordinary switch to slot 6
+        CHECK(app.screen() == Screen::PatternBank && !hal.patternBankStore[5].used, "copying only lasts for the one paste - switching into a never-used slot afterward doesn't paste into it");
+        app.pad(0, true); app.pad(0, false); // back to slot 1 (still has the Kick hit)
+
+        app.key(kCopy); // copy slot 1 again
+        app.pad(1, true); app.pad(1, false); // slot 2 already has steps now - first press only warns
+        CHECK(hal.patternBankStore[1].track[0].drumSteps[seq::Kick][4].strength() == seq::Rest, "pasting over a used slot doesn't happen on the first press");
+        app.pad(3, true); app.pad(3, false); // a different pad than the one being confirmed - the design's "any other key: Cancel"
+        CHECK(!hal.patternBankStore[3].used, "the cancel doesn't paste into the other pad either");
+        app.pad(3, true); app.pad(3, false); // the same pad again, now that the whole gesture is off
+        CHECK(app.screen() == Screen::PatternBank && !hal.patternBankStore[3].used, "cancelling fully cleared it - this is just an ordinary switch now");
+        app.pad(0, true); app.pad(0, false); // back to slot 1
+
+        app.key(kCopy); // copy slot 1 a third time
+        app.pad(1, true); app.pad(1, false); // slot 2 again - first press, warns
+        app.pad(1, true); app.pad(1, false); // the exact same pad again - confirms the overwrite
+        CHECK(hal.patternBankStore[1].track[0].drumSteps[seq::Kick][0].strength() == seq::HitStep, "confirming overwrites slot 2 with slot 1's steps");
+
+        app.key(kB8); app.key(kB1); // back to Home, then slot 1's own sequencer (already Drum kit, so this opens it directly)
+        app.pad(6, true); app.pad(6, false); // a hit on step 7, not yet saved into the bank
+        app.key(kB8); app.key(kPattern); // back to the bank; slot 1 is still current
+
+        app.key(kCopy); // copy slot 1, which would pick up its live, not-yet-saved step 7
+        app.pad(0, true); app.pad(0, false); // tapping the copied slot itself again cancels the copy
+        CHECK(hal.patternBankStore[0].track[0].drumSteps[seq::Kick][6].strength() == seq::Rest, "cancelling never ran the copy - step 7 was never actually saved into the bank");
+        app.key(kCopy); app.key(kCopy); // start copying, then cancel with the key itself
+        app.pad(7, true); app.pad(7, false); // an ordinary switch now, not a leftover paste
+        CHECK(!hal.patternBankStore[7].used, "Copy pressed twice cancels before any pad is touched");
+    }
     {   // Instrument Sequencer Stage 3: Play/Stop actually sounds the instrument being viewed
         FakeHal hal;
         App app(hal, palette());

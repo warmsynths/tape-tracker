@@ -732,13 +732,37 @@ void App::patternSwitch(int slot)
     patternLoad(slot); // a never-saved slot loads as genuinely empty, not whatever was just playing
 }
 
+// Copy/paste (design N3): dst gets a plain struct copy of src's saved data - safe since BankPattern
+// holds no pointers. If src is the slot currently showing, its live edits are saved first so the
+// copy is of what's actually on screen, not a stale save from the last time it was left. If dst is
+// the slot currently showing, the live instruments are reloaded so the paste is seen immediately.
+void App::patternPaste(int src, int dst)
+{
+    if (src < 0 || dst < 0 || src == dst || src >= seq::kPatternSlots || dst >= seq::kPatternSlots) return;
+    if (src == currentPatternSlot) patternSaveCurrent(src);
+    seq::BankPattern* s = hal.patternBank(src);
+    seq::BankPattern* d = hal.patternBank(dst);
+    if (s == nullptr || d == nullptr) return;
+    *d = *s;
+    if (dst == currentPatternSlot) patternLoad(dst);
+}
+
 void App::patternBankKey(int k)
 {
-    if (k == kB8) { open(Screen::InstrumentHome); return; }
+    if (k == kB8) { patternCopySource = -1; patternPasteConfirm = -1; open(Screen::InstrumentHome); return; }
     // Play/Stop are global transport, reachable from every Instrument Sequencer screen - see the
     // same note on instrumentHomeKey about why Play is a real toggle and kStop a harmless synonym.
     if (k == kPlay) { if (instAllPlaying) instrumentStopAll(); else instrumentPlayAll(); refresh(true); return; }
     if (k == kStop) { instrumentStopAll(); refresh(true); return; }
+    // kCopy (design N1/N3) toggles copying the current slot; pressed again while already copying,
+    // it cancels instead - the same single key starts and backs out of the gesture.
+    if (k == kCopy)
+    {
+        if (patternCopySource >= 0) { patternCopySource = -1; patternPasteConfirm = -1; }
+        else { patternCopySource = currentPatternSlot; patternPasteConfirm = -1; }
+        refresh(true);
+        return;
+    }
     refresh(true);
 }
 
@@ -747,6 +771,28 @@ void App::patternBankPad(int pad, bool down)
     if (!down) return;
     const int slot = seq::padToStep(pad); // the left hand's 32 pads map onto the 32 slots directly
     if (slot < 0 || slot >= seq::kPatternSlots) return;
+    if (patternCopySource >= 0)
+    {
+        if (patternPasteConfirm >= 0)
+        {
+            // Already asked once (design N3's "the one place the screen asks twice"): only pressing
+            // that exact destination again confirms the overwrite - any other pad, including the
+            // copied slot itself, is the design's "any other key: Cancel", and does nothing else.
+            if (slot == patternPasteConfirm) patternPaste(patternCopySource, slot);
+            patternCopySource = -1;
+            patternPasteConfirm = -1;
+            refresh(true);
+            return;
+        }
+        // Tapping the slot being copied again cancels, same as pressing Copy a second time.
+        if (slot == patternCopySource) { patternCopySource = -1; refresh(true); return; }
+        const seq::BankPattern* bp = hal.patternBank(slot);
+        if (bp != nullptr && bp->used) { patternPasteConfirm = slot; refresh(true); return; } // has steps already - ask once before overwriting it
+        patternPaste(patternCopySource, slot); // nothing there to lose - paste straight away
+        patternCopySource = -1;
+        refresh(true);
+        return;
+    }
     patternSwitch(slot);
     refresh(true);
 }
@@ -755,20 +801,34 @@ void App::drawPatternBank(Pen& p) const
 {
     const Palette& c = pal;
     p.text(16, 9, "Patterns", F17B, c.text);
-    p.text(16, 42, "Switching saves the pattern you're leaving, then loads the one you pick.", F12, c.dim);
+    if (patternPasteConfirm >= 0)
+    {
+        char hdr[64]; fmt(hdr, sizeof hdr, "Pattern %d has steps. Press it again to overwrite it.", patternPasteConfirm + 1);
+        p.text(16, 42, hdr, F12, c.warn);
+    }
+    else if (patternCopySource >= 0)
+        p.text(16, 42, "Copying. Press a pad to paste there, or the copied pad again to cancel.", F12, c.text);
+    else
+        p.text(16, 42, "Switching saves the pattern you're leaving, then loads the one you pick.", F12, c.dim);
     for (int slot = 0; slot < seq::kPatternSlots; slot++)
     {
         const int col = slot & 7, row = slot >> 3, x = stepX(col), y = kStepY0 + row * (kStepH + 6);
         const bool here = slot == currentPatternSlot;
         const seq::BankPattern* bp = hal.patternBank(slot);
         const bool used = bp != nullptr && bp->used;
-        p.round(x, y, kStepW, kStepH, here ? c.text : (used ? mixColor(c.bg, c.text, 16) : c.panel), 12);
+        const bool isCopySource = slot == patternCopySource;
+        const bool isPasteConfirm = slot == patternPasteConfirm;
+        uint32_t fill = here ? c.text : (used ? mixColor(c.bg, c.text, 16) : c.panel);
+        if (isPasteConfirm) fill = c.warn;
+        else if (isCopySource) fill = c.sel;
+        p.round(x, y, kStepW, kStepH, fill, 12);
         char label[8]; fmt(label, sizeof label, "%d", slot + 1);
-        p.textMid(x, kStepW, y + (kStepH - 18) / 2, label, F14B, here ? c.bg : c.text);
+        const uint32_t labelColor = (here || isCopySource || isPasteConfirm) ? c.bg : c.text;
+        p.textMid(x, kStepW, y + (kStepH - 18) / 2, label, F14B, labelColor);
     }
     char hint1[64]; fmt(hint1, sizeof hint1, "Pattern %d is current. Press a pad to switch to it.", currentPatternSlot + 1);
     p.text(16, 396, hint1, F14B, c.text);
-    p.text(16, 418, "B8 goes back to the instruments.", F12, c.dim);
+    p.text(16, 418, "B8 goes back to the instruments. Copy: copy this pattern to another slot.", F12, c.dim);
     const char* labels[8] = { "", "", "", "", "", "", "", "Home" };
     p.buttons(labels);
 }
