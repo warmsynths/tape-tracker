@@ -1582,6 +1582,7 @@ void App::serviceLights()
 {
     const uint32_t now = hal.millis();
     if (current == Screen::Seq || current == Screen::SeqStep || current == Screen::SeqVoice) { seqLights(); return; }
+    if (inInstrumentWorld()) { instrumentLights(); return; }
     if (!padsChords)
     {
         if (lightsOn)

@@ -503,10 +503,10 @@ class App
     void instrumentAdvanceOne(int slot); // one instrument's own step boundary: release, then trigger
     void instrumentReleaseOne(int slot); // release whatever `slot` currently has sounding (Chord/Mono)
     void instrumentStartClock(int slot); // (re)starts one slot's own instPlay[] clock from its pattern's bpm
-    // Follow, once something lets you choose a target, will transpose by the followed Chord
-    // instrument's key instead of this one's own; the lookup already works, there is just no UI
-    // yet to set `follows`.
+    // Follow (set from Mono synth's own Key page) transposes by the followed Chord instrument's key
+    // instead of this one's own.
     int monoNoteFor(const seq::Instrument& ins, int degree, int octaveShift) const;
+    void instrumentLights(); // the physical pads' own backlight (design O1-O3) - called from serviceLights()
     int monoNote(const seq::Instrument& ins) const { return monoNoteFor(ins, 0, 0); } // the plain root, for display defaults
     static const char* seqVoiceName(int voice);
     void drawInstrumentHome(class Pen& p) const;

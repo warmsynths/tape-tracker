@@ -236,6 +236,8 @@ struct FakeHal : Hal
         if (opt != nullptr) lastDrumOpt = *opt;
     }
     void synthSetKit(int kit) override { kitSet = kit; }
+    uint8_t padLightLevel[48] = {};
+    void padLight(int pad, int level) override { if (pad >= 0 && pad < 48) padLightLevel[pad] = (uint8_t)level; }
     float bend = 0, vib = 0;
     void synthMod(float b, float v) override { bend = b; vib = v; }
     int synthLevel = 0;
@@ -2625,6 +2627,48 @@ int main()
         hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
         CHECK(hal.drumHits == hitsBeforeJoin + 1 && hal.lastDrum == seq::Kick, "the newly-joined slot 2 reaches its own step 1 on schedule, not immediately and not in a flood");
         app.key(kStop);
+    }
+    {   // The physical pads light up with real feedback (design O1-O3), not just the screen: a set
+        // step glows, a rest stays dark, the playhead and a held step read full brightness, and a
+        // selected range reads clearly even over a step that's otherwise a rest.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit
+        app.pad(0, true); app.pad(0, false); // step 1: a plain Hit
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.05)); // past the lights' own 40ms throttle, so this state is actually reflected
+        CHECK(hal.padLightLevel[0] > hal.padLightLevel[1], "a set step (1) lights up brighter than a rest (step 2, untouched)");
+        CHECK(hal.padLightLevel[1] <= 2, "an untouched rest stays dark, not a uniform half-light");
+
+        app.pad(0, true); hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35)); // hold step 1, raise it to Accent
+        app.jog(1); app.jog(1);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.05));
+        CHECK(hal.padLightLevel[0] == 31, "holding a step lights its own pad at full brightness while editing it");
+        app.pad(0, false);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.05));
+        CHECK(hal.padLightLevel[0] == 31, "an Accent step (the loudest strength) also reads full brightness once let go");
+
+        app.key(kPlay);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15)); // just past step 1 (already lit anyway - it's the Accent from above)
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.125)); // and on to step 2 - a genuine rest, the real test of this
+        CHECK(hal.padLightLevel[1] == 31, "the playhead lights its pad at full brightness even though step 2 is a rest");
+        app.key(kStop);
+
+        app.setShift(true); app.pad(2, true); app.pad(2, false); app.setShift(false);
+        app.setShift(true); app.pad(4, true); app.pad(4, false); app.setShift(false); // select steps 3 to 5, all still rests
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.05));
+        CHECK(hal.padLightLevel[3] >= 24, "a step in the middle of a selected range (step 4, a rest) still reads clearly, not dark");
+
+        app.key(kB8); // back to Home: B1 to B8 are hardware keys here, not pads - nothing to light
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.05));
+        bool allOff = true; for (int p = 0; p < 48; p++) if (hal.padLightLevel[p] != 0) allOff = false;
+        CHECK(allOff, "leaving the sequencer for Home turns every pad light off");
+
+        app.key(kPattern); // the pattern bank: slot 1 (current, used) should read brightest
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.05));
+        CHECK(hal.padLightLevel[0] == 31, "the current pattern slot lights at full brightness");
+        CHECK(hal.padLightLevel[1] < hal.padLightLevel[0] && hal.padLightLevel[1] > 0, "a never-used slot (2) is dim, not off and not as bright as the current one");
     }
     {   // the Instrument Sequencer's own screens stay under the display chip's 8172-byte limit too -
         // the design's own round-8 brief warned about exactly this (a 256-cell grid alone is ~5 KB)

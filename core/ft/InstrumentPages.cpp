@@ -1306,4 +1306,65 @@ void App::drawInstrumentMix(Pen& p) const
     for (int i = 0; i < seq::kInstruments; i++) labels[i] = instrumentAt(i).empty() ? "Empty" : instrumentAt(i).name;
     p.buttons(labels, (uint8_t)(1 << mixFocus));
 }
+
+//--------------------------------------------------------------------------------------------
+// The physical pads' own backlight - real feedback on the hardware itself, not just the screen.
+// Same throttle (40ms) and lightSent[]/hal.padLight() mechanism the old Drums role's own
+// seqLights() already uses; serviceLights() redirects here for every Instrument-world screen.
+
+void App::instrumentLights()
+{
+    const uint32_t now = hal.millis();
+    if (lightsOn && now - lightTimer < 40) return;
+    lightTimer = now;
+    lightsOn = true;
+    if (current == Screen::InstrumentSeq)
+    {
+        const seq::Instrument& ins = instrumentAt(instSelected);
+        const bool hasSteps = ins.machine == seq::Machine::Drum || ins.machine == seq::Machine::Chord || ins.machine == seq::Machine::Mono;
+        const int playStep = instAllPlaying ? instPlay[instSelected].lastStep : -1;
+        const int rLo = rangeStart >= 0 ? (rangeStart < rangeEnd ? rangeStart : rangeEnd) : -1;
+        const int rHi = rangeStart >= 0 ? (rangeStart < rangeEnd ? rangeEnd : rangeStart) : -1;
+        for (int pad = 0; pad < 48; pad++)
+        {
+            const int step = seq::padToStep(pad);
+            int lv = 0;
+            if (hasSteps && step >= 0)
+            {
+                const seq::Step& s = ins.machine == seq::Machine::Drum ? ins.drum.part[seq::Main].steps[seqVoiceSel][step] : ins.lane.part[seq::Main].steps[step];
+                // Off, a dim glow (Ghost), a clear glow (Hit) or full (Accent) - set steps light up,
+                // the whole reason this exists; a rest stays dark rather than a uniform half-light.
+                switch (s.strength())
+                {
+                    case seq::Rest: lv = 2; break;
+                    case seq::Ghost: lv = 10; break;
+                    case seq::HitStep: lv = 20; break;
+                    case seq::Accent: lv = 31; break;
+                }
+                if (rLo >= 0 && step >= rLo && step <= rHi && lv < 24) lv = 24; // a selected range reads clearly even over a rest
+                if (step == heldStep || step == playStep) lv = 31;
+            }
+            if (lightSent[pad] != (uint8_t)lv) { lightSent[pad] = (uint8_t)lv; hal.padLight(pad, lv); }
+        }
+        return;
+    }
+    if (current == Screen::PatternBank)
+    {
+        for (int pad = 0; pad < 48; pad++)
+        {
+            const int slot = seq::padToStep(pad); // the left hand's 32 pads map onto the 32 slots directly
+            int lv = 0;
+            if (slot >= 0 && slot < seq::kPatternSlots)
+            {
+                const seq::BankPattern* bp = hal.patternBank(slot);
+                lv = slot == currentPatternSlot ? 31 : ((bp != nullptr && bp->used) ? 14 : 3);
+            }
+            if (lightSent[pad] != (uint8_t)lv) { lightSent[pad] = (uint8_t)lv; hal.padLight(pad, lv); }
+        }
+        return;
+    }
+    // Home, the machine picker, the Mixer: B1 to B8 are hardware keys on these screens, not pads -
+    // nothing real for the pads themselves to show.
+    for (int pad = 0; pad < 48; pad++) if (lightSent[pad] != 0) { lightSent[pad] = 0; hal.padLight(pad, 0); }
+}
 } // namespace ft
