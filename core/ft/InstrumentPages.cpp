@@ -187,6 +187,43 @@ void buildDiatonicChords(seq::Instrument& ins)
     ins.chordCount = 7;
 }
 
+constexpr int kChordShapes = 9;
+const char* kShapeName[kChordShapes] = { "Triad", "Sus2", "Sus4", "6", "7", "Maj7", "Add9", "9", "Flip" };
+
+// A chord's raw tone stack for a given diatonic degree and Shape (design A2b), before voicing -
+// the same scale-tonic-relative convention buildDiatonicChords uses above (tones[0] is the chord's
+// own root offset from the scale's tonic, not 0), so the two agree exactly when shape is Seven
+// (the default every step already had). The interval choices themselves - sus2/sus4 fixed a major
+// 2nd/perfect 4th above the root regardless of the scale, 6/maj7 fixed a major 6th/7th, a plain "9"
+// only adding a 9th when the scale's own 2nd degree happens to be a whole step above the root
+// (else it would be a flat ninth, left out, same as the old live-pad Chords.cpp already decided) -
+// are the exact ones the old Chords role's pad modifiers already use (sus2/sus4/6/7/maj7/add9/9/
+// flip), reused rather than reinvented; only Add9 forces a 9th regardless, since it is asked for
+// explicitly rather than following the scale.
+void buildShapedChord(int8_t* tones, int& count, int shape, int degree, const uint8_t* semis)
+{
+    auto stepAt = [&](int k) { const int idx = degree + k; return semis[idx % 7] + 12 * (idx / 7); };
+    const int root = stepAt(0);
+    const int third = stepAt(2) - root, fifth = stepAt(4) - root, seventh = stepAt(6) - root, secondUp = stepAt(1) - root;
+    int8_t iv[5];
+    int n = 0;
+    iv[n++] = 0;
+    iv[n++] = (int8_t)(shape == 1 ? 2 : shape == 2 ? 5 : third); // Sus2, Sus4 replace the third
+    iv[n++] = (int8_t)fifth;
+    bool wantSeventh = false;
+    int seventhValue = seventh;
+    if (shape == 3) iv[n++] = 9; // 6
+    else if (shape == 5) { wantSeventh = true; seventhValue = 11; } // Maj7
+    else if (shape == 4 || shape == 7 || shape == 8) wantSeventh = true; // 7, 9 and Flip (inverting the 7) all carry the scale's own seventh
+    if (wantSeventh) iv[n++] = (int8_t)seventhValue;
+    if (shape == 6) iv[n++] = 14; // Add9: a major ninth, asked for explicitly
+    else if (shape == 7 && secondUp == 2) iv[n++] = 14; // 9: only when the scale's own ninth isn't flat
+    sortAscending4(iv, n);
+    if (shape == 8 && n > 1) { iv[0] = (int8_t)(iv[0] + 12); sortAscending4(iv, n); } // Flip
+    for (int i = 0; i < n; i++) tones[i] = (int8_t)(iv[i] + root);
+    count = n;
+}
+
 // The Mixer's fader (design M1): -24 to 0 dB, applied to a step's own velocity as it triggers. A
 // fixed-point table (gain * 128, unity at levelDb 0) rather than powf() - exact, and doesn't pull
 // a libm call into the per-step trigger path for what is only ever one of 25 values.
@@ -486,19 +523,24 @@ void App::drawInstrumentSeq(Pen& p) const
     if (heldStep >= 0 && seqPage == 0)
     {
         // Holding a step (design A2): the keys and jog switch to that step's own Trig values -
-        // the step grid above is unchanged, only this panel and the keys differ.
+        // the step grid above is unchanged, only this panel and the keys differ. Chord synth gets a
+        // 6th tile, Shape (design A2b) - the other machines have nothing to put there yet.
+        const bool isChord = ins.machine == seq::Machine::Chord;
+        const int nTiles = isChord ? 6 : 5;
         const seq::Step& hs = ins.machine == seq::Machine::Drum ? ins.drum.part[seq::Main].steps[seqVoiceSel][heldStep] : ins.lane.part[seq::Main].steps[heldStep];
         char hdr[32]; fmt(hdr, sizeof hdr, "Step %d held - Trig page", heldStep + 1);
         p.text(16, 42, hdr, F12, c.dim);
-        char tiles[5][24];
+        char tiles[6][24];
         fmt(tiles[0], sizeof tiles[0], "Velocity: %s", kStrengthName[hs.strength()]);
         fmt(tiles[1], sizeof tiles[1], "Length: %s", kLenName[hs.length()]);
         fmt(tiles[2], sizeof tiles[2], "Micro: %+d", hs.micro);
         fmt(tiles[3], sizeof tiles[3], "Plays: %s", kCondName[hs.condition()]);
         fmt(tiles[4], sizeof tiles[4], "Retrig: x%d", hs.ratchet());
-        for (int i = 0; i < 5; i++) p.text(16, 300 + i * 20, tiles[i], i == heldTileFocus ? F14B : F12, i == heldTileFocus ? c.text : c.dim);
-        p.text(16, 418, "B1 to B5 focus a value; the jog changes it. Let go to stop editing.", F12, c.dim);
-        const char* labels[8] = { tiles[0], tiles[1], tiles[2], tiles[3], tiles[4], "", "", "" };
+        if (isChord) fmt(tiles[5], sizeof tiles[5], "Shape: %s", kShapeName[ins.lane.part[seq::Main].note[heldStep].shape % kChordShapes]);
+        const int yTop = isChord ? 280 : 300; // 6 tiles need to start higher to still end at the same bottom row
+        for (int i = 0; i < nTiles; i++) p.text(16, yTop + i * 20, tiles[i], i == heldTileFocus ? F14B : F12, i == heldTileFocus ? c.text : c.dim);
+        p.text(16, 418, isChord ? "B1 to B6 focus a value; the jog changes it. Let go to stop." : "B1 to B5 focus a value; the jog changes it. Let go to stop editing.", F12, c.dim);
+        const char* labels[8] = { tiles[0], tiles[1], tiles[2], tiles[3], tiles[4], isChord ? tiles[5] : "", "", "" };
         p.buttons(labels, (uint8_t)(1 << heldTileFocus));
         return;
     }
@@ -544,12 +586,15 @@ void App::drawInstrumentSeq(Pen& p) const
     {
         // A selected range (design A8): each tile reads "varies" when the steps in it disagree,
         // the same way the design describes - turning the jog (App::rangeApply) converges them.
+        // Chord synth gets a 6th tile, Shape, the range version of the held-step panel above.
+        const bool isChord = ins.machine == seq::Machine::Chord;
+        const int nTiles = isChord ? 6 : 5;
         const int lo = rangeStart < rangeEnd ? rangeStart : rangeEnd;
         const int hi = rangeStart < rangeEnd ? rangeEnd : rangeStart;
         char hdr[40]; fmt(hdr, sizeof hdr, "Steps %d to %d selected - Trig page", lo + 1, hi + 1);
         p.text(16, 42, hdr, F12, c.dim);
         auto stepAt = [&](int st) -> const seq::Step& { return ins.machine == seq::Machine::Drum ? ins.drum.part[seq::Main].steps[seqVoiceSel][st] : ins.lane.part[seq::Main].steps[st]; };
-        char tiles[5][24];
+        char tiles[6][24];
         for (int f = 0; f < 5; f++)
         {
             const int v0 = trigFieldGet(stepAt(lo), f);
@@ -561,10 +606,19 @@ void App::drawInstrumentSeq(Pen& p) const
             else if (f == 2) fmt(tiles[f], sizeof tiles[f], "Micro: %+d", v0);
             else if (f == 3) fmt(tiles[f], sizeof tiles[f], "Plays: %s", kCondName[v0]);
             else fmt(tiles[f], sizeof tiles[f], "Retrig: x%d", v0);
-            p.text(16, 300 + f * 20, tiles[f], f == heldTileFocus ? F14B : F12, f == heldTileFocus ? c.text : c.dim);
         }
-        p.text(16, 418, "B1 to B5 focus a value; the jog sets it on every selected step.", F12, c.dim);
-        const char* labels[8] = { tiles[0], tiles[1], tiles[2], tiles[3], tiles[4], "", "", "" };
+        if (isChord)
+        {
+            const uint8_t sh0 = ins.lane.part[seq::Main].note[lo].shape;
+            bool varies = false;
+            for (int st = lo + 1; st <= hi && !varies; st++) if (ins.lane.part[seq::Main].note[st].shape != sh0) varies = true;
+            if (varies) fmt(tiles[5], sizeof tiles[5], "Shape: varies");
+            else fmt(tiles[5], sizeof tiles[5], "Shape: %s", kShapeName[sh0 % kChordShapes]);
+        }
+        const int yTop = isChord ? 280 : 300;
+        for (int f = 0; f < nTiles; f++) p.text(16, yTop + f * 20, tiles[f], f == heldTileFocus ? F14B : F12, f == heldTileFocus ? c.text : c.dim);
+        p.text(16, 418, isChord ? "B1 to B6 focus a value; the jog sets it on every step." : "B1 to B5 focus a value; the jog sets it on every selected step.", F12, c.dim);
+        const char* labels[8] = { tiles[0], tiles[1], tiles[2], tiles[3], tiles[4], isChord ? tiles[5] : "", "", "" };
         p.buttons(labels, (uint8_t)(1 << heldTileFocus));
         return;
     }
@@ -742,15 +796,19 @@ void App::instrumentSeqKey(int k)
                 return;
             }
         }
-        for (int i = 0; i < 5; i++) if (k == kB1 + i) { heldTileFocus = i; break; }
+        {
+            const int n = (ins.machine == seq::Machine::Chord && seqPage == 0) ? 6 : 5;
+            for (int i = 0; i < n; i++) if (k == kB1 + i) { heldTileFocus = i; break; }
+        }
         refresh(true);
         return;
     }
     if (heldStep >= 0)
     {
-        // Holding a step (design A2): B1 to B5 are the current page's five tiles; the jog
-        // (instrumentSeqJog) changes whichever is focused. On the Sound page, Shift + a key clears
-        // that one lock instead of focusing it (A2's "Hold step + Shift + key: Clear that lock").
+        // Holding a step (design A2): B1 to B5 are the current page's five tiles (six on Chord
+        // synth's Trig page, design A2b's Shape); the jog (instrumentSeqJog) changes whichever is
+        // focused. On the Sound page, Shift + a key clears that one lock instead of focusing it
+        // (A2's "Hold step + Shift + key: Clear that lock").
         if (shift && ins.machine == seq::Machine::Drum && seqPage == 1)
         {
             seq::Instrument* mut = instrumentSlot(instSelected);
@@ -763,7 +821,10 @@ void App::instrumentSeqKey(int k)
                 return;
             }
         }
-        for (int i = 0; i < 5; i++) if (k == kB1 + i) { heldTileFocus = i; break; }
+        {
+            const int n = (ins.machine == seq::Machine::Chord && seqPage == 0) ? 6 : 5;
+            for (int i = 0; i < n; i++) if (k == kB1 + i) { heldTileFocus = i; break; }
+        }
         refresh(true);
         return;
     }
@@ -900,6 +961,15 @@ void App::instrumentSeqJog(int delta)
         refresh(true);
         return;
     }
+    if (ins->machine == seq::Machine::Chord && seqPage == 0 && heldTileFocus == 5)
+    {
+        // The held step's own Shape (design A2b): a plain per-step field, not a Lock - every step
+        // already has one (StepNote::shape), the same way it already has a Length or a Condition.
+        seq::StepNote& n = ins->lane.part[seq::Main].note[heldStep];
+        n.shape = (uint8_t)(((int)n.shape + dir + kChordShapes) % kChordShapes);
+        refresh(true);
+        return;
+    }
     seq::Step* s = heldStepPtr(ins, seqVoiceSel);
     if (s == nullptr) return;
     trigFieldSet(*s, heldTileFocus, trigFieldNext(heldTileFocus, trigFieldGet(*s, heldTileFocus), dir));
@@ -930,6 +1000,16 @@ void App::rangeApply(int field, int dir)
             seq::Lock* lk = drumLockForStep(ins, seqVoiceSel, st);
             if (lk != nullptr) lockFieldApply(*lk, field, next);
         }
+        refresh(true);
+        return;
+    }
+    if (ins->machine == seq::Machine::Chord && field == 5)
+    {
+        // Shape (design A2b), the range version of the single held-step case above: converge every
+        // step in the range onto the lowest one's Shape, nudged once - same rule as every other field.
+        seq::LanePart& part = ins->lane.part[seq::Main];
+        const uint8_t next = (uint8_t)(((int)part.note[lo].shape + dir + kChordShapes) % kChordShapes);
+        for (int st = lo; st <= hi; st++) part.note[st].shape = next;
         refresh(true);
         return;
     }
@@ -1043,8 +1123,14 @@ void App::instrumentAdvanceOne(int slot)
     const seq::StepNote& n = ins.lane.part[seq::Main].note[st.lastStep]; // which chord or note this step chose
     if (ins.machine == seq::Machine::Chord && n.value < ins.chordCount)
     {
-        const seq::ChordDef& ch = ins.chords[n.value];
-        for (int i = 0; i < ch.count; i++) hal.synthNote(60 + ins.key + ch.tones[i], vel, true);
+        // Built fresh from this step's own Shape (design A2b), not the pattern's precomputed table -
+        // that table only ever holds the default shape (Seven), same as every step had before Shape
+        // existed. Shape Seven reproduces it exactly (buildShapedChord's own comment), so this costs
+        // nothing in practice for a step that never touched Shape.
+        int8_t tones[5]; int count = 0;
+        buildShapedChord(tones, count, n.shape, n.value, Chords::scaleSemis(ins.scale));
+        applyVoicing(tones, count, ins.voicing);
+        for (int i = 0; i < count; i++) hal.synthNote(60 + ins.key + tones[i], vel, true);
         st.noteOn = true;
     }
     else if (ins.machine == seq::Machine::Mono)

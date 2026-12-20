@@ -2513,6 +2513,85 @@ int main()
         CHECK(hal.instrumentStore[0].lane.part[seq::Main].steps[1].strength() == seq::HitStep, "a different focus retargets instead of clearing");
         CHECK(hal.instrumentStore[0].lane.part[seq::Main].note[1].value == 0, "step 2 is now chord I");
     }
+    {   // Chord synth: a step's own Shape (design A2b) - 9 ways the same chord degree can voice,
+        // reusing the old live-pad Chords.cpp's exact interval choices (sus2/sus4 fixed, maj7 fixed,
+        // "9" only when the scale's own ninth isn't flat). Checks the actual MIDI notes the engine
+        // sends, not just the stored Shape index.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB2); app.key(kB8); // slot 1: Chord synth
+        app.pad(0, true); app.pad(0, false); // step 1: chord I, the default focus
+        app.key(kDown); app.pad(1, true); app.pad(1, false); // step 2: chord ii
+
+        seq::StepNote& n0 = hal.instrumentStore[0].lane.part[seq::Main].note[0];
+        CHECK(n0.shape == 4, "a step's Shape defaults to Seven - the sound every step already had before Shape existed");
+
+        // A step N fires once a full stepMs has elapsed since Play (instrumentStartClock sets
+        // lastStep = -1, so the FIRST advance crossing one stepMs is step 0, not an immediate
+        // fire at t=0) - at the default 120 BPM that's 60000/120/4 = 125ms per sixteenth. Advances
+        // silently to just short of that step's own boundary, then logs only the small crossing.
+        auto notesFor = [&](int step) {
+            std::vector<int> out;
+            app.key(kPlay);
+            const double fireAt = 0.125 * (step + 1);
+            hal.advance(app, (uint32_t)(FakeHal::kRate * (fireAt - 0.02))); // just short, unlogged
+            hal.logNoteOns = true;
+            hal.noteOnLog.clear();
+            hal.advance(app, (uint32_t)(FakeHal::kRate * 0.04)); // crosses only this one boundary
+            for (auto& e : hal.noteOnLog) out.push_back(e.note);
+            hal.logNoteOns = false;
+            app.key(kStop);
+            return out;
+        };
+
+        // Sus2 on step 1 (chord I): the third (64) is replaced by a fixed major 2nd (62).
+        app.pad(0, true); hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35)); app.key(kB6); app.jog(-1); app.jog(-1); app.jog(-1); app.pad(0, false); // Seven(4) -> 3 -> 2 -> Sus2(1)
+        CHECK(n0.shape == 1, "B6 focuses Shape; three jog steps back from the default (Seven, 4) lands on Sus2 (1)");
+        std::vector<int> sus2 = notesFor(0);
+        CHECK(sus2.size() == 3 && sus2[0] == 60 && sus2[1] == 62 && sus2[2] == 67, "Sus2: root, a fixed major 2nd, fifth - no seventh");
+
+        // Add9 (triad + a 9th, no seventh) vs plain "9" (seventh + a 9th) - the real musical
+        // difference between the two, and an easy place to get backwards.
+        app.pad(0, true); hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35)); app.key(kB6); app.jog(1); app.jog(1); app.jog(1); app.jog(1); app.jog(1); app.pad(0, false); // Sus2(1) -> Add9(6)
+        CHECK(n0.shape == 6, "five jog steps from Sus2 lands on Add9");
+        std::vector<int> add9 = notesFor(0);
+        CHECK(add9.size() == 4 && add9[0] == 60 && add9[1] == 64 && add9[2] == 67 && add9[3] == 74, "Add9: the plain triad plus a major 9th (74) - no seventh (71) at all");
+
+        app.pad(0, true); hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35)); app.key(kB6); app.jog(1); app.pad(0, false); // Add9(6) -> Nine(7)
+        CHECK(n0.shape == 7, "one more jog step from Add9 lands on Nine");
+        std::vector<int> nine = notesFor(0);
+        CHECK(nine.size() == 5 && nine[3] == 71 && nine[4] == 74, "Nine: the seventh (71) AND the ninth (74) both sound, unlike Add9");
+
+        // Maj7 forces a major seventh even where the key's own chord is naturally a minor seventh -
+        // chord ii (step 2) is exactly that case, so Maj7 there actually changes the sound.
+        seq::StepNote& n1 = hal.instrumentStore[0].lane.part[seq::Main].note[1];
+        std::vector<int> iiDefault = notesFor(1);
+        CHECK(iiDefault.size() == 4 && iiDefault[3] == 72, "chord ii's default (Seven) top note is 72 - a minor seventh above its root");
+        app.pad(1, true); hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35)); app.key(kB6); app.jog(1); app.pad(1, false); // Seven(4) -> Maj7(5)
+        CHECK(n1.shape == 5, "one jog step from Seven lands on Maj7");
+        std::vector<int> iiMaj7 = notesFor(1);
+        CHECK(iiMaj7.size() == 4 && iiMaj7[3] == 73, "Maj7 forces a major seventh (73) on chord ii, a semitone above its natural minor seventh (72)");
+
+        // Flip inverts the lowest note of the default (Seven) chord up an octave.
+        app.pad(0, true); hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35));
+        app.key(kB6); app.jog(1); // Nine(7) -> Flip(8)
+        app.pad(0, false);
+        CHECK(n0.shape == 8, "one jog step from Nine lands on Flip");
+        std::vector<int> flip = notesFor(0);
+        CHECK(flip.size() == 4 && flip[0] == 64 && flip[1] == 67 && flip[2] == 71 && flip[3] == 72, "Flip: chord I's default seventh (60,64,67,71), with the root (60) moved up an octave to 72 and the chord re-sorted around it");
+
+        // A selected range converges Shape too, the same way it converges every other field.
+        app.pad(2, true); app.pad(2, false); // step 3: chord I too, still at the default Shape
+        seq::StepNote& n2 = hal.instrumentStore[0].lane.part[seq::Main].note[2];
+        CHECK(n0.shape == 8 && n2.shape == 4, "before selecting a range, steps 1 and 3's Shape genuinely differ (Flip vs the default Seven)");
+        app.setShift(true); app.pad(0, true); app.pad(0, false); app.setShift(false);
+        app.setShift(true); app.pad(2, true); app.pad(2, false); app.setShift(false); // range: steps 1 to 3 (indices 0 to 2)
+        app.key(kB6); app.jog(1); // reads step 1's own Shape (Flip, 8), nudges it once (wraps to Triad, 0), converges the range onto it
+        CHECK(n0.shape == 0 && n2.shape == 0, "the jog converged both ends of the range to the same Shape, instead of nudging each independently");
+        CHECK(n1.shape == 0, "step 2 (Maj7 before this), in the middle of the range and never directly selected, converged too");
+    }
     {   // Mono synth: each step can hold its own note (scale degree and octave), not just the root
         FakeHal hal;
         App app(hal, palette());
@@ -2768,6 +2847,20 @@ int main()
         app.pad(0, true); app.pad(0, false);
         std::printf("Instrument Seq, Chord synth: %d bytes\n", bytes());
         CHECK(bytes() < 8172, "Chord synth's sequencer screen is under the display chip's limit");
+
+        app.pad(0, true); hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35)); // the 6-tile held panel (design A2b), a true worst case
+        std::printf("Instrument Seq, Chord synth, step held: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "Chord synth's 6-tile held-step panel is under the display chip's limit too");
+        app.pad(0, false);
+
+        app.pad(1, true); app.pad(1, false); // a second step, so there's a real range to select
+        app.setShift(true); app.pad(0, true); app.pad(0, false); app.setShift(false);
+        app.setShift(true); app.pad(1, true); app.pad(1, false); app.setShift(false);
+        std::printf("Instrument Seq, Chord synth, range selected: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "Chord synth's 6-tile range panel is under the display chip's limit too");
+        app.key(kB8); // leaving clears the selection
+        app.key(kB2); // slot 2 again (already Chord synth - B2 alone reopens it directly, Trig page)
+
         app.key(kRight);
         std::printf("Instrument Seq, Chord synth, Key page: %d bytes\n", bytes());
         CHECK(bytes() < 8172, "Chord synth's Key page is under the display chip's limit");

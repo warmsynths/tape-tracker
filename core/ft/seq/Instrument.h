@@ -27,10 +27,14 @@ constexpr int kInstruments = 8;
 //   Mono:    value is a scale degree (0 to 7); octave is the octave row shift from the base.
 //   Sampler: value is a slice index (0 to sliceCount - 1); octave unused.
 // A Drum machine never uses this - its payload is which of kVoices fired, already the array index.
+// `shape` is Chord synth only (design A2b): which of the 9 chord shapes this step plays - see
+// kShapeName/kChordShapes in InstrumentPages.cpp. Defaults to Seven, matching the sound every step
+// already had before this field existed (buildDiatonicChords' own sevenths).
 struct StepNote
 {
     uint8_t value = 0;
     int8_t octave = 0;
+    uint8_t shape = 4;
 };
 
 struct LanePart
@@ -56,14 +60,16 @@ struct LanePattern
     int steps(PartId p) const { return part[p].bars * 16; }
 };
 
-// A chord as Chord synth stores it: up to 4 tones (semitone offsets from the key's root), and the
+// A chord as Chord synth stores it: up to 5 tones (semitone offsets from the key's root), and the
 // job it plays in the key (drawn as 3 shades of the instrument's colour in the design). Signed,
 // not unsigned: a Drop2 voicing (InstrumentPages.cpp's applyVoicing) moves a note below the root,
-// a genuinely negative offset.
+// a genuinely negative offset. 5, not 4: a step's own Shape (above) can ask for a 9th on top of a
+// seventh (InstrumentPages.cpp's buildShapedChord), one more note than this table's own default
+// (Seven) ever needed.
 enum class ChordJob : uint8_t { Home, Away, Tension };
 struct ChordDef
 {
-    int8_t tones[4] = { 0, 0, 0, 0 };
+    int8_t tones[5] = { 0, 0, 0, 0, 0 };
     uint8_t count = 0;
     ChordJob job = ChordJob::Home;
 };
