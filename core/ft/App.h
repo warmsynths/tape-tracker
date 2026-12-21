@@ -490,6 +490,7 @@ class App
         uint32_t stepMs = 0, lastStepAt = 0;
         int lastStep = -1;
         bool noteOn = false; // Chord/Mono only: something from the last step still needs releasing
+        int8_t muteQueuedTo = -1; // design H2: -1 nothing queued, 0 unmute, 1 mute - applied at the next bar
     };
     bool instAllPlaying = false; // the shared Play/Stop transport: every instrument runs together
     InstPlayState instPlay[seq::kInstruments];

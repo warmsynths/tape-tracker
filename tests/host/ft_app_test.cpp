@@ -2891,6 +2891,16 @@ int main()
         std::printf("Instrument Home, all 8 populated: %d bytes\n", bytes());
         CHECK(bytes() < 8172, "Instrument Home with all 8 slots filled is under the display chip's limit");
 
+        // Mute mode (design H2): the top-bar chip while Shift is held, plus a queued mute's ring and
+        // two-line label on a column - a true worst case, all 8 slots filled and one pending.
+        app.key(kPlay);
+        app.setShift(true); app.key(kB1); app.setShift(false); // queue a mute on slot 1 (it's playing, so this queues rather than applies)
+        app.setShift(true);
+        std::printf("Instrument Home, Mute mode with a pending mute: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "Mute mode's top-bar chip and a pending mute's ring/label are under the display chip's limit too");
+        app.setShift(false);
+        app.key(kStop);
+
         app.key(kPattern);
         std::printf("Pattern bank: %d bytes\n", bytes());
         CHECK(bytes() < 8172, "the pattern bank screen is under the display chip's limit too");
@@ -2944,6 +2954,55 @@ int main()
         CHECK(hal.notesOn == 0, "muting cuts the chord immediately, not at the next step");
         app.key(kStop);
         hal.logNoteOns = false;
+    }
+    {   // Mute/unmute while playing is quantised to the next bar (design H2), not immediate - so it
+        // doesn't chop a beat mid-bar. "Shift + key twice" (the same gesture again while a change is
+        // already queued) applies it right now instead of waiting.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit
+        for (int s = 0; s < 32; s++) { app.pad(s, true); app.pad(s, false); } // a Kick hit on every step
+        app.key(kB8); // back to Home
+
+        // Step N fires once a full stepMs (125ms at the default 120 BPM, instrumentStartClock's own
+        // 60000/bpm/4) has elapsed since Play - step 0 at 125ms, step 1 at 250ms, and so on. A bar is
+        // 16 steps, so bar 2 begins the instant step 16 fires, at 17 * 125 = 2125ms. `elapsed` tracks
+        // simulated time so each advance can target an exact, named point rather than chaining
+        // approximate deltas - in exact 3ms/128-frame chunks (FakeHal::advance's own rate, not the
+        // real sample rate: nowMs advances 3ms per chunk regardless of kRate) so it lands precisely.
+        double elapsed = 0.0;
+        auto advanceTo = [&](double ms) { while (elapsed < ms) { hal.advance(app, 128); elapsed += 3.0; } };
+
+        app.key(kPlay);
+        advanceTo(687.0); // just past step 4 (625ms), short of step 5 (750ms): exactly 5 hits (steps 0-4)
+        const int hitsBeforeMute = hal.drumHits;
+        CHECK(hitsBeforeMute == 5, "exactly 5 hits landed before muting (steps 0 to 4)");
+
+        app.setShift(true); app.key(kB1); app.setShift(false); // mute mid-bar
+        CHECK(!hal.instrumentStore[0].muted, "queued, not applied yet - still unmuted while the bar finishes");
+        advanceTo(2124.0); // just short of step 16 (2125ms, bar 2's first step) - still bar 1 throughout
+        CHECK(!hal.instrumentStore[0].muted, "still not muted - the bar hasn't ended yet");
+        CHECK(hal.drumHits > hitsBeforeMute, "it kept hitting through the rest of the bar, not cut off mid-bar");
+        const int hitsBeforeBar2 = hal.drumHits;
+
+        advanceTo(2150.0); // crosses step 16's own boundary (2125ms) - bar 2 has now started
+        CHECK(hal.instrumentStore[0].muted, "the queued mute applied right as the new bar started");
+        CHECK(hal.drumHits == hitsBeforeBar2, "no further hits once the new (muted) bar began");
+        app.key(kStop);
+
+        // Shift + key twice: queue an unmute, then press it again immediately - applies right now.
+        app.setShift(true); app.key(kB1); app.setShift(false); // nothing is playing now, so this unmutes immediately
+        CHECK(!hal.instrumentStore[0].muted, "unmuting while stopped applies immediately - nothing to quantise to");
+        app.key(kPlay);
+        elapsed = 0.0;
+        advanceTo(300.0); // into the bar (past step 1 at 250ms)
+        app.setShift(true); app.key(kB1); app.setShift(false); // queue a mute mid-bar
+        CHECK(!hal.instrumentStore[0].muted, "the mute is queued, not yet applied");
+        app.setShift(true); app.key(kB1); app.setShift(false); // the same gesture again: apply it now
+        CHECK(hal.instrumentStore[0].muted, "pressing it twice applied the mute immediately, not at the next bar");
+        app.key(kStop);
     }
     {   // Mixer: level is real - it scales the velocity of every note or hit as it triggers
         FakeHal hal;

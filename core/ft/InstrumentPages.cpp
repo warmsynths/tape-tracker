@@ -282,6 +282,7 @@ void App::drawInstrumentHome(Pen& p) const
 {
     const Palette& c = pal;
     p.text(16, 9, "Instrument Sequencer", F17B, c.text);
+    if (shift) p.text(650, 9, "Mute mode", F17B, c.text); // design H2: a chip in the top bar while Shift is held
 
     for (int i = 0; i < seq::kInstruments; i++)
     {
@@ -304,6 +305,15 @@ void App::drawInstrumentHome(Pen& p) const
 
         const uint32_t m = c.ih[i], d = c.ihD[i], l = c.ihL[i];
         p.round(x, 44, 92, 342, ins.muted ? c.panel : l, 16);
+        if (instPlay[i].muteQueuedTo >= 0)
+        {
+            // A mute or unmute waiting for the next bar (design H2): a deep outline, and what it's
+            // waiting to become - distinct from the plain Muted/unmuted look so it reads as pending.
+            // Two short lines, not one long one - the column is only 92px wide.
+            p.ring(x, 44, 92, 342, c.text);
+            p.text(x + 10, 322, instPlay[i].muteQueuedTo ? "Mute" : "Unmute", F12, c.text);
+            p.text(x + 10, 338, "next bar", F12, c.text);
+        }
         p.dot(x + 22, 66, 12, ins.muted ? mixColor(c.bg, c.text, 30) : d);
         p.textMid(x + 10, 24, 57, n, F14B, ins.muted ? c.text : c.bg);
         p.text(x + 40, 57, ins.name, F14B, ins.muted ? c.dim : c.text);
@@ -328,7 +338,7 @@ void App::drawInstrumentHome(Pen& p) const
     }
 
     p.text(16, 396, instAllPlaying ? "Playing. Drum kit, Chord synth and Mono synth all run together." : "Stopped. Drum kit, Chord synth and Mono synth are real; Sampler comes next.", F14B, c.text);
-    p.text(16, 418, "Play/Stop play every instrument together. B1 to B8 open one; Shift + a key mutes it.", F12, c.dim);
+    p.text(16, 418, "Shift + a key: mute/unmute at the next bar. Twice: right now. B1 to B8 open an instrument.", F12, c.dim);
 
     const char* labels[8];
     uint8_t dimMask = 0;
@@ -1085,10 +1095,18 @@ void App::instrumentReleaseOne(int slot)
 // new current step calls for.
 void App::instrumentAdvanceOne(int slot)
 {
-    const seq::Instrument& ins = instrumentAt(slot);
     instrumentReleaseOne(slot);
     InstPlayState& st = instPlay[slot];
     st.lastStep = (st.lastStep + 1) % 32;
+    if (st.muteQueuedTo >= 0 && st.lastStep % 16 == 0)
+    {
+        // A mute or unmute queued for "the next bar" (design H2) applies right as a new one starts,
+        // in time to affect this very step - 16 steps is a bar, same as BankTrack's own `bars` unit.
+        seq::Instrument* mut = instrumentSlot(slot);
+        if (mut != nullptr) mut->muted = (bool)st.muteQueuedTo;
+        st.muteQueuedTo = -1;
+    }
+    const seq::Instrument& ins = instrumentAt(slot);
     if (ins.muted) return; // still advances in step with everything else - just doesn't sound
     if (ins.machine == seq::Machine::Drum)
     {
@@ -1418,14 +1436,29 @@ void App::instrumentMixKey(int k)
         if (k == kB1 + i) { mixFocus = i; refresh(true); return; }
 }
 
-// Shift + a key mutes an instrument (design H1/H2's Mute mode, and M1's "Shift + key: Mute"),
-// immediately silencing anything it has sounding rather than waiting for its next step.
+// Shift + a key (design H2) queues the opposite of the instrument's current state for the start of
+// the next bar, rather than flipping it immediately - so *new* steps don't start or stop mid-bar.
+// A note already ringing is a separate concern and isn't held hostage to that wait: muting always
+// cuts it right away, the same immediate behaviour this already had before queuing existed. Pressing
+// the gesture again while the same change is already queued ("Shift + key twice") applies the actual
+// mute/unmute state right now too, instead of waiting. Not playing at all: nothing is going to reach
+// a bar boundary, so it applies immediately either way - there's no live performance to protect.
 void App::instrumentToggleMute(int slot)
 {
     seq::Instrument* ins = instrumentSlot(slot);
     if (ins == nullptr) return;
-    ins->muted = !ins->muted;
-    if (ins->muted) instrumentReleaseOne(slot);
+    InstPlayState& st = instPlay[slot];
+    const int8_t want = ins->muted ? 0 : 1;
+    if (want == 1) instrumentReleaseOne(slot); // cut anything ringing immediately, queued or not
+    if (!instAllPlaying || st.muteQueuedTo == want)
+    {
+        ins->muted = (bool)want;
+        st.muteQueuedTo = -1;
+    }
+    else
+    {
+        st.muteQueuedTo = want;
+    }
     refresh(true);
 }
 
