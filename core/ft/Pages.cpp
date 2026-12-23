@@ -317,6 +317,7 @@ void App::keyScreen(int k)
         case Screen::InstrumentSeq: instrumentSeqKey(k); break;
         case Screen::PatternBank: patternBankKey(k); break;
         case Screen::InstrumentMix: instrumentMixKey(k); break;
+        case Screen::Song: songKey(k); break;
         case Screen::SoundAdv: soundAdvKey(k); break;
         case Screen::Load: loadKey(k); break;
         case Screen::Resample: resampleKey(k); break;
@@ -388,6 +389,7 @@ void App::jogScreen(int delta)
         case Screen::InstrumentHome: instrumentHomeJog(delta); break;
         case Screen::InstrumentMix: instrumentMixJog(delta); break;
         case Screen::InstrumentSeq: instrumentSeqJog(delta); break;
+        case Screen::Song: songJog(delta); break;
         case Screen::PatternBank: // a no-op unless a slot is held (design N2)
             if (patternHeldFocus == 1) patternScaleJog(delta);
             else if (patternHeldFocus == 2) patternTransposeJog(delta);

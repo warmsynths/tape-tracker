@@ -166,6 +166,11 @@ void App::key(int k)
     // Master likewise always opens the Instrument Sequencer's mixer (design M1) - pressed again
     // from the mixer itself, it falls through to instrumentMixKey, which leaves to Main.
     if (k == kMaster && inInstrumentWorld() && current != Screen::InstrumentMix) { open(Screen::InstrumentMix); return; }
+    // File always opens the Instrument Sequencer's Song (design G1 - "Song opens this, always" -
+    // but the physical Song key is already spent one level up, outside App::key() entirely, same
+    // situation as Instr/Home; File was free here the same way Instr was) - pressed again from
+    // Song itself, it falls through to songKey, which leaves to Home.
+    if (k == kFile && inInstrumentWorld() && current != Screen::Song) { open(Screen::Song); return; }
     if (k == kPlay && shift && job == Job::None && !fwUpdating && current != Screen::NameEntry && current != Screen::Tempo)
     {
         // Shift + Play switches the click (metronome) on or off
@@ -395,6 +400,7 @@ void App::pad(int p, bool down, int velocity)
     if (current == Screen::Seq || current == Screen::SeqStep || current == Screen::SeqVoice) { seqPad(p, down, velocity); return; }
     if (current == Screen::InstrumentSeq) { instrumentSeqPad(p, down, velocity); return; }
     if (current == Screen::PatternBank) { patternBankPad(p, down); return; }
+    if (current == Screen::Song) { songPad(p, down); return; }
     if (padsChords && current != Screen::PadSample && selectedRole() != TrackRole::Audio)
     {
         // Bass and Melody follow the chord: Shift + a chord pad picks it without playing it, so it is not recorded into the take

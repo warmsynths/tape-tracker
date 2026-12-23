@@ -2155,7 +2155,9 @@ int main()
         app.setShift(true); app.key(kInstr); app.setShift(false);
         CHECK(app.screen() == Screen::InstrumentHome, "starts on Home");
         app.key(kFile);
-        CHECK(app.screen() == Screen::InstrumentHome, "File does nothing here, rather than leaving to the old four-track Project screen");
+        CHECK(app.screen() == Screen::Song, "File now opens the Instrument Sequencer's own Song, not the old four-track Project screen");
+        app.key(kFile); // leaves Song back to Home, same press-again-to-leave shape as Master/Pattern
+        CHECK(app.screen() == Screen::InstrumentHome, "and pressing File again from Song leaves back to Home");
         app.key(kCopy);
         CHECK(app.screen() == Screen::InstrumentHome, "nor does Copy");
         app.key(kDelete);
@@ -3466,6 +3468,85 @@ int main()
         CHECK(hal.patternBankStore[1].transpose == 5, "holding a different slot edits that slot's own Transpose");
         CHECK(hal.instrumentStore[0].lane.transpose != 5, "but leaves the live instrument (still showing slot 1) untouched");
         app.pad(seq::stepToPad(1), false);
+    }
+    {   // Song (design G1): a real row list. Patterns are picked via B3 + jog rather than the
+        // design's right-hand pattern pads (that whole architecture isn't built - see the comment
+        // on App::songKey). Insert places a row after the cursor, tapping a row cues its pattern
+        // immediately (not queued to the end of the current row - no auto-advance clock exists yet
+        // to queue against), and Delete actually removes it, not just hides it.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // pattern index 0: Drum kit, Empty
+        app.pad(0, true); app.pad(0, false); // Kick on step 1
+        app.key(kB8); // Home
+
+        app.key(kPattern);
+        app.pad(1, true); app.pad(1, false); // pattern index 1, never saved
+        app.key(kB8); app.key(kB1); // slot 1's sequencer, still Drum kit, now under pattern index 1
+        app.pad(seq::stepToPad(4), true); app.pad(seq::stepToPad(4), false); // a different Kick hit here
+        app.key(kB8); app.key(kPattern);
+        app.pad(0, true); app.pad(0, false); // back to pattern index 0 (its own Kick on step 1)
+        app.key(kB8); // Home, pattern index 0 current
+
+        app.key(kFile);
+        CHECK(app.screen() == Screen::Song, "File opens Song");
+
+        app.key(kB1); // Insert: row 0, defaulting to the current pattern (index 0)
+        app.key(kB3); app.jog(1); // focus Pattern, cycle row 0 to index 1
+        app.pad(0, true); app.pad(0, false); // tap row 0 - cues it
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][4].strength() == seq::HitStep, "tapping row 0 actually cued pattern index 1's own Kick hit");
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() == seq::Rest, "and pattern index 0's hit is gone - a real switch, not a label change");
+
+        app.key(kB1); // Insert another row right after the cursor (row 0) - lands at row 1, not appended elsewhere
+        app.jog(-1); // row 1's Pattern: 1 -> 0 (still focused on Pattern from before)
+        app.pad(seq::stepToPad(1), true); app.pad(seq::stepToPad(1), false); // tap row 1
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() == seq::HitStep, "row 1 landed at the second pad, pointing at pattern index 0, and tapping it cued that");
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][4].strength() == seq::Rest, "pattern index 1's hit is gone now - this is a genuine switch too");
+
+        app.jog(1); // row 1 (still the cursor): Pattern 0 -> 1, so a real bug in Delete below has
+                    // something to find if it doesn't actually remove this row
+        app.key(kB2); // Delete the cursor row (row 1)
+        app.pad(seq::stepToPad(1), true); app.pad(seq::stepToPad(1), false); // tap where row 1 used to be
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() == seq::HitStep, "row 1 is really gone - the tap did nothing, so pattern index 0 (from before) is still what's loaded");
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][4].strength() == seq::Rest, "a surviving row 1 pointing at pattern index 1 would have shown its hit here instead");
+
+        // Insert lands right after the cursor, not appended at the end - only actually distinct
+        // from "always append" when the cursor isn't on the last row, so this moves it there first.
+        app.key(kB1); // row 0 (pattern 1) still the only row; insert adds row 1, pattern defaults to current (0)
+        app.pad(seq::stepToPad(0), true); app.pad(seq::stepToPad(0), false); // back to row 0 (also re-cues pattern 1)
+        app.key(kB1); // insert again, cursor is row 0 (NOT the last row - row 1 from above still exists after it)
+        // This new row's own default Pattern depends on whatever's cued right now (it follows
+        // currentPatternSlot, same as every Insert) - clamp it down to a known floor first, then up
+        // by exactly one, so its final value is deterministic regardless of that starting point.
+        for (int i = 0; i < 40; i++) app.jog(-1);
+        app.jog(1);
+        app.pad(seq::stepToPad(1), true); app.pad(seq::stepToPad(1), false); // tap index 1
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][4].strength() == seq::HitStep, "the new row landed at index 1, right after the cursor - its own pattern 1 is what's cued");
+        app.pad(seq::stepToPad(2), true); app.pad(seq::stepToPad(2), false); // tap index 2 - the earlier row, pushed along by the insert
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() == seq::HitStep, "and the row that used to be at index 1 was pushed to index 2, not overwritten or left in place - an append-only Insert would show pattern 1 here instead");
+
+        app.key(kPlay); // plain Play (Shift + Play is already the metronome toggle, everywhere) cues row 0 and starts
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][4].strength() == seq::HitStep, "Play on Song cues row 0's own pattern (index 1) before starting");
+        app.key(kStop);
+
+        app.key(kFile);
+        CHECK(app.screen() == Screen::InstrumentHome, "File again leaves Song back to Home");
+
+        NullGfx gfx;
+        app.setMeasure(&gfx);
+        auto bytes = [&]()
+        {
+            int total = 0;
+            for (int layer = 0; layer < 6; layer++)
+                if (app.layerVisible(layer))
+                    for (int st = 0; st < app.stagesOf(layer); st++) { Canvas c; c.setMeasure(&gfx); app.draw(layer, st, c); total += c.estimatedBytes(); }
+            return total;
+        };
+        app.key(kFile);
+        std::printf("Song, one row: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "the Song screen is under the display chip's limit too");
     }
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;

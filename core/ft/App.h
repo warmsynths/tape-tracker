@@ -57,7 +57,17 @@ enum class Screen : uint8_t
     BeatLibrary,    // Drum kit's own next step after I1 - pick a built-in beat to start from, or Empty (design I2)
     InstrumentSeq,  // one instrument's own sequencer - Drum kit, Chord synth and Mono synth are real (design A1 to A7); Sampler shows a plain placeholder until its stage lands
     PatternBank,    // the pattern bank (design N1/N2) - reached with Pattern from anywhere in the Instrument Sequencer
-    InstrumentMix   // the mixer (design M1) - reached with Master from anywhere in the Instrument Sequencer
+    InstrumentMix,  // the mixer (design M1) - reached with Master from anywhere in the Instrument Sequencer
+    Song            // the song arranger (design G1) - reached with File from anywhere in the Instrument Sequencer.
+                    // Real for: a list of rows (pattern + repeats), moving the cursor, tapping a
+                    // pattern pad to set the cursor row's pattern, Insert/Delete. Not yet real: G2's
+                    // held-row settings (mutes, fill, tempo ramp, transpose, label), G3's range
+                    // select/loop, G4's windowing past 32 rows, and - the biggest honest gap -
+                    // automatic advance from one row to the next during playback. That needs a
+                    // real answer to "how long is a row" against patterns whose instruments can
+                    // already have different lengths from each other (N2's own polymeter), which
+                    // deserves a deliberate decision, not a guess, so Shift + Play here only cues
+                    // the first row's pattern and starts it - it doesn't yet drive the arrangement.
 };
 
 enum class Popup : uint8_t
@@ -560,12 +570,11 @@ class App
     void patternBankKey(int k);
     void patternBankPad(int pad, bool down);
     void drawPatternBank(class Pen& p) const;
-    // Holding a slot (design N2) opens its settings - for this pass, just B3's Lengths (a real,
-    // data-model-ready feature: each instrument can already carry its own `bars`, just nothing ever
-    // set it to anything but 2). Name, Swing, Step size, Transpose, Fill pattern and In song, N2's
-    // other six, are real design items with no backing feature to show yet - not built this pass.
-    // Same hold/tap mechanism as instrumentSeqPad/instrumentSeqHoldTick, kept separate since this is
-    // a different screen with its own slots, not steps.
+    // Holding a slot (design N2) opens its settings: B1 Name, B3 Lengths, B5 Scale, B6 Transpose
+    // are real. Fill pattern and In song, N2's remaining two, need a Fill-trigger mechanism and the
+    // Song screen's own row data respectively - still not built this pass. Same hold/tap mechanism
+    // as instrumentSeqPad/instrumentSeqHoldTick, kept separate since this is a different screen with
+    // its own slots, not steps.
     int patternHeldSlot = -1;
     int pendingHoldPatternPad = -1;
     uint32_t pendingHoldPatternAt = 0;
@@ -574,11 +583,29 @@ class App
     int pendingExitSlot = -1;
     uint32_t pendingExitSlotAt = 0;
     int patternLengthsInst = 0; // which of the 8 instruments Up/Down has focused in the Lengths editor
-    int patternHeldFocus = 0; // which of the held slot's own tiles the jog edits: 0 Lengths (B3), 1 Scale (B5)
+    int patternHeldFocus = 0; // which of the held slot's own tiles the jog edits: 0 Lengths (B3), 1 Scale (B5), 2 Transpose (B6)
     void patternBankHoldTick();
     void patternLengthsJog(int dir); // toggles the focused instrument's bars between 1 and 2
     void patternScaleJog(int dir); // cycles the held slot's own step size: design N2's "Scale"
     void patternTransposeJog(int dir); // design N2's "Transpose" (B6): the held slot's own semitone shift
+    // ---- Song (InstrumentPages.cpp, design G1): a real row list (pattern + repeats), cursor
+    // movement, Insert/Delete and tapping a pattern pad to set the cursor row's pattern. Reached
+    // with File from anywhere in the Instrument Sequencer (the physical Song key is already spent
+    // one level up, same situation as Instr - see the note where File is bound in App::key()).
+    // What's NOT built this pass, honestly: G2's held-row settings (mutes, fill, tempo ramp,
+    // transpose, label), G3's range select/loop, G4's windowing past 32 rows, and - the real gap -
+    // automatic advance from one row to the next during playback, which needs a deliberate answer
+    // to "how long is a row" against patterns whose instruments can already have different lengths
+    // from each other (N2's polymeter) before it can be built honestly. Shift + Play here only cues
+    // row 0's pattern and starts it; it doesn't drive the arrangement forward on its own yet.
+    seq::SongRow songRows[seq::kMaxSongRows];
+    uint8_t songRowCount = 0;
+    int songCursor = 0; // which row Up/Down/Insert/Delete and a pattern-pad tap act on
+    int songFocus = 0; // which of the cursor row's own fields the jog edits: 0 Pattern (B3), 1 Repeats (B4)
+    void songKey(int k);
+    void songPad(int pad, bool down);
+    void songJog(int delta); // edits the cursor row's focused field: Pattern or Repeats
+    void drawSong(class Pen& p) const;
     // ---- Mixer (InstrumentPages.cpp, design M1): level, mute and solo are real - level scales the
     // velocity of every note or hit as it triggers (instrumentAdvanceOne), mute silences it
     // outright and cuts anything already sounding immediately, solo silences everyone else the same
@@ -591,7 +618,7 @@ class App
     void instrumentMixKey(int k);
     void instrumentMixJog(int delta);
     void drawInstrumentMix(class Pen& p) const;
-    bool inInstrumentWorld() const { return current == Screen::InstrumentHome || current == Screen::InstrumentPick || current == Screen::BeatLibrary || current == Screen::InstrumentSeq || current == Screen::PatternBank || current == Screen::InstrumentMix; }
+    bool inInstrumentWorld() const { return current == Screen::InstrumentHome || current == Screen::InstrumentPick || current == Screen::BeatLibrary || current == Screen::InstrumentSeq || current == Screen::PatternBank || current == Screen::InstrumentMix || current == Screen::Song; }
     // ---- Recording: the ready screen, what is heard while recording, the loop region (RecPages.cpp)
     struct RecUi
     {

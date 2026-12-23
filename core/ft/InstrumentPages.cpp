@@ -1915,6 +1915,124 @@ void App::drawPatternBank(Pen& p) const
 }
 
 //--------------------------------------------------------------------------------------------
+// Song (design G1): a real row list (pattern + repeats). One deliberate, documented deviation
+// from the design here: G1 puts the 16 patterns on the right-hand physical pads (design O1), but
+// that whole right-hand pad architecture is explicitly not built yet (the user's own call earlier
+// this session: deepen the existing B1-B8 model first, not O2's pad redesign). So a row's pattern
+// is set the same way Scale/Transpose already are - B3 focuses it, the jog cycles it - rather than
+// inventing a second, inconsistent input scheme just for this screen.
+void App::songKey(int k)
+{
+    if (k == kFile) { open(Screen::InstrumentHome); return; }
+    if (k == kPlay)
+    {
+        // Shift + Play is already spent globally (it toggles the metronome click, everywhere,
+        // long before this screen existed), so plain Play is what's actually available here - it
+        // cues row 0's pattern before starting, which is as close to "play the song from the top"
+        // as this pass gets.
+        if (instAllPlaying) instrumentStopAll();
+        else { if (songRowCount > 0) patternSwitch(songRows[0].pattern); instrumentPlayAll(); }
+        refresh(true);
+        return;
+    }
+    if (k == kStop) { instrumentStopAll(); refresh(true); return; }
+    if (k == kB1) // Insert: a new row after the cursor (or the first one, if the song is empty)
+    {
+        if (songRowCount < seq::kMaxSongRows)
+        {
+            const int at = songRowCount == 0 ? 0 : songCursor + 1;
+            for (int i = songRowCount; i > at; i--) songRows[i] = songRows[i - 1];
+            songRows[at].pattern = (uint8_t)currentPatternSlot;
+            songRows[at].repeats = 1;
+            songRowCount++;
+            songCursor = at;
+        }
+        refresh(true);
+        return;
+    }
+    if (k == kB2) // Delete: remove the cursor row
+    {
+        if (songRowCount > 0)
+        {
+            for (int i = songCursor; i < songRowCount - 1; i++) songRows[i] = songRows[i + 1];
+            songRowCount--;
+            if (songCursor >= songRowCount) songCursor = songRowCount > 0 ? songRowCount - 1 : 0;
+        }
+        refresh(true);
+        return;
+    }
+    if (k == kB3) { songFocus = 0; refresh(true); return; } // Pattern
+    if (k == kB4) { songFocus = 1; refresh(true); return; } // Repeats
+    if (k == kUp) { if (songCursor > 0) songCursor--; refresh(true); return; }
+    if (k == kDown) { if (songCursor < songRowCount - 1) songCursor++; refresh(true); return; }
+}
+
+void App::songPad(int pad, bool down)
+{
+    if (!down) return;
+    const int row = seq::padToStep(pad);
+    if (row < 0 || row >= songRowCount) return;
+    songCursor = row;
+    // "Tap a row: jump there" (design G1) - simplified to an immediate cue, since the real gesture
+    // ("at the end of the current row") needs the auto-advance clock this pass doesn't build yet.
+    patternSwitch(songRows[row].pattern);
+    refresh(true);
+}
+
+void App::songJog(int delta)
+{
+    if (songRowCount == 0 || songCursor < 0 || songCursor >= songRowCount) return;
+    seq::SongRow& row = songRows[songCursor];
+    if (songFocus == 1)
+    {
+        int v = (int)row.repeats + delta;
+        row.repeats = (uint8_t)(v < 1 ? 1 : (v > 16 ? 16 : v));
+    }
+    else
+    {
+        int v = (int)row.pattern + delta;
+        row.pattern = (uint8_t)(v < 0 ? 0 : (v > seq::kPatternSlots - 1 ? seq::kPatternSlots - 1 : v));
+    }
+    refresh(true);
+}
+
+void App::drawSong(Pen& p) const
+{
+    const Palette& c = pal;
+    p.text(16, 9, "Song", F17B, c.text);
+    if (songRowCount == 0)
+        p.text(16, 42, "Empty. B1 (Insert) adds a row using the pattern you're currently on.", F12, c.text);
+    else
+        p.text(16, 42, "Tap a row to cue it. B3 Pattern, B4 Repeats - pick a row's jog field.", F12, c.text);
+    for (int row = 0; row < seq::kMaxSongRows; row++)
+    {
+        const int col = row & 7, r = row >> 3, x = stepX(col), y = kStepY0 + r * (kStepH + 6);
+        const bool has = row < songRowCount;
+        const bool cur = row == songCursor && songRowCount > 0;
+        p.round(x, y, kStepW, kStepH, cur ? c.text : (has ? mixColor(c.bg, c.text, 16) : c.panel), 12);
+        char label[16];
+        if (has) fmt(label, sizeof label, "%d: P%d", row + 1, songRows[row].pattern + 1);
+        else fmt(label, sizeof label, "%d", row + 1);
+        p.textMid(x, kStepW, y + (kStepH - 18) / 2, label, F14B, cur ? c.bg : c.text);
+        if (has && songRows[row].repeats != 1)
+        {
+            char rep[8]; fmt(rep, sizeof rep, "x%d", songRows[row].repeats);
+            p.textMid(x, kStepW, y + (kStepH - 18) / 2 + 16, rep, F12, cur ? c.bg : c.dim);
+        }
+    }
+    if (songRowCount > 0)
+    {
+        char hdr[48]; fmt(hdr, sizeof hdr, "Row %d of %d", songCursor + 1, songRowCount);
+        p.text(16, 294, hdr, F12, c.dim);
+        char line[48]; fmt(line, sizeof line, "Pattern %d, x%d", songRows[songCursor].pattern + 1, songRows[songCursor].repeats);
+        p.text(16, 316, line, F17B, c.text);
+    }
+    p.text(16, 418, "Play cues row 1 and starts it - it doesn't advance through the song on its own yet. File goes back.", F12, c.dim);
+    const char* labels[8] = { "Insert", "Delete", "Pattern", "Repeats", "", "", "", "" };
+    p.buttons(labels, (uint8_t)(1 << (songFocus == 1 ? 3 : 2)));
+}
+
+//--------------------------------------------------------------------------------------------
 // Mixer (design M1): level is real (see applyLevel above); pan and the reverb/delay sends are
 // drawn as the design shows them, fixed at their centre/zero defaults, since the synth has no
 // per-instrument routing for them yet - see the note on mixFocus in App.h.
@@ -2104,6 +2222,25 @@ void App::instrumentLights()
             {
                 const seq::BankPattern* bp = hal.patternBank(slot);
                 lv = slot == currentPatternSlot ? 31 : ((bp != nullptr && bp->used) ? 14 : 3);
+            }
+            if (lightSent[pad] != (uint8_t)lv) { lightSent[pad] = (uint8_t)lv; hal.padLight(pad, lv); }
+        }
+        return;
+    }
+    if (current == Screen::Song)
+    {
+        for (int pad = 0; pad < 48; pad++)
+        {
+            int lv = 0;
+            const int row = seq::padToStep(pad); // left hand: rows 0 to 31 (design G4's windowing past 32 isn't built yet)
+            if (row >= 0)
+                lv = row == songCursor ? 31 : (row < songRowCount ? 14 : 3);
+            else if (seq::padIsRightHand(pad))
+            {
+                const int patIdx = seq::rightHandRow(pad) * 4 + seq::rightHandCol(pad); // all 16 right-hand pads: patterns A01-A16
+                const bool isCursorsPattern = songCursor >= 0 && songCursor < songRowCount && songRows[songCursor].pattern == patIdx;
+                const seq::BankPattern* bp = hal.patternBank(patIdx);
+                lv = isCursorsPattern ? 31 : ((bp != nullptr && bp->used) ? 14 : 3);
             }
             if (lightSent[pad] != (uint8_t)lv) { lightSent[pad] = (uint8_t)lv; hal.padLight(pad, lv); }
         }

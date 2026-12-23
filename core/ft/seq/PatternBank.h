@@ -38,6 +38,17 @@ struct BankPattern
     bool used = false; // false: nothing has ever been saved into this slot
     BankTrack track[kInstruments];
 };
+
+// The song arranger (design G1): a row just points at a pattern bank slot and says how many times
+// to repeat it - tiny on purpose, since the actual content lives in the pattern it points to.
+// Capped at 32 for this first pass (design G4's windowing for a longer song isn't built yet) -
+// 32 rows is 64 bytes total, nowhere near a memory concern the way BankPattern itself is.
+constexpr int kMaxSongRows = 32;
+struct SongRow
+{
+    uint8_t pattern = 0;
+    uint8_t repeats = 1;
+};
 } // namespace seq
 } // namespace ft
 
