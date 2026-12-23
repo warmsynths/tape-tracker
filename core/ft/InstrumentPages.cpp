@@ -330,6 +330,27 @@ void App::drawInstrumentHome(Pen& p) const
             p.text(x + 10, 166, "steps", F12, c.dim);
             char usedStr[16]; fmt(usedStr, sizeof usedStr, "%d", used);
             p.text(x + 10, 182, usedStr, F17B, c.text);
+
+            // "what it is playing now" (design H1): the chord or note at the current playhead step,
+            // reusing the exact labels the sequencer's own step grid already shows for them. Drum
+            // kit's own voice names run too long for a 72px-wide card (e.g. "Closed hat") and several
+            // can hit the same step at once, so this is Chord synth and Mono synth only for now.
+            if (instAllPlaying && (ins.machine == seq::Machine::Chord || ins.machine == seq::Machine::Mono))
+            {
+                const int step = instPlay[i].lastStep;
+                if (step >= 0 && ins.lane.part[seq::Main].steps[step].strength() != seq::Rest)
+                {
+                    static const char* const kNoteNames[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+                    const seq::StepNote& n = ins.lane.part[seq::Main].note[step];
+                    const char* now = ins.machine == seq::Machine::Chord ? kChordLabel[n.value % 7] : kNoteNames[((monoNoteFor(ins, n.value, n.octave) % 12) + 12) % 12];
+                    char buf[16]; fmt(buf, sizeof buf, "Now: %s", now);
+                    p.text(x + 10, 206, buf, F14B, c.text);
+                }
+            }
+
+            // A simple level indicator (design H1's "a level meter"): the Mixer's own fader position.
+            p.text(x + 10, 236, "Level", F12, c.dim);
+            p.bar(x + 10, 252, 72, 6, (ins.levelDb + 24) * 100 / 24, m, mixColor(c.bg, c.text, 10));
         }
         p.round(x + 10, 354, 34, 22, ins.muted ? c.text : mixColor(c.bg, c.text, 8), 11);
         p.textMid(x + 10, 34, 356, "M", F14B, ins.muted ? c.bg : c.text);
