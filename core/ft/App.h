@@ -54,6 +54,7 @@ enum class Screen : uint8_t
     Main, Tempo, Editor, Glitch, Master, Input, Project, NameEntry, Settings, Export, Pads, Memory, Mixer, PadSample, Load, Resample, Device, Chords, Sound, SoundAdv, Calibrate, Sets, Play, Fx, Filter, Role, RoleSound, ArmLevel, Seq, SeqStep, SeqLib, SeqInfo, SeqVoice, SeqHuman, SeqMidi, SeqPat, SeqChain, SeqPrint, RecReady, LoopEdit, Harmony,
     InstrumentHome, // the Instrument Sequencer rebuild's Home screen (design H1/H2), reached for now from Main with Shift + Instr - a staged preview, not yet the real entry point
     InstrumentPick, // choosing a machine for an empty slot (design I1)
+    BeatLibrary,    // Drum kit's own next step after I1 - pick a built-in beat to start from, or Empty (design I2)
     InstrumentSeq,  // one instrument's own sequencer - Drum kit, Chord synth and Mono synth are real (design A1 to A7); Sampler shows a plain placeholder until its stage lands
     PatternBank,    // the pattern bank (design N1/N2) - reached with Pattern from anywhere in the Instrument Sequencer
     InstrumentMix   // the mixer (design M1) - reached with Master from anywhere in the Instrument Sequencer
@@ -514,6 +515,22 @@ class App
     void drawInstrumentHome(class Pen& p) const;
     void drawInstrumentPick(class Pen& p) const;
     void drawInstrumentSeq(class Pen& p) const;
+    // ---- Beat library (InstrumentPages.cpp, design I2/I3): Drum kit's "Next" on the machine
+    // picker lands here instead of straight on the sequencer, so a fresh drum instrument can start
+    // from a real groove. Scoped down hard from the full design: one genre (Breakbeat) with one
+    // real, fully-specified beat (Amen, Brother) rather than fabricated pattern data attributed to
+    // songs this codebase has no authoritative source for; the others are shown, named, but marked
+    // as not added yet rather than invented. No "Load new" (always loads into the instrument just
+    // picked), no Genre/Tempo/Feel filters, no waveform/lane preview (text only - a 4-lane, 32-step
+    // grid here would be the same per-cell byte trap the round-8 brief warned about for Drums,
+    // worse since the Home screen already avoids it with a single fill bar per instrument).
+    bool libHearing = false;       // Hear toggled on: a real preview plays via the synth, not a placeholder
+    uint32_t libPreviewAt = 0;
+    int libPreviewStep = -1;
+    void instrumentLibraryKey(int k);
+    void instrumentLibraryTick(); // called from tick(): advances the Hear preview
+    void drawInstrumentLibrary(class Pen& p) const;
+    void libraryLoad(int slot);  // writes the one built-in beat's steps into that instrument's Drum data
     // ---- Pattern bank (InstrumentPages.cpp, design N1/N2): a bank of saved step-data snapshots,
     // switching all 8 instruments' steps together. An instrument's own identity (machine, name,
     // colour, key, chords, kit, sample) is not part of a pattern - only step data is. Scoped down
@@ -554,7 +571,7 @@ class App
     void instrumentMixKey(int k);
     void instrumentMixJog(int delta);
     void drawInstrumentMix(class Pen& p) const;
-    bool inInstrumentWorld() const { return current == Screen::InstrumentHome || current == Screen::InstrumentPick || current == Screen::InstrumentSeq || current == Screen::PatternBank || current == Screen::InstrumentMix; }
+    bool inInstrumentWorld() const { return current == Screen::InstrumentHome || current == Screen::InstrumentPick || current == Screen::BeatLibrary || current == Screen::InstrumentSeq || current == Screen::PatternBank || current == Screen::InstrumentMix; }
     // ---- Recording: the ready screen, what is heard while recording, the loop region (RecPages.cpp)
     struct RecUi
     {

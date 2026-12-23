@@ -313,6 +313,7 @@ void App::keyScreen(int k)
         case Screen::Harmony: harmonyKey(k); break;
         case Screen::InstrumentHome: instrumentHomeKey(k); break;
         case Screen::InstrumentPick: instrumentPickKey(k); break;
+        case Screen::BeatLibrary: instrumentLibraryKey(k); break;
         case Screen::InstrumentSeq: instrumentSeqKey(k); break;
         case Screen::PatternBank: patternBankKey(k); break;
         case Screen::InstrumentMix: instrumentMixKey(k); break;

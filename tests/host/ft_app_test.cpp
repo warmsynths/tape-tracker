@@ -2114,8 +2114,10 @@ int main()
         app.key(kB3); // slot 3, empty
         CHECK(app.screen() == Screen::InstrumentPick, "an empty slot's key opens the machine picker");
         app.key(kB1); // focus Drum kit
-        app.key(kB8); // Next: commit
-        CHECK(app.screen() == Screen::InstrumentSeq, "Next opens the new instrument's sequencer");
+        app.key(kB8); // Next: opens the beat library (design I2) instead of the sequencer directly
+        CHECK(app.screen() == Screen::BeatLibrary, "Next on Drum kit opens the beat library first");
+        app.key(kB7); // Empty: skip it for this test
+        CHECK(app.screen() == Screen::InstrumentSeq, "Empty opens the new instrument's sequencer");
         CHECK(hal.instrumentStore[2].machine == seq::Machine::Drum, "slot 3 (index 2) is now a Drum kit");
         app.pad(0, true); app.pad(0, false); // step 1, the default voice (Kick)
         CHECK(hal.instrumentStore[2].drum.part[seq::Main].steps[seq::Kick][0].strength() == seq::HitStep, "pad 1 toggles a hit on step 1");
@@ -2171,7 +2173,7 @@ int main()
         App app(hal, palette());
         app.enter();
         app.setShift(true); app.key(kInstr); app.setShift(false);
-        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty (skip the beat library)
         app.pad(0, true); app.pad(0, false); // a Kick hit on step 1, in pattern 1 (the default current slot)
         app.key(kB8); // back to Home
 
@@ -2199,7 +2201,7 @@ int main()
         App app(hal, palette());
         app.enter();
         app.setShift(true); app.key(kInstr); app.setShift(false);
-        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty (skip the beat library)
         app.pad(0, true); app.pad(0, false); // a Kick hit on step 1, in pattern 1
         app.key(kB8); // back to Home
 
@@ -2243,7 +2245,7 @@ int main()
         App app(hal, palette());
         app.enter();
         app.setShift(true); app.key(kInstr); app.setShift(false);
-        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit, voice defaults to Kick
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty, voice defaults to Kick
         app.pad(0, true); app.pad(0, false); // step 1: a Kick hit - inside a 1-bar loop
         app.key(kDown); app.key(kDown); // voice to Snare (kUiOrder: Kick, KickAlt, Snare, ...)
         // Physical pads are numbered in rows of 12 (8 step columns + 4 right-hand), not 8 - step 16
@@ -2283,7 +2285,7 @@ int main()
         App app(hal, palette());
         app.enter();
         app.setShift(true); app.key(kInstr); app.setShift(false);
-        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty (skip the beat library)
         app.key(kB8); // back to Home - pattern 1 (slot 0) is current, and saved on the way to the bank below
 
         app.key(kPattern); // the bank
@@ -2302,7 +2304,7 @@ int main()
         App app(hal, palette());
         app.enter();
         app.setShift(true); app.key(kInstr); app.setShift(false);
-        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty (skip the beat library)
         CHECK(app.screen() == Screen::InstrumentSeq, "the new Drum kit opens its sequencer");
         app.pad(0, true); app.pad(0, false); // a hit on step 1 of the default voice (Kick)
         app.key(kPlay);
@@ -2362,7 +2364,7 @@ int main()
         App app(hal, palette());
         app.enter();
         app.setShift(true); app.key(kInstr); app.setShift(false);
-        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty (skip the beat library)
         app.pad(0, true); app.pad(0, false); // a quick tap: Kick hit on step 1
         CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() == seq::HitStep, "a quick tap still toggles");
 
@@ -2396,7 +2398,7 @@ int main()
         App app(hal, palette());
         app.enter();
         app.setShift(true); app.key(kInstr); app.setShift(false);
-        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty (skip the beat library)
 
         app.setShift(true); app.pad(0, true); app.pad(0, false); app.setShift(false); // Shift + step 1: starts a range of one
         app.setShift(true); app.pad(0, true); app.pad(0, false); app.setShift(false); // Shift + the same, only selected step: lets go
@@ -2444,7 +2446,7 @@ int main()
         App app(hal, palette());
         app.enter();
         app.setShift(true); app.key(kInstr); app.setShift(false);
-        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit, voice defaults to Kick
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty, voice defaults to Kick
         app.key(kRight); // Trig -> Sound
         app.key(kB1); app.jog(1); app.jog(1); // Tune (tile 0, the default focus): +2 semitones
         app.key(kB2); app.jog(-1); // Decay (tile 1): -5%
@@ -2478,7 +2480,7 @@ int main()
         App app(hal, palette());
         app.enter();
         app.setShift(true); app.key(kInstr); app.setShift(false);
-        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit, voice defaults to Kick
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty, voice defaults to Kick
         app.pad(0, true); app.pad(0, false); // a hit on step 1
         app.key(kRight); // Sound page
         app.key(kB1); app.jog(1); app.jog(1); // voice Tune: +2
@@ -2508,7 +2510,7 @@ int main()
         App app(hal, palette());
         app.enter();
         app.setShift(true); app.key(kInstr); app.setShift(false);
-        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit, voice defaults to Kick
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty, voice defaults to Kick
         app.key(kRight); // Trig -> Sound
 
         // Give steps 1 and 3 genuinely different locked Tune values first, same discipline the Trig
@@ -2759,7 +2761,7 @@ int main()
         App app(hal, palette());
         app.enter();
         app.setShift(true); app.key(kInstr); app.setShift(false);
-        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty (skip the beat library)
         app.pad(0, true); app.pad(0, false); // a Kick hit on step 1
         app.key(kB8); // back to Home
 
@@ -2787,14 +2789,14 @@ int main()
         App app(hal, palette());
         app.enter();
         app.setShift(true); app.key(kInstr); app.setShift(false);
-        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit, so there's something to start playing
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty, so there's something to start playing
         app.pad(0, true); app.pad(0, false); // a Kick hit on step 1
         app.key(kB8); // back to Home
         app.key(kPlay); // start playback with only slot 1 configured
         hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
         const int hitsBeforeJoin = hal.drumHits;
 
-        app.key(kB2); app.key(kB1); app.key(kB8); // slot 2: Drum kit too, configured while already playing
+        app.key(kB2); app.key(kB1); app.key(kB8); app.key(kB7); // slot 2: Drum kit too, Empty, configured while already playing
         app.pad(0, true); app.pad(0, false); // a Kick hit on step 1
         app.key(kB8); // back to Home
 
@@ -2814,7 +2816,7 @@ int main()
         App app(hal, palette());
         app.enter();
         app.setShift(true); app.key(kInstr); app.setShift(false);
-        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty (skip the beat library)
         app.pad(0, true); app.pad(0, false); // step 1: a plain Hit
         hal.advance(app, (uint32_t)(FakeHal::kRate * 0.05)); // past the lights' own 40ms throttle, so this state is actually reflected
         CHECK(hal.padLightLevel[0] > hal.padLightLevel[1], "a set step (1) lights up brighter than a rest (step 2, untouched)");
@@ -2868,7 +2870,7 @@ int main()
         std::printf("Instrument Home, all empty: %d bytes\n", bytes());
         CHECK(bytes() < 8172, "Instrument Home (all 8 slots empty) is under the display chip's limit");
 
-        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty (skip the beat library)
         app.pad(0, true); app.pad(0, false);
         std::printf("Instrument Seq, Drum kit: %d bytes\n", bytes());
         CHECK(bytes() < 8172, "Drum kit's sequencer screen is under the display chip's limit");
@@ -2945,9 +2947,11 @@ int main()
         // fill every remaining slot too, alternating machines - an all-populated Home is the worst case
         for (int i = 3; i < seq::kInstruments; i++)
         {
+            const bool drum = i % 3 == 0;
             app.key(kB1 + i);
-            app.key(i % 3 == 0 ? kB1 : (i % 3 == 1 ? kB2 : kB3));
+            app.key(drum ? kB1 : (i % 3 == 1 ? kB2 : kB3));
             app.key(kB8);
+            if (drum) app.key(kB7); // Drum kit's Next opens the beat library first - Empty skips it
             app.key(kB8);
         }
         std::printf("Instrument Home, all 8 populated: %d bytes\n", bytes());
@@ -2978,13 +2982,78 @@ int main()
         std::printf("Mixer, all 8 populated: %d bytes\n", bytes());
         CHECK(bytes() < 8172, "the mixer screen with all 8 slots filled is under the display chip's limit too");
     }
+    {   // The beat library (design I2/I3): Drum kit's Next lands here first, not on an empty grid.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        NullGfx gfx;
+        auto bytes = [&]()
+        {
+            int total = 0;
+            for (int layer = 0; layer < 6; layer++)
+                if (app.layerVisible(layer))
+                    for (int st = 0; st < app.stagesOf(layer); st++) { Canvas c; c.setMeasure(&gfx); app.draw(layer, st, c); total += c.estimatedBytes(); }
+            return total;
+        };
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1, Drum kit, Next
+        CHECK(app.screen() == Screen::BeatLibrary, "Drum kit's Next opens the beat library, not the sequencer directly");
+        std::printf("Beat library: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "the beat library screen is under the display chip's limit");
+
+        app.key(kB8); // Back
+        CHECK(app.screen() == Screen::InstrumentPick, "Back returns to the machine picker");
+        CHECK(hal.instrumentStore[0].machine == seq::Machine::Drum, "the machine choice itself survives going Back");
+
+        app.key(kB8); // Next again: same slot, straight back to the library (still Drum kit in focus)
+        app.key(kB7); // Empty
+        CHECK(app.screen() == Screen::InstrumentSeq, "Empty opens the sequencer");
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() == seq::Rest, "Empty leaves every step blank");
+        app.key(kB8); // Home
+
+        app.key(kB1); // slot 1 again - still Drum kit, reopens its sequencer directly: an already-set
+        // machine is never re-offered the library, only a genuinely empty slot's own key reaches it
+        CHECK(app.screen() == Screen::InstrumentSeq, "a non-empty slot's own key reopens its sequencer directly, no library");
+        app.key(kB8); // Home
+
+        // Slot 2, still empty: Load, this time, checked against the real Amen data.
+        app.key(kB2); app.key(kB1); app.key(kB8); // slot 2, Drum kit, Next: the library
+        CHECK(app.screen() == Screen::BeatLibrary, "a second, still-empty slot reaches the library the same way");
+        app.key(kB2); // Load
+        CHECK(app.screen() == Screen::InstrumentSeq, "Load opens the sequencer with the beat in it");
+        const seq::PartData& part = hal.instrumentStore[1].drum.part[seq::Main];
+        CHECK(part.steps[seq::Kick][0].strength() == seq::HitStep, "Load puts Amen's accented Kick on step 1");
+        CHECK(part.steps[seq::Kick][2].strength() == seq::Ghost, "and its ghost Kick on step 3");
+        CHECK(part.steps[seq::Snare][4].strength() == seq::HitStep, "and its accented Snare on step 5");
+        CHECK(part.steps[seq::Hat][0].strength() == seq::HitStep && part.steps[seq::Hat][30].strength() == seq::HitStep, "and a closed hat on every even step, including the last");
+        CHECK(part.steps[seq::Open][14].strength() == seq::HitStep, "and the open hat where the beat actually opens");
+        CHECK(part.bars == 2, "the full two bars - 32 steps - came with it");
+        CHECK(hal.instrumentStore[1].drum.bpm == 115 && hal.instrumentStore[1].drum.beat == 0, "the project tempo and which beat it came from are recorded too");
+        app.key(kB8); // Home
+
+        // Hear previews for real, through the synth - not a placeholder. Deliberately broken and
+        // restored below to prove this check actually catches a disabled preview, same discipline
+        // as every other feature this session.
+        app.key(kB3); app.key(kB1); app.key(kB8); // slot 3, still empty, Drum kit, Next: the library, nothing loaded yet
+        CHECK(app.screen() == Screen::BeatLibrary, "a third, still-empty slot reaches the library the same way");
+        const int hitsBefore = hal.drumHits;
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.5)); // half a second, Hear still off
+        CHECK(hal.drumHits == hitsBefore, "Hear off: no preview sound at all");
+        app.key(kB1); // Hear on
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.5));
+        CHECK(hal.drumHits > hitsBefore, "Hear on: the beat actually sounds through the synth");
+        app.key(kB1); // Hear off again
+        const int hitsWhileOff = hal.drumHits;
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.5));
+        CHECK(hal.drumHits == hitsWhileOff, "and stops the moment it's toggled off");
+    }
     {   // Mute is real: Shift + a key silences an instrument outright, on Home and on the Mixer,
         // and cuts anything already sounding immediately rather than waiting for its next step
         FakeHal hal;
         App app(hal, palette());
         app.enter();
         app.setShift(true); app.key(kInstr); app.setShift(false);
-        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty (skip the beat library)
         app.pad(0, true); app.pad(0, false); // a Kick hit on step 1
         app.key(kB8); // back to Home
 
@@ -3029,7 +3098,7 @@ int main()
         App app(hal, palette());
         app.enter();
         app.setShift(true); app.key(kInstr); app.setShift(false);
-        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty (skip the beat library)
         for (int s = 0; s < 32; s++) { app.pad(s, true); app.pad(s, false); } // a Kick hit on every step
         app.key(kB8); // back to Home
 
@@ -3076,7 +3145,7 @@ int main()
         App app(hal, palette());
         app.enter();
         app.setShift(true); app.key(kInstr); app.setShift(false);
-        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty (skip the beat library)
         app.pad(0, true); app.pad(0, false); // a Kick hit on step 1
         app.key(kB8); // back to Home
 

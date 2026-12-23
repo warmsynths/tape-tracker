@@ -478,6 +478,10 @@ void App::instrumentPickKey(int k)
         if (ins != nullptr && ins->machine == seq::Machine::Chord) buildDiatonicChords(*ins);
         seqVoiceSel = seq::Kick;
         chordFocus = 0; monoDegreeFocus = 0; monoOctFocus = 0; heldStep = -1; pendingHoldPad = -1; seqPage = 0; soundFocus = 0; rangeStart = -1; rangeEnd = -1;
+        // Drum kit's Next opens the beat library first (design I1/I2) instead of landing straight
+        // on an empty grid - Load/Empty there is what finally takes you to the sequencer, so the
+        // clock-join-if-already-playing step (below) happens there instead of here for Drum.
+        if (ins != nullptr && ins->machine == seq::Machine::Drum) { libHearing = false; libPreviewStep = -1; open(Screen::BeatLibrary); return; }
         // If playback is already running, this freshly-configured instrument needs to join in with
         // a real clock right away - otherwise it sits with a zero stepMs and floods instrumentTickAll
         // (now - lastStepAt < 0 is never true, so it would "advance" on every single tick forever).
@@ -487,6 +491,108 @@ void App::instrumentPickKey(int k)
         return;
     }
     refresh(true);
+}
+
+//--------------------------------------------------------------------------------------------
+// The beat library (design I2/I3): Drum kit's Next lands here instead of an empty grid. One real,
+// fully-specified beat for now (see the scope note on the header declarations) - Amen, Brother,
+// the break every drum machine library has, with the exact hit pattern it's known for.
+namespace
+{
+struct LibHit { uint8_t step; bool accent; };
+// Kick on 1 and the and-of-3 (steps 0, 16: accented; 2, 10, 11, 18, 26: ghosted), snare on 2 and 4
+// with ghost notes around them, closed hat on every 8th note, open hat answering it twice a bar.
+const LibHit kAmenKick[7] = { { 0, true }, { 2, false }, { 10, false }, { 11, false }, { 16, true }, { 18, false }, { 26, false } };
+const LibHit kAmenSnare[10] = { { 4, true }, { 7, false }, { 9, false }, { 12, true }, { 15, false }, { 20, true }, { 23, false }, { 25, false }, { 28, true }, { 31, false } };
+const int kAmenHatCount = 16; // every even step: 0, 2, 4 ... 30
+const uint8_t kAmenOpenHat[2] = { 14, 30 };
+} // namespace
+
+void App::libraryLoad(int slot)
+{
+    seq::Instrument* ins = instrumentSlot(slot);
+    if (ins == nullptr || ins->machine != seq::Machine::Drum) return;
+    seq::PartData& part = ins->drum.part[seq::Main];
+    for (const LibHit& h : kAmenKick) part.steps[seq::Kick][h.step].setStrength(h.accent ? seq::HitStep : seq::Ghost);
+    for (const LibHit& h : kAmenSnare) part.steps[seq::Snare][h.step].setStrength(h.accent ? seq::HitStep : seq::Ghost);
+    for (int i = 0; i < kAmenHatCount; i++) part.steps[seq::Hat][i * 2].setStrength(seq::HitStep);
+    for (uint8_t s : kAmenOpenHat) part.steps[seq::Open][s].setStrength(seq::HitStep);
+    part.bars = 2; // 32 steps, matching the beat's own two bars
+    ins->drum.bpm = 115; // the project's own starting tempo - the beat plays at this, not its original 136
+    ins->drum.swing = 58;
+    ins->drum.beat = 0; // Pattern::beat already exists for exactly this: 255 means written by hand
+}
+
+void App::instrumentLibraryKey(int k)
+{
+    if (k == kB1) { libHearing = !libHearing; libPreviewStep = -1; if (!libHearing) libPreviewAt = 0; refresh(true); return; }
+    if (k == kB2) // Load: into the instrument just picked
+    {
+        libraryLoad(instSelected);
+        libHearing = false;
+        seqVoiceSel = seq::Kick; seqPage = 0;
+        if (instAllPlaying) instrumentStartClock(instSelected);
+        open(Screen::InstrumentSeq);
+        return;
+    }
+    if (k == kB7) // Empty: straight to the sequencer, no steps - setMachine() already cleared it
+    {
+        libHearing = false;
+        if (instAllPlaying) instrumentStartClock(instSelected);
+        open(Screen::InstrumentSeq);
+        return;
+    }
+    if (k == kB8) { libHearing = false; open(Screen::InstrumentPick); return; } // Back
+    refresh(true);
+}
+
+// Called every App::tick() while Hear is on: a real preview through the synth (not a placeholder),
+// stepping the one built-in beat at the project's own starting tempo regardless of which screen
+// state loop it's being read from - this never touches any instrument's own data.
+void App::instrumentLibraryTick()
+{
+    if (!libHearing) return;
+    const uint32_t stepMs = 60000u / 115u / 4u;
+    const uint32_t now = hal.millis();
+    if (libPreviewAt == 0) { libPreviewAt = now; libPreviewStep = -1; }
+    if (now - libPreviewAt < stepMs) return;
+    libPreviewAt += stepMs;
+    libPreviewStep = (libPreviewStep + 1) % 32;
+    for (const LibHit& h : kAmenKick) if (h.step == libPreviewStep) hal.synthDrum(seq::Kick, h.accent ? 127 : 70, nullptr);
+    for (const LibHit& h : kAmenSnare) if (h.step == libPreviewStep) hal.synthDrum(seq::Snare, h.accent ? 127 : 70, nullptr);
+    if (libPreviewStep % 2 == 0) hal.synthDrum(seq::Hat, 90, nullptr);
+    for (uint8_t s : kAmenOpenHat) if (s == libPreviewStep) hal.synthDrum(seq::Open, 100, nullptr);
+}
+
+void App::drawInstrumentLibrary(Pen& p) const
+{
+    const Palette& c = pal;
+    char hdr[48]; fmt(hdr, sizeof hdr, "%d - Drum kit - start from a beat", instSelected + 1);
+    p.text(16, 9, hdr, F17B, c.text);
+    p.text(16, 42, "Pick a beat to load into the steps, or start Empty.", F14, c.dim);
+
+    static const char* const kGenres[8] = { "Breakbeat", "Hip-Hop", "Lo-Fi", "House", "Trap", "Drum & Bass", "Funk", "More" };
+    for (int i = 0; i < 8; i++)
+    {
+        const int y = 70 + i * 24;
+        const bool on = i == 0;
+        p.text(16, y, kGenres[i], F14B, on ? c.text : mixColor(c.bg, c.text, 25));
+        if (!on) p.text(104, y, "not added yet", F12, mixColor(c.bg, c.text, 15));
+    }
+
+    p.round(240, 70, 300, 232, c.panel, 16);
+    p.text(256, 86, "Amen, Brother", F17B, c.text);
+    p.text(256, 108, "The Winstons - 1969", F14, c.dim);
+    p.text(256, 136, "136 BPM, plays at 115", F14B, c.text);
+    p.text(256, 156, "Swung - 2 bars, 32 steps", F12, c.dim);
+    p.text(256, 186, "Kick on 1 and the and-of-3,", F14, c.text);
+    p.text(256, 204, "ghost snares around 2 and 4.", F14, c.text);
+    p.text(256, 232, libHearing ? "Hearing it now" : "Hear to preview it", F12, libHearing ? c.text : c.dim);
+
+    p.text(16, 396, "22 swung breakbeats are planned here; only Amen, Brother is real so far.", F14B, c.text);
+    p.text(16, 418, "Load puts it in this instrument's steps, at the project tempo. Empty starts blank.", F12, c.dim);
+    const char* labels[8] = { libHearing ? "Stop" : "Hear", "Load", "", "", "", "", "Empty", "Back" };
+    p.buttons(labels, libHearing ? 1 : 0);
 }
 
 //--------------------------------------------------------------------------------------------

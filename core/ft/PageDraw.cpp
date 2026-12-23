@@ -98,6 +98,7 @@ void App::buildPage()
         case Screen::Harmony: drawHarmony(p); break;
         case Screen::InstrumentHome: drawInstrumentHome(p); break;
         case Screen::InstrumentPick: drawInstrumentPick(p); break;
+        case Screen::BeatLibrary: drawInstrumentLibrary(p); break;
         case Screen::InstrumentSeq: drawInstrumentSeq(p); break;
         case Screen::PatternBank: drawPatternBank(p); break;
         case Screen::InstrumentMix: drawInstrumentMix(p); break;
