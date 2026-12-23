@@ -296,10 +296,21 @@ int16_t* FourTrackHal::calibrationBuffer(uint32_t& frames)
     return calibrationClicks;
 }
 
-// Lights from the chord pads sit on the back layer: the front layer is the stock hit light
+// Lights from the chord pads sit on the back layer: the front layer is the stock hit light.
+// cMtPadsBacklight::setBackLayer takes the *max* of our own value and whatever the front layer
+// already holds for that pad (mtPadsBacklight.cpp), and setting the back layer to 0 falls back to
+// showing the front layer's own value rather than actually going dark. On real hardware the stock
+// firmware leaves a nonzero front-layer baseline on these pads (its own idle "this is pressable"
+// glow), so every low or zero value we send gets floored at that baseline - this is why a sparse
+// step pattern reads as near-uniform brightness on the device even though the same values draw
+// correctly graduated in the web emulator, which has no such second layer to fight. While the
+// Instrument Sequencer owns these 48 pads, it needs the back layer to be the only thing showing on
+// them, so explicitly zero the front layer here too - this is the only place in the real build that
+// manages these pads, so there's nothing else relying on their own front-layer state.
 void FourTrackHal::padLight(int pad, int level)
 {
     if (pad < 0 || pad >= 48) return;
+    padsBacklight.setFrontLayer(0, 0, (uint8_t)pad);
     padsBacklight.setBackLayer(level > 0 ? 1 : 0, (uint8_t)(level > 31 ? 31 : level), (uint8_t)pad);
 }
 

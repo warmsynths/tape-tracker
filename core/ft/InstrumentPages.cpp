@@ -1353,6 +1353,15 @@ void App::instrumentSeqPad(int pad, bool down, int velocity)
     }
     if (down)
     {
+        if (heldStep == step)
+        {
+            // A down while this exact step is already held: either a deliberate second press
+            // meaning "leave" (handled on its own release below, once pendingExitStep isn't
+            // pending for it), or the real hardware noise this whole mechanism exists to absorb.
+            // Either way, any exit this step's held view was about to settle into is stale now.
+            pendingExitStep = -1;
+            return;
+        }
         // Don't toggle yet - wait to see whether this turns into a genuine hold
         // (instrumentSeqHoldTick) or a plain tap (handled below, on release).
         pendingHoldPad = pad;
@@ -1360,7 +1369,14 @@ void App::instrumentSeqPad(int pad, bool down, int velocity)
         return;
     }
     if (pendingHoldPad == pad) pendingHoldPad = -1;
-    if (heldStep == step) { heldStep = -1; refresh(true); return; } // ending a genuine hold: no toggle
+    if (heldStep == step)
+    {
+        // Don't end the hold on this release yet - instrumentSeqHoldTick only commits it once the
+        // pad has stayed quiet for a short settle window (see the field comment in App.h for why).
+        pendingExitStep = step;
+        pendingExitAt = hal.millis();
+        return;
+    }
     seq::Instrument* ins = instrumentSlot(instSelected);
     if (ins == nullptr) return;
     if (ins->machine == seq::Machine::Drum)
@@ -1385,17 +1401,30 @@ void App::instrumentSeqPad(int pad, bool down, int velocity)
 
 // Called every App::tick(): promotes a pad that's been down past the hold threshold into a genuine
 // held step, same spirit as the design's own "hold a step" gesture (A2) - 300ms, a plain, ordinary
-// long-press threshold, not a value taken from anywhere else in this codebase.
+// long-press threshold, not a value taken from anywhere else in this codebase. Also settles a
+// pending exit (see App.h's field comment): a release only actually ends the held view once the
+// pad has stayed quiet for this same kind of short window, so real hardware's occasional up/down
+// noise right around a hold being promoted can't end it before a finger has actually lifted.
 void App::instrumentSeqHoldTick()
 {
-    if (pendingHoldPad < 0 || hal.millis() - pendingHoldAt < 300) return;
-    const int step = seq::padToStep(pendingHoldPad);
-    pendingHoldPad = -1;
-    if (step < 0) return;
-    heldStep = step;
-    heldTileFocus = 0;
-    rangeStart = -1; rangeEnd = -1; // a range and a single held step are mutually exclusive
-    refresh(true);
+    if (pendingHoldPad >= 0 && hal.millis() - pendingHoldAt >= 300)
+    {
+        const int step = seq::padToStep(pendingHoldPad);
+        pendingHoldPad = -1;
+        if (step >= 0)
+        {
+            heldStep = step;
+            heldTileFocus = 0;
+            rangeStart = -1; rangeEnd = -1; // a range and a single held step are mutually exclusive
+            pendingExitStep = -1; // this pad just came back - any exit it was about to settle into is stale
+            refresh(true);
+        }
+    }
+    if (pendingExitStep >= 0 && hal.millis() - pendingExitAt >= 80)
+    {
+        if (heldStep == pendingExitStep) { heldStep = -1; refresh(true); }
+        pendingExitStep = -1;
+    }
 }
 
 //--------------------------------------------------------------------------------------------
@@ -1574,6 +1603,7 @@ void App::patternBankPad(int pad, bool down)
     }
     if (down)
     {
+        if (patternHeldSlot == slot) { pendingExitSlot = -1; return; } // noise or a deliberate exit tap - see its release below
         // Don't switch yet - wait to see whether this turns into a genuine hold (design N2's
         // settings panel, patternBankHoldTick) or a plain tap (switch, handled below on release).
         pendingHoldPatternPad = pad;
@@ -1581,22 +1611,41 @@ void App::patternBankPad(int pad, bool down)
         return;
     }
     if (pendingHoldPatternPad == pad) pendingHoldPatternPad = -1;
-    if (patternHeldSlot == slot) { patternHeldSlot = -1; refresh(true); return; } // ending a genuine hold: no switch
+    if (patternHeldSlot == slot)
+    {
+        // Don't end the hold on this release yet - patternBankHoldTick only commits it once the pad
+        // has stayed quiet for a short settle window (pendingExitSlot, same defence and reason as
+        // instrumentSeqPad's pendingExitStep in App.h).
+        pendingExitSlot = slot;
+        pendingExitSlotAt = hal.millis();
+        return;
+    }
     patternSwitch(slot);
     refresh(true);
 }
 
 // Called every App::tick(): promotes a slot pad that's been down past the hold threshold into a
-// genuinely held slot (design N2), same 300ms threshold and spirit as instrumentSeqHoldTick.
+// genuinely held slot (design N2), same 300ms threshold and spirit as instrumentSeqHoldTick. Also
+// settles a pending exit the same way instrumentSeqHoldTick does.
 void App::patternBankHoldTick()
 {
-    if (pendingHoldPatternPad < 0 || hal.millis() - pendingHoldPatternAt < 300) return;
-    const int slot = seq::padToStep(pendingHoldPatternPad);
-    pendingHoldPatternPad = -1;
-    if (slot < 0) return;
-    patternHeldSlot = slot;
-    patternLengthsInst = 0;
-    refresh(true);
+    if (pendingHoldPatternPad >= 0 && hal.millis() - pendingHoldPatternAt >= 300)
+    {
+        const int slot = seq::padToStep(pendingHoldPatternPad);
+        pendingHoldPatternPad = -1;
+        if (slot >= 0)
+        {
+            patternHeldSlot = slot;
+            patternLengthsInst = 0;
+            pendingExitSlot = -1;
+            refresh(true);
+        }
+    }
+    if (pendingExitSlot >= 0 && hal.millis() - pendingExitSlotAt >= 80)
+    {
+        if (patternHeldSlot == pendingExitSlot) { patternHeldSlot = -1; refresh(true); }
+        pendingExitSlot = -1;
+    }
 }
 
 void App::drawPatternBank(Pen& p) const

@@ -2295,9 +2295,31 @@ int main()
         app.pad(seq::stepToPad(1), false);
         CHECK(hal.instrumentStore[0].drum.part[seq::Main].bars == 2, "the live instrument (still showing slot 1) is untouched - slot 2 isn't loaded");
         CHECK(hal.patternBankStore[1].track[0].bars == 1, "slot 2's own saved copy got the change instead");
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.1)); // let the hold's exit settle before a fresh tap
 
         app.pad(seq::stepToPad(1), true); app.pad(seq::stepToPad(1), false); // switch to slot 2
         CHECK(hal.instrumentStore[0].drum.part[seq::Main].bars == 1, "switching to slot 2 now loads its 1-bar length");
+    }
+    {   // Same real-hardware bounce defence as the sequencer's held step (pendingExitSlot): a bounce
+        // right after releasing a held slot must not fall through and switch patterns by accident.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty (bars stays 2)
+        app.key(kB8); // Home - pattern 1 is current and saved
+
+        app.key(kPattern); // the bank
+        app.pad(seq::stepToPad(1), true); // hold slot 2
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35));
+        app.key(kB3); app.jog(1); // slot 2's own copy: bars 2 -> 1
+        app.pad(seq::stepToPad(1), false); // release - a real finger would still be down here
+        app.pad(seq::stepToPad(1), true); app.pad(seq::stepToPad(1), false); // the bounce's own extra down/up
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].bars == 2, "a bounce right after releasing a held slot doesn't switch patterns by accident");
+
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.1)); // let it actually go quiet
+        app.pad(seq::stepToPad(1), true); app.pad(seq::stepToPad(1), false); // a genuine fresh tap
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].bars == 1, "once it's actually settled, a real tap switches normally again");
     }
     {   // Instrument Sequencer Stage 3: Play/Stop actually sounds the instrument being viewed
         FakeHal hal;
@@ -2374,6 +2396,7 @@ int main()
         app.jog(1); app.jog(1); // Velocity (tile 0, the default focus): Hit -> Accent
         app.pad(0, false); // let go of a genuine hold: must not toggle the step off
         CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() == seq::Accent, "holding let the jog raise it to Accent, and releasing a hold doesn't clear it");
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.1)); // let the hold's exit settle before a fresh tap
 
         app.pad(0, true); app.pad(0, false); // a plain tap again, no hold this time
         CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() == seq::Rest, "a plain tap afterwards still toggles it off");
@@ -2390,6 +2413,29 @@ int main()
         CHECK(s5.length() == 1, "B1 to B5 focus which tile the jog changes - Length moved");
         CHECK(s5.condition() == seq::NotFirst, "Condition wraps backwards past Always to the last condition");
         CHECK(s5.strength() == seq::HitStep, "and Velocity (not in focus this time) was left alone");
+    }
+    {   // Real pad hardware (not the emulator, which only ever reports one clean release per press)
+        // was found to sometimes report a brief extra up/down right around when a hold is promoted,
+        // which used to end the held view immediately - even with a finger still down the whole
+        // time - and let a bounce's own release fall through and re-toggle the step underneath it.
+        // A release now only actually ends the hold once the pad's been quiet for a short settle
+        // window (instrumentSeqHoldTick's pendingExitStep).
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty
+        app.pad(0, true); app.pad(0, false); // a Kick hit on step 1
+        app.pad(0, true);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35)); // past the 300ms hold threshold
+        app.jog(1); app.jog(1); // Velocity: Hit -> Accent, while genuinely held
+        app.pad(0, false); // release - the real finger is still down in this scenario, this is the bounce's own up
+        app.pad(0, true); app.pad(0, false); // the bounce's own extra down/up, no time passing - noise, not a real second tap
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() == seq::Accent, "a bounce right after releasing a hold doesn't end it or re-toggle the step underneath");
+
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.1)); // now let it actually go quiet
+        app.pad(0, true); app.pad(0, false); // a genuine fresh tap, now that the hold has actually ended
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() == seq::Rest, "once it's actually settled, a real tap toggles normally again");
     }
     {   // A selected range of steps on the Trig page (design A8): Shift + two steps selects a range;
         // the jog converges every step in it onto one shared value instead of nudging each

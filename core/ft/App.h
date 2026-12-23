@@ -478,6 +478,16 @@ class App
     // only one pad's hold is tracked at a time, a reasonable simplification for a single-hand gesture.
     int pendingHoldPad = -1;
     uint32_t pendingHoldAt = 0;
+    // Leaving a held step doesn't act on the releasing "up" event directly - real pad hardware was
+    // found (on actual Trackers, not the emulator, which only ever sees one clean up per press) to
+    // sometimes report a burst of brief up/down pulses around the moment a hold is promoted, which
+    // used to end the hold instantly even while a finger was still down the whole time. Instead, an
+    // "up" on the held step starts a short settle window (instrumentSeqHoldTick, alongside the
+    // press -> hold promotion it already does); any further down on that same step before the
+    // window closes cancels it (it was noise), and only a release the hardware stays quiet about for
+    // the whole window actually ends the hold.
+    int pendingExitStep = -1;
+    uint32_t pendingExitAt = 0;
     void instrumentSeqHoldTick();
     // All 8 instruments play together, each on its own clock, driven by the main loop (tick()) -
     // not the audio-interrupt engine the old Drums role uses. That's a real step down in timing
@@ -558,6 +568,10 @@ class App
     int patternHeldSlot = -1;
     int pendingHoldPatternPad = -1;
     uint32_t pendingHoldPatternAt = 0;
+    // Same real-hardware-noise defence as instrumentSeqPad's pendingExitStep (see its comment in
+    // App.h) - a release of the held slot doesn't end it until the pad's stayed quiet a moment.
+    int pendingExitSlot = -1;
+    uint32_t pendingExitSlotAt = 0;
     int patternLengthsInst = 0; // which of the 8 instruments Up/Down has focused in the Lengths editor
     void patternBankHoldTick();
     void patternLengthsJog(int dir); // toggles the focused instrument's bars between 1 and 2
