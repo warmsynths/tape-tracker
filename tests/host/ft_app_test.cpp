@@ -3020,6 +3020,9 @@ int main()
         app.pad(0, true); hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35)); // hold slot 1 - its own Lengths panel, all 8 instrument rows
         std::printf("Pattern bank, slot held - Lengths: %d bytes\n", bytes());
         CHECK(bytes() < 8172, "the held-slot Lengths panel is under the display chip's limit too");
+        app.key(kB5); // Scale focus instead
+        std::printf("Pattern bank, slot held - Scale: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "the held-slot Scale panel is under the display chip's limit too");
         app.pad(0, false);
 
         app.key(kPattern); // back to Home (Pattern from the bank itself leaves to Main - go via Home instead)
@@ -3337,6 +3340,60 @@ int main()
         CHECK(app.screen() == Screen::PatternBank, "Cancel returns to the pattern bank too");
         CHECK(std::string(hal.patternBankStore[0].name) == "AB", "but leaves the saved name exactly as it was");
         app.pad(0, false);
+    }
+    {   // A pattern's own Scale (design N2's B5 - "step size"), the three scaleIdx fields just added
+        // to BankPattern/seq::Pattern/seq::LanePattern, all defaulting to 1 (1/16, the untouched
+        // historical speed) so nothing saved before this existed changes. B5 on a held slot focuses
+        // it instead of Lengths; the jog there actually changes real playback speed, not just a
+        // stored number.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty
+        app.pad(0, true); app.pad(0, false); // Kick on step 1
+        app.pad(seq::stepToPad(1), true); app.pad(seq::stepToPad(1), false); // Kick on step 2 too
+        app.key(kB8); // Home
+        app.key(kPattern); // the bank, slot 1 current
+
+        app.pad(0, true);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35)); // past the 300ms hold threshold
+        CHECK(app.screen() == Screen::PatternBank, "holding slot 1 stays on the bank screen");
+        app.key(kB5); // focus Scale instead of Lengths
+        app.jog(1); // 1/16 -> 1/8 (index 1 -> 2)
+        CHECK(hal.patternBankStore[0].scaleIdx == 2, "B5 + jog raises the pattern's own Scale");
+        CHECK(hal.instrumentStore[0].drum.scaleIdx == 2, "and the live, current instrument's scaleIdx follows it");
+        app.key(kB3); // back to Lengths - confirm B3/B5 don't get stuck on each other
+        app.key(kUp); // should move the focused instrument for Lengths, not touch Scale
+        CHECK(hal.patternBankStore[0].scaleIdx == 2, "switching focus to Lengths doesn't disturb the Scale value just set");
+        app.key(kB5); // back to Scale
+        app.pad(0, false); // let go of the hold
+
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.1)); // past the exit's settle window
+        app.key(kB8); // Home
+
+        // 1/8 at 120 bpm is 250ms a step (double the normal 125ms 16th); the very first step only
+        // fires once a full step has elapsed (instrumentTickAll's own wait-then-fire shape, not
+        // something this feature changes). The real discriminator: a step size that's merely
+        // stored but never reaches instPlay[].stepMs would fire both steps on the old 125ms clock
+        // (step 1 by 125ms, step 2 by 250ms) well before either checkpoint below.
+        app.key(kPlay);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.30));
+        CHECK(hal.drumHits == 1, "only the first Kick has fired by 300ms - at the old 1/16 speed, both would have by 250ms");
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.25)); // ~550ms total
+        CHECK(hal.drumHits == 2, "but by 550ms, past the real 1/8-speed 500ms for step 2, both have");
+        app.key(kStop);
+
+        // Holding a slot that ISN'T the current one edits only the bank's own saved copy, the same
+        // split Lengths already uses - a never-loaded instrument has no live scaleIdx to touch.
+        app.key(kPattern);
+        app.pad(seq::stepToPad(1), true);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35));
+        app.key(kB5);
+        app.jog(-1); // slot 2's own Scale: 1/16 -> 1/32
+        CHECK(hal.patternBankStore[1].scaleIdx == 0, "holding a different slot edits that slot's own Scale");
+        CHECK(hal.instrumentStore[0].drum.scaleIdx == 2, "but leaves the live instrument (still showing slot 1) untouched");
+        app.pad(seq::stepToPad(1), false);
     }
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;

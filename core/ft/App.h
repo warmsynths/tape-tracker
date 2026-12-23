@@ -574,8 +574,10 @@ class App
     int pendingExitSlot = -1;
     uint32_t pendingExitSlotAt = 0;
     int patternLengthsInst = 0; // which of the 8 instruments Up/Down has focused in the Lengths editor
+    int patternHeldFocus = 0; // which of the held slot's own tiles the jog edits: 0 Lengths (B3), 1 Scale (B5)
     void patternBankHoldTick();
     void patternLengthsJog(int dir); // toggles the focused instrument's bars between 1 and 2
+    void patternScaleJog(int dir); // cycles the held slot's own step size: design N2's "Scale"
     // ---- Mixer (InstrumentPages.cpp, design M1): level, mute and solo are real - level scales the
     // velocity of every note or hit as it triggers (instrumentAdvanceOne), mute silences it
     // outright and cuts anything already sounding immediately, solo silences everyone else the same

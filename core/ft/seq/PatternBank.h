@@ -33,6 +33,7 @@ struct BankPattern
     char name[16] = {};
     uint16_t bpm = 120;
     uint8_t swing = 50;
+    uint8_t scaleIdx = 1; // design N2's "Scale": step size - see seq::Pattern::scaleIdx's own comment
     bool used = false; // false: nothing has ever been saved into this slot
     BankTrack track[kInstruments];
 };

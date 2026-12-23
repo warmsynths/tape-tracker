@@ -93,6 +93,7 @@ struct Pattern
     char name[24] = {};
     uint16_t bpm = 120;    // the tempo the beat was written at
     uint8_t swing = 50;    // percent, 50 straight, 66 triplet
+    uint8_t scaleIdx = 1;  // design N2's "Scale": step size - index into kScaleMul/kScaleName (InstrumentPages.cpp), 1 is 1/16, the long-standing default
     uint8_t human = 30;    // 0 to 100
     uint8_t fillEvery = 0; // bars; 0 off
     uint8_t varEvery = 0;

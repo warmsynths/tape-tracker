@@ -50,6 +50,7 @@ struct LanePattern
     char name[24] = {};
     uint16_t bpm = 120;
     uint8_t swing = 50;
+    uint8_t scaleIdx = 1; // design N2's "Scale": step size - see seq::Pattern::scaleIdx's own comment
     uint8_t human = 30;
     uint8_t fillEvery = 0, varEvery = 0;
     uint8_t lockCount = 0;

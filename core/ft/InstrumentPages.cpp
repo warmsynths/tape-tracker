@@ -248,6 +248,18 @@ int instrumentSteps(const seq::Instrument& ins)
     const int s = ins.machine == seq::Machine::Drum ? ins.drum.steps(seq::Main) : ins.lane.steps(seq::Main);
     return s > 0 ? s : 32;
 }
+// Design N2's "Scale" - a pattern's own step size, index into these two tables. 1 (1/16) is the
+// long-standing default and was the only speed anything ever ran at before this existed, so it has
+// to be the baseline multiplier (x1) for every pattern saved before this field did.
+const float kScaleMul[4] = { 0.5f, 1.0f, 2.0f, 4.0f };
+const char* const kScaleName[4] = { "1/32", "1/16", "1/8", "1/4" };
+uint32_t stepMsFor(int bpm, int scaleIdx)
+{
+    if (scaleIdx < 0 || scaleIdx > 3) scaleIdx = 1;
+    const uint32_t base = 60000u / (uint32_t)(bpm > 0 ? bpm : 120) / 4u;
+    const uint32_t ms = (uint32_t)((float)base * kScaleMul[scaleIdx]);
+    return ms ? ms : 1;
+}
 } // namespace
 
 const seq::Instrument& App::instrumentAt(int slot) const
@@ -429,9 +441,10 @@ void App::instrumentHomeJog(int delta)
         {
             seq::Instrument* ins = instrumentSlot(i);
             if (ins == nullptr) continue;
-            if (ins->machine == seq::Machine::Drum) ins->drum.bpm = (uint16_t)v;
-            else if (ins->machine != seq::Machine::Empty) ins->lane.bpm = (uint16_t)v;
-            if (instAllPlaying) { const uint32_t ms = 60000u / (uint32_t)v / 4u; instPlay[i].stepMs = ms ? ms : 1; }
+            int scaleIdx = 1;
+            if (ins->machine == seq::Machine::Drum) { ins->drum.bpm = (uint16_t)v; scaleIdx = ins->drum.scaleIdx; }
+            else if (ins->machine != seq::Machine::Empty) { ins->lane.bpm = (uint16_t)v; scaleIdx = ins->lane.scaleIdx; }
+            if (instAllPlaying) instPlay[i].stepMs = stepMsFor(v, scaleIdx);
         }
     }
     refresh(true);
@@ -1258,8 +1271,8 @@ void App::instrumentStartClock(int slot)
     const int bpm = ins.machine == seq::Machine::Drum
         ? (ins.drum.bpm > 0 ? ins.drum.bpm : 120)
         : (ins.lane.bpm > 0 ? ins.lane.bpm : 120);
-    uint32_t stepMs = 60000u / (uint32_t)bpm / 4u; // a sixteenth note
-    instPlay[slot].stepMs = stepMs ? stepMs : 1;
+    const int scaleIdx = ins.machine == seq::Machine::Drum ? ins.drum.scaleIdx : ins.lane.scaleIdx;
+    instPlay[slot].stepMs = stepMsFor(bpm, scaleIdx);
     instPlay[slot].lastStepAt = hal.millis();
     instPlay[slot].lastStep = -1;
     instPlay[slot].noteOn = false;
@@ -1546,6 +1559,7 @@ void App::patternLoad(int slot)
     // never-saved BankPattern already defaults to 120/50, the right fallback either way.
     const uint16_t bpm = bp != nullptr ? bp->bpm : 120;
     const uint8_t swing = bp != nullptr ? bp->swing : 50;
+    const uint8_t scaleIdx = bp != nullptr ? bp->scaleIdx : 1;
     for (int i = 0; i < seq::kInstruments; i++)
     {
         seq::Instrument* ins = instrumentSlot(i);
@@ -1555,7 +1569,7 @@ void App::patternLoad(int slot)
             for (int v = 0; v < seq::kVoices; v++)
                 for (int s = 0; s < 32; s++) ins->drum.part[seq::Main].steps[v][s] = used ? bp->track[i].drumSteps[v][s] : seq::Step();
             ins->drum.part[seq::Main].bars = used ? bp->track[i].bars : 2;
-            ins->drum.bpm = bpm; ins->drum.swing = swing;
+            ins->drum.bpm = bpm; ins->drum.swing = swing; ins->drum.scaleIdx = scaleIdx;
         }
         else if (ins->machine != seq::Machine::Empty)
         {
@@ -1565,10 +1579,10 @@ void App::patternLoad(int slot)
                 ins->lane.part[seq::Main].note[s] = used ? bp->track[i].laneNote[s] : seq::StepNote();
             }
             ins->lane.part[seq::Main].bars = used ? bp->track[i].bars : 2;
-            ins->lane.bpm = bpm; ins->lane.swing = swing;
+            ins->lane.bpm = bpm; ins->lane.swing = swing; ins->lane.scaleIdx = scaleIdx;
         }
         else continue;
-        if (instAllPlaying) { const uint32_t ms = 60000u / (uint32_t)bpm / 4u; instPlay[i].stepMs = ms ? ms : 1; }
+        if (instAllPlaying) instPlay[i].stepMs = stepMsFor(bpm, scaleIdx);
     }
 }
 
@@ -1621,7 +1635,14 @@ void App::patternBankKey(int k)
             open(Screen::NameEntry);
             return;
         }
-        if (k == kUp || k == kDown) { patternLengthsInst = (patternLengthsInst + (k == kUp ? seq::kInstruments - 1 : 1)) % seq::kInstruments; refresh(true); }
+        if (k == kB3) { patternHeldFocus = 0; refresh(true); return; }
+        if (k == kB5) { patternHeldFocus = 1; refresh(true); return; }
+        if (k == kUp || k == kDown)
+        {
+            if (patternHeldFocus != 0) return; // Scale is one shared value, not per-instrument - Up/Down has nothing to pick
+            patternLengthsInst = (patternLengthsInst + (k == kUp ? seq::kInstruments - 1 : 1)) % seq::kInstruments;
+            refresh(true);
+        }
         return;
     }
     // kCopy (design N1/N3) toggles copying the current slot; pressed again while already copying,
@@ -1661,6 +1682,35 @@ void App::patternLengthsJog(int dir)
         bp->used = true; // otherwise patternLoad treats a never-saved slot as blank and discards this
     }
     (void)dir; // only two values to toggle between - either direction does the same thing
+    refresh(true);
+}
+
+// A pattern's own Scale (design N2's step size, B5): unlike Lengths, this is one shared value for
+// the whole pattern - same shape as Swing/Tempo, not per-instrument - so it writes BankPattern's
+// own scaleIdx and, if this is the live slot, every configured instrument's scaleIdx too, exactly
+// mirroring how tempo/swing already propagate in instrumentHomeJog/patternLoad.
+void App::patternScaleJog(int dir)
+{
+    if (patternHeldSlot < 0) return;
+    seq::BankPattern* bp = hal.patternBank(patternHeldSlot);
+    if (bp == nullptr) return;
+    int v = (int)bp->scaleIdx + (dir > 0 ? 1 : -1);
+    v = v < 0 ? 0 : (v > 3 ? 3 : v);
+    bp->scaleIdx = (uint8_t)v;
+    bp->used = true; // otherwise patternLoad treats a never-saved slot as blank and discards this
+    if (patternHeldSlot == currentPatternSlot)
+    {
+        for (int i = 0; i < seq::kInstruments; i++)
+        {
+            seq::Instrument* ins = instrumentSlot(i);
+            if (ins == nullptr) continue;
+            int bpm = 120;
+            if (ins->machine == seq::Machine::Drum) { ins->drum.scaleIdx = (uint8_t)v; bpm = ins->drum.bpm; }
+            else if (ins->machine != seq::Machine::Empty) { ins->lane.scaleIdx = (uint8_t)v; bpm = ins->lane.bpm; }
+            else continue;
+            if (instAllPlaying) instPlay[i].stepMs = stepMsFor(bpm, v);
+        }
+    }
     refresh(true);
 }
 
@@ -1730,6 +1780,7 @@ void App::patternBankHoldTick()
         {
             patternHeldSlot = slot;
             patternLengthsInst = 0;
+            patternHeldFocus = 0;
             pendingExitSlot = -1;
             refresh(true);
         }
@@ -1746,7 +1797,8 @@ void App::drawPatternBank(Pen& p) const
     const Palette& c = pal;
     p.text(16, 9, "Patterns", F17B, c.text);
     if (patternHeldSlot >= 0)
-        p.text(16, 42, "Shift + B1: name it. Up, Down pick an instrument for Lengths; the jog sets it.", F12, c.text);
+        p.text(16, 42, patternHeldFocus == 1 ? "B3: back to Lengths. The jog sets this pattern's Scale (step size)." :
+            "Shift + B1: name it. B5: Scale. Up, Down pick an instrument for Lengths; the jog sets it.", F12, c.text);
     else if (patternPasteConfirm >= 0)
     {
         char hdr[64]; fmt(hdr, sizeof hdr, "Pattern %d has steps. Press it again to overwrite it.", patternPasteConfirm + 1);
@@ -1785,7 +1837,14 @@ void App::drawPatternBank(Pen& p) const
             else fmt(hdr, sizeof hdr, "Pattern %d held - unnamed", patternHeldSlot + 1);
         }
         p.text(16, 294, hdr, F12, c.dim);
-        for (int i = 0; i < seq::kInstruments; i++)
+        if (patternHeldFocus == 1)
+        {
+            const seq::BankPattern* bp = hal.patternBank(patternHeldSlot);
+            const int si = bp != nullptr ? bp->scaleIdx : 1;
+            char line[32]; fmt(line, sizeof line, "Scale: %s", kScaleName[si]);
+            p.text(16, 324, line, F17B, c.text);
+        }
+        else for (int i = 0; i < seq::kInstruments; i++)
         {
             const seq::Instrument& ins = instrumentAt(i);
             char line[32];
@@ -1802,8 +1861,8 @@ void App::drawPatternBank(Pen& p) const
             p.text(16 + col * 254, 314 + row * 20, line, i == patternLengthsInst ? F14B : F12, i == patternLengthsInst ? c.text : c.dim);
         }
         p.text(16, 418, "Let go to stop. B8 goes back to the instruments.", F12, c.dim);
-        const char* labels[8] = { "Name", "", "Lengths", "", "", "", "", "Home" };
-        p.buttons(labels, (uint8_t)(1 << 2));
+        const char* labels[8] = { "Name", "", "Lengths", "", "Scale", "", "", "Home" };
+        p.buttons(labels, (uint8_t)(1 << (patternHeldFocus == 1 ? 4 : 2)));
         return;
     }
     char hint1[80];
