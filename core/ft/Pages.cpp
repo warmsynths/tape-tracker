@@ -891,7 +891,7 @@ void App::nameKey(int k)
         case kB2:
             if (len < 16) { for (int i = len; i >= nameCursor; i--) nameEdit[i + 1] = nameEdit[i]; nameEdit[nameCursor] = ' '; nameCursor = clampi(nameCursor + 1, 0, 15); }
             break;
-        case kB7: if (seqNameFor) { const int w = seqNameFor; seqNameFor = 0; open(w == 1 ? Screen::SeqLib : Screen::SeqPat); } else if (nameForResample) { nameForResample = false; open(Screen::Resample); } else if (nameForSet >= 0) { nameForSet = -1; open(Screen::Sets); } else if (nameForExport) { nameForExport = false; open(Screen::Export); } else open(Screen::Project); return;
+        case kB7: if (seqNameFor) { const int w = seqNameFor; seqNameFor = 0; open(w == 1 ? Screen::SeqLib : Screen::SeqPat); } else if (nameForResample) { nameForResample = false; open(Screen::Resample); } else if (nameForSet >= 0) { nameForSet = -1; open(Screen::Sets); } else if (nameForExport) { nameForExport = false; open(Screen::Export); } else if (nameForPattern) { nameForPattern = false; open(Screen::PatternBank); } else open(Screen::Project); return;
         case kB8:
         {
             int e = 0;
@@ -904,6 +904,14 @@ void App::nameKey(int k)
                 fmt(sq.search, sizeof sq.search, "%s", nameEdit);
                 seqBuildRows();
                 open(Screen::SeqLib);
+                return;
+            }
+            if (nameForPattern)
+            {
+                nameForPattern = false;
+                seq::BankPattern* bp = hal.patternBank(currentPatternSlot);
+                if (bp != nullptr) fmt(bp->name, sizeof bp->name, "%s", nameEdit); // naming alone doesn't mark it used - that's step data's job
+                open(Screen::PatternBank);
                 return;
             }
             if (e == 0) break;

@@ -1610,8 +1610,17 @@ void App::patternBankKey(int k)
     if (k == kStop) { instrumentStopAll(); refresh(true); return; }
     if (patternHeldSlot >= 0)
     {
-        // Holding a slot (design N2): B3 is the only one of its eight settings that's real this
-        // pass (Lengths) - Up/Down pick which instrument, the jog (patternLengthsJog) sets its bars.
+        // Holding a slot (design N2): B1 Name and B3 Lengths are the two of its eight settings
+        // that are real this pass - Up/Down pick which instrument Lengths edits, its jog sets bars.
+        if (k == kB1 && shift)
+        {
+            nameForPattern = true;
+            const seq::BankPattern* bp = hal.patternBank(patternHeldSlot);
+            fmt(nameEdit, sizeof(nameEdit), "%s", bp != nullptr ? bp->name : "");
+            nameCursor = 0; nameChar = 0;
+            open(Screen::NameEntry);
+            return;
+        }
         if (k == kUp || k == kDown) { patternLengthsInst = (patternLengthsInst + (k == kUp ? seq::kInstruments - 1 : 1)) % seq::kInstruments; refresh(true); }
         return;
     }
@@ -1737,7 +1746,7 @@ void App::drawPatternBank(Pen& p) const
     const Palette& c = pal;
     p.text(16, 9, "Patterns", F17B, c.text);
     if (patternHeldSlot >= 0)
-        p.text(16, 42, "Lengths. Up, Down pick an instrument; the jog sets its own length.", F12, c.text);
+        p.text(16, 42, "Shift + B1: name it. Up, Down pick an instrument for Lengths; the jog sets it.", F12, c.text);
     else if (patternPasteConfirm >= 0)
     {
         char hdr[64]; fmt(hdr, sizeof hdr, "Pattern %d has steps. Press it again to overwrite it.", patternPasteConfirm + 1);
@@ -1766,10 +1775,15 @@ void App::drawPatternBank(Pen& p) const
     }
     if (patternHeldSlot >= 0)
     {
-        // Holding a slot (design N2): just B3's Lengths is real this pass (see the note on
-        // patternHeldSlot in App.h) - one line per instrument, the focused one bold, showing what
-        // its length will be (or already is, if this is the current slot) once set.
-        char hdr[40]; fmt(hdr, sizeof hdr, "Pattern %d held - Lengths", patternHeldSlot + 1);
+        // Holding a slot (design N2): Name (Shift + B1) and Lengths (B3) are real this pass (see
+        // the note on patternHeldSlot in App.h) - one line per instrument, the focused one bold,
+        // showing what its length will be (or already is, if this is the current slot) once set.
+        char hdr[56];
+        {
+            const seq::BankPattern* bp = hal.patternBank(patternHeldSlot);
+            if (bp != nullptr && bp->name[0]) fmt(hdr, sizeof hdr, "Pattern %d held - \"%s\"", patternHeldSlot + 1, bp->name);
+            else fmt(hdr, sizeof hdr, "Pattern %d held - unnamed", patternHeldSlot + 1);
+        }
         p.text(16, 294, hdr, F12, c.dim);
         for (int i = 0; i < seq::kInstruments; i++)
         {
@@ -1788,13 +1802,18 @@ void App::drawPatternBank(Pen& p) const
             p.text(16 + col * 254, 314 + row * 20, line, i == patternLengthsInst ? F14B : F12, i == patternLengthsInst ? c.text : c.dim);
         }
         p.text(16, 418, "Let go to stop. B8 goes back to the instruments.", F12, c.dim);
-        const char* labels[8] = { "", "", "Lengths", "", "", "", "", "Home" };
+        const char* labels[8] = { "Name", "", "Lengths", "", "", "", "", "Home" };
         p.buttons(labels, (uint8_t)(1 << 2));
         return;
     }
-    char hint1[64]; fmt(hint1, sizeof hint1, "Pattern %d is current. Press a pad to switch to it.", currentPatternSlot + 1);
+    char hint1[80];
+    {
+        const seq::BankPattern* cur = hal.patternBank(currentPatternSlot);
+        if (cur != nullptr && cur->name[0]) fmt(hint1, sizeof hint1, "Pattern %d, \"%s\", is current. Press a pad to switch.", currentPatternSlot + 1, cur->name);
+        else fmt(hint1, sizeof hint1, "Pattern %d is current. Press a pad to switch to it.", currentPatternSlot + 1);
+    }
     p.text(16, 396, hint1, F14B, c.text);
-    p.text(16, 418, "B8 goes back to the instruments. Copy: copy this pattern to another slot. Hold a slot: lengths.", F12, c.dim);
+    p.text(16, 418, "B8 goes back to the instruments. Copy: copy this pattern to another slot. Hold a slot: name, lengths.", F12, c.dim);
     const char* labels[8] = { "", "", "", "", "", "", "", "Home" };
     p.buttons(labels);
 }

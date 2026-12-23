@@ -3310,6 +3310,34 @@ int main()
         app.pad(0, true); app.pad(0, false); // back to slot 1
         CHECK(hal.instrumentStore[0].drum.bpm == 140, "and slot 1's own tempo comes back with it");
     }
+    {   // A pattern's own Name (design N2's B1 - Shift + B1 opens name entry), the pattern bank's
+        // real, already-existing BankPattern.name field, never wired to anything until now.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kPattern); // the bank, slot 1 current
+        app.pad(0, true);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35)); // past the 300ms hold threshold
+        app.setShift(true); app.key(kB1); app.setShift(false); // Shift + B1: name it
+        CHECK(app.screen() == Screen::NameEntry, "Shift + B1 on a held slot opens name entry");
+        app.pad(0, true); app.pad(0, false); // 'A' pad (row 0, col 0)
+        app.pad(1, true); app.pad(1, false); // 'B' pad (row 0, col 1)
+        app.key(kB8); // Save
+        CHECK(app.screen() == Screen::PatternBank, "Save returns to the pattern bank");
+        CHECK(std::string(hal.patternBankStore[0].name) == "AB", "the typed name is saved onto the pattern itself");
+
+        app.pad(0, false); // let go of the hold from before - the same pad is still physically down
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.1)); // past the exit's settle window
+
+        app.pad(0, true);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35));
+        app.setShift(true); app.key(kB1); app.setShift(false);
+        app.key(kB7); // Cancel straight away, without typing anything
+        CHECK(app.screen() == Screen::PatternBank, "Cancel returns to the pattern bank too");
+        CHECK(std::string(hal.patternBankStore[0].name) == "AB", "but leaves the saved name exactly as it was");
+        app.pad(0, false);
+    }
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }

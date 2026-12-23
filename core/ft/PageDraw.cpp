@@ -1178,7 +1178,7 @@ void App::drawProject(Pen& p)
 void App::drawNameEntry(Pen& p)
 {
     p.topBar(model, true, "Name");
-    const char* what = seqNameFor == 1 ? "a library search" : seqNameFor == 2 ? "the pattern" : nameForResample ? "the sample" : nameForSet >= 0 ? "the set" : nameForExport ? "the export" : "the project";
+    const char* what = seqNameFor == 1 ? "a library search" : seqNameFor == 2 ? "the pattern" : nameForResample ? "the sample" : nameForSet >= 0 ? "the set" : nameForExport ? "the export" : nameForPattern ? "the pattern" : "the project";
 
     // The name field: a rounded card, the typed text, a cursor bar at the real cursor position.
     p.round(16, 46, 768, 52, pal.panel, 16);
@@ -1197,6 +1197,7 @@ void App::drawNameEntry(Pen& p)
     char path[64];
     if (nameForSet >= 0) fmt(path, sizeof path, "Shown as Set %d in Chords - Sets", nameForSet + 1);
     else if (nameForExport) fmt(path, sizeof path, "Saves to /EXPORT/%s.wav", nameEdit);
+    else if (nameForPattern) fmt(path, sizeof path, "Shown as pattern %d's name in the bank", currentPatternSlot + 1);
     else fmt(path, sizeof path, seqNameFor == 1 ? "Finds beats whose name, artist or drummer has %s" : seqNameFor == 2 ? "Saves to /PATTERNS/%s" : nameForResample ? "Saves to /SAMPLES/%s" : "Saves to /PROJECTS/%s", nameEdit);
     p.text(16, 108, path, F12, pal.dim);
 
