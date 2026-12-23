@@ -370,12 +370,13 @@ void App::drawInstrumentHome(Pen& p) const
         }
         p.round(x + 10, 354, 34, 22, ins.muted ? c.text : mixColor(c.bg, c.text, 8), 11);
         p.textMid(x + 10, 34, 356, "M", F14B, ins.muted ? c.bg : c.text);
-        p.round(x + 48, 354, 34, 22, mixColor(c.bg, c.text, 8), 11);
-        p.textMid(x + 48, 34, 356, "S", F14B, c.text);
+        p.round(x + 48, 354, 34, 22, ins.solo ? c.text : mixColor(c.bg, c.text, 8), 11);
+        p.textMid(x + 48, 34, 356, "S", F14B, ins.solo ? c.bg : c.text);
     }
 
-    p.text(16, 396, instAllPlaying ? "Playing. Drum kit, Chord synth and Mono synth all run together." : "Stopped. Drum kit, Chord synth and Mono synth are real; Sampler comes next.", F14B, c.text);
-    p.text(16, 418, "Shift + a key: mute/unmute at the next bar. Twice: right now. B1 to B8 open an instrument.", F12, c.dim);
+    p.text(16, 396, soloArmed ? "Solo armed - press a key to solo that instrument, or Copy again to cancel." :
+        (instAllPlaying ? "Playing. Drum kit, Chord synth and Mono synth all run together." : "Stopped. Drum kit, Chord synth and Mono synth are real; Sampler comes next."), F14B, c.text);
+    p.text(16, 418, "Shift + key: mute/unmute (twice: now). Copy, then key: solo. B1 to B8 open an instrument.", F12, c.dim);
 
     const char* labels[8];
     uint8_t dimMask = 0;
@@ -400,6 +401,18 @@ void App::instrumentHomeKey(int k)
     {
         for (int i = 0; i < seq::kInstruments; i++)
             if (k == kB1 + i) { instrumentToggleMute(i); return; }
+    }
+    // Copy has no held-state on this hardware (it's an ordinary button, unlike Shift, which the
+    // interface layer tracks continuously) - so Solo is press-Copy-then-press-a-key, the same
+    // two-step arm/resolve shape Pattern bank's own Copy already uses, not a "hold both" gesture.
+    if (k == kCopy) { soloArmed = !soloArmed; refresh(true); return; } // pressed again: cancel
+    if (soloArmed)
+    {
+        soloArmed = false;
+        for (int i = 0; i < seq::kInstruments; i++)
+            if (k == kB1 + i) { instrumentToggleSolo(i); return; }
+        refresh(true);
+        return; // any other key just cancels the arm instead of doing its usual thing
     }
     for (int i = 0; i < seq::kInstruments; i++)
     {
@@ -1260,6 +1273,7 @@ void App::instrumentAdvanceOne(int slot)
         st.muteQueuedTo = -1;
     }
     if (ins.muted) return; // still advances in step with everything else - just doesn't sound
+    if (!ins.solo) { for (int i = 0; i < seq::kInstruments; i++) if (instrumentAt(i).solo) return; } // someone else is soloed and this isn't them
     if (ins.machine == seq::Machine::Drum)
     {
         for (int v = 0; v < seq::kVoices; v++)
@@ -1732,6 +1746,15 @@ void App::instrumentMixKey(int k)
         for (int i = 0; i < seq::kInstruments; i++)
             if (k == kB1 + i) { instrumentToggleMute(i); return; }
     }
+    if (k == kCopy) { soloArmed = !soloArmed; refresh(true); return; } // see instrumentHomeKey's comment
+    if (soloArmed)
+    {
+        soloArmed = false;
+        for (int i = 0; i < seq::kInstruments; i++)
+            if (k == kB1 + i) { instrumentToggleSolo(i); return; }
+        refresh(true);
+        return;
+    }
     for (int i = 0; i < seq::kInstruments; i++)
         if (k == kB1 + i) { mixFocus = i; refresh(true); return; }
 }
@@ -1743,6 +1766,26 @@ void App::instrumentMixKey(int k)
 // the gesture again while the same change is already queued ("Shift + key twice") applies the actual
 // mute/unmute state right now too, instead of waiting. Not playing at all: nothing is going to reach
 // a bar boundary, so it applies immediately either way - there's no live performance to protect.
+// Copy + a key (no design-documented gesture for Solo - see the field comment on
+// seq::Instrument::solo for why this one was picked). Immediate: recomputes who's silenced by
+// solo right after the toggle and cuts anything now-silent immediately, the same asymmetry Mute
+// already has (muting cuts right away; nothing newly audible needs a cut, it just plays normally
+// from here).
+void App::instrumentToggleSolo(int slot)
+{
+    seq::Instrument* ins = instrumentSlot(slot);
+    if (ins == nullptr) return;
+    ins->solo = !ins->solo;
+    bool anySolo = false;
+    for (int i = 0; i < seq::kInstruments; i++) if (instrumentAt(i).solo) { anySolo = true; break; }
+    for (int i = 0; i < seq::kInstruments; i++)
+    {
+        const seq::Instrument& q = instrumentAt(i);
+        if (!q.muted && anySolo && !q.solo) instrumentReleaseOne(i);
+    }
+    refresh(true);
+}
+
 void App::instrumentToggleMute(int slot)
 {
     seq::Instrument* ins = instrumentSlot(slot);
@@ -1814,12 +1857,12 @@ void App::drawInstrumentMix(Pen& p) const
 
         p.round(x + 10, 356, 34, 22, ins.muted ? c.text : mixColor(c.bg, c.text, 8), 11);
         p.textMid(x + 10, 34, 358, "M", F14B, ins.muted ? c.bg : c.text);
-        p.round(x + 48, 356, 34, 22, mixColor(c.bg, c.text, 8), 11);
-        p.textMid(x + 48, 34, 358, "S", F14B, c.text);
+        p.round(x + 48, 356, 34, 22, ins.solo ? c.text : mixColor(c.bg, c.text, 8), 11);
+        p.textMid(x + 48, 34, 358, "S", F14B, ins.solo ? c.bg : c.text);
     }
-    char hint1[80]; fmt(hint1, sizeof hint1, "Instrument %d is in focus. Turn the jog for its level.", mixFocus + 1);
-    p.text(16, 396, hint1, F14B, c.text);
-    p.text(16, 418, "B1 to B8 focus an instrument; Shift + a key mutes it. Pan and sends aren't real yet.", F12, c.dim);
+    if (soloArmed) p.text(16, 396, "Solo armed - press a key to solo that instrument, or Copy again to cancel.", F14B, c.text);
+    else { char hint1[80]; fmt(hint1, sizeof hint1, "Instrument %d is in focus. Turn the jog for its level.", mixFocus + 1); p.text(16, 396, hint1, F14B, c.text); }
+    p.text(16, 418, "B1 to B8 focus; Shift + key mutes, Copy then key solos. Pan and sends aren't real yet.", F12, c.dim);
     const char* labels[8];
     for (int i = 0; i < seq::kInstruments; i++) labels[i] = instrumentAt(i).empty() ? "Empty" : instrumentAt(i).name;
     p.buttons(labels, (uint8_t)(1 << mixFocus));

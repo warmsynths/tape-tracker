@@ -575,13 +575,15 @@ class App
     int patternLengthsInst = 0; // which of the 8 instruments Up/Down has focused in the Lengths editor
     void patternBankHoldTick();
     void patternLengthsJog(int dir); // toggles the focused instrument's bars between 1 and 2
-    // ---- Mixer (InstrumentPages.cpp, design M1): level and mute are real - level scales the
+    // ---- Mixer (InstrumentPages.cpp, design M1): level, mute and solo are real - level scales the
     // velocity of every note or hit as it triggers (instrumentAdvanceOne), mute silences it
-    // outright and cuts anything already sounding immediately. Pan and the reverb/delay sends are
-    // drawn as the design shows them but aren't wired to real DSP yet; Solo (drawn on Home too)
-    // has no documented gesture in the design source and no real effect yet either.
+    // outright and cuts anything already sounding immediately, solo silences everyone else the same
+    // way (Copy + a key - see seq::Instrument::solo for why). Pan and the reverb/delay sends are
+    // drawn as the design shows them but aren't wired to real DSP yet.
     int mixFocus = 0; // which instrument's key is lit / which the jog changes
     void instrumentToggleMute(int slot); // Shift + a key, on Home and the Mixer
+    void instrumentToggleSolo(int slot); // Copy, then a key, on Home and the Mixer (see its own comment for why Copy)
+    bool soloArmed = false; // Copy was just pressed - the next key toggles that instrument's solo
     void instrumentMixKey(int k);
     void instrumentMixJog(int delta);
     void drawInstrumentMix(class Pen& p) const;

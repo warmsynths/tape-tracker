@@ -82,6 +82,13 @@ struct Instrument
     uint8_t hue = 0; // which of the 8 instrument colours (HK in the design source)
     int8_t levelDb = 0; // the Mixer's fader (design M1), -24 to 0, applied to every note/hit as it triggers
     bool muted = false; // Shift + a key mutes an instrument (design H1/H2, M1); silences it outright
+    // Solo is drawn on Home and the Mixer (an "S" button beside Mute's "M") but the design source
+    // never documents a gesture for it, unlike every other control - Copy + a key is the pick here
+    // (free on both screens, unlike Shift which Mute already owns). Immediate, not queued to the
+    // next bar like Mute (H2's queuing is specified for Mute specifically; nothing calls for it
+    // here, and a soloed instrument changing who else is heard is less disruptive mid-bar than a
+    // note starting or stopping would be).
+    bool solo = false;
 
     // Drum kit: the existing 16-voice drum pattern, unchanged.
     Pattern drum;

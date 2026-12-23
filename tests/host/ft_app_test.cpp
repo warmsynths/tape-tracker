@@ -3209,6 +3209,59 @@ int main()
         CHECK(hal.lastDrumVel > 0 && hal.lastDrumVel < 92, "but at a lower velocity than the plain HitStep value (92), because of the fader");
         app.key(kStop);
     }
+    {   // Solo (drawn on Home and the Mixer, but never given a gesture in the design source): Copy,
+        // then a key, solos that instrument - silencing every other one that isn't itself soloed,
+        // the same immediate cut Mute already does, but affecting everyone else instead of itself.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty
+        app.pad(0, true); app.pad(0, false); // a Kick hit on step 1
+        app.key(kB8); // Home
+        app.key(kB2); app.key(kB1); app.key(kB8); app.key(kB7); // slot 2: Drum kit, Empty
+        app.key(kDown); app.key(kDown); // voice to Snare
+        app.pad(0, true); app.pad(0, false); // a Snare hit on step 1
+        app.key(kB8); // Home
+
+        app.key(kPlay);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
+        CHECK(hal.drumHits == 2, "both instruments sound before anything is soloed");
+        app.key(kStop);
+
+        app.key(kCopy); // arm
+        app.key(kB1); // solo instrument 1 (the Kick)
+        CHECK(hal.instrumentStore[0].solo, "Copy, then a key, solos that instrument");
+        int before = hal.drumHits;
+        app.key(kPlay);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
+        CHECK(hal.drumHits == before + 1 && hal.lastDrum == seq::Kick, "soloing instrument 1 silences instrument 2, not itself");
+        app.key(kStop);
+
+        app.key(kCopy); app.key(kB1); // un-solo it the same way
+        CHECK(!hal.instrumentStore[0].solo, "Copy, then the same key, un-solos it again");
+        before = hal.drumHits;
+        app.key(kPlay);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
+        CHECK(hal.drumHits == before + 2, "with nothing soloed any more, both sound again");
+        app.key(kStop);
+
+        app.key(kCopy); app.key(kCopy); // arm, then cancel - the same "press it again" every other arm/resolve gesture uses
+        before = hal.drumHits;
+        app.key(kPlay);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
+        CHECK(hal.drumHits == before + 2 && !hal.instrumentStore[0].solo && !hal.instrumentStore[1].solo, "cancelling the arm solos nobody");
+        app.key(kStop);
+
+        app.key(kCopy); app.key(kB1); // solo instrument 1 again
+        app.setShift(true); app.key(kB1); app.setShift(false); // and also mute it
+        CHECK(hal.instrumentStore[0].solo && hal.instrumentStore[0].muted, "it can be both soloed and muted at once");
+        before = hal.drumHits;
+        app.key(kPlay);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
+        CHECK(hal.drumHits == before, "mute still wins over its own solo - nothing sounds at all");
+        app.key(kStop);
+    }
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }
