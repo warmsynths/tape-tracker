@@ -578,6 +578,7 @@ class App
     void patternBankHoldTick();
     void patternLengthsJog(int dir); // toggles the focused instrument's bars between 1 and 2
     void patternScaleJog(int dir); // cycles the held slot's own step size: design N2's "Scale"
+    void patternTransposeJog(int dir); // design N2's "Transpose" (B6): the held slot's own semitone shift
     // ---- Mixer (InstrumentPages.cpp, design M1): level, mute and solo are real - level scales the
     // velocity of every note or hit as it triggers (instrumentAdvanceOne), mute silences it
     // outright and cuts anything already sounding immediately, solo silences everyone else the same

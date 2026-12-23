@@ -34,6 +34,7 @@ struct BankPattern
     uint16_t bpm = 120;
     uint8_t swing = 50;
     uint8_t scaleIdx = 1; // design N2's "Scale": step size - see seq::Pattern::scaleIdx's own comment
+    int8_t transpose = 0; // design N2's "Transpose" (B6) - see seq::LanePattern::transpose's own comment
     bool used = false; // false: nothing has ever been saved into this slot
     BankTrack track[kInstruments];
 };

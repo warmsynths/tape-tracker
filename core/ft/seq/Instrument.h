@@ -51,6 +51,10 @@ struct LanePattern
     uint16_t bpm = 120;
     uint8_t swing = 50;
     uint8_t scaleIdx = 1; // design N2's "Scale": step size - see seq::Pattern::scaleIdx's own comment
+    int8_t transpose = 0; // design N2's "Transpose" (B6) - semitones added at trigger time, this
+                           // pattern's own value (BankPattern.transpose), not per-step. Drum kit has
+                           // no equivalent field - transposing a drum voice isn't a meaningful idea
+                           // the way it is for a chord or note, so this only exists on LanePattern.
     uint8_t human = 30;
     uint8_t fillEvery = 0, varEvery = 0;
     uint8_t lockCount = 0;

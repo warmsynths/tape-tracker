@@ -1376,12 +1376,12 @@ void App::instrumentAdvanceOne(int slot)
         int8_t tones[5]; int count = 0;
         buildShapedChord(tones, count, n.shape, n.value, Chords::scaleSemis(ins.scale));
         applyVoicing(tones, count, ins.voicing);
-        for (int i = 0; i < count; i++) hal.synthNote(60 + ins.key + tones[i], vel, true);
+        for (int i = 0; i < count; i++) hal.synthNote(60 + ins.key + tones[i] + ins.lane.transpose, vel, true);
         st.noteOn = true;
     }
     else if (ins.machine == seq::Machine::Mono)
     {
-        hal.synthNote(monoNoteFor(ins, n.value, n.octave), vel, true);
+        hal.synthNote(monoNoteFor(ins, n.value, n.octave) + ins.lane.transpose, vel, true);
         st.noteOn = true;
     }
 }
@@ -1560,6 +1560,7 @@ void App::patternLoad(int slot)
     const uint16_t bpm = bp != nullptr ? bp->bpm : 120;
     const uint8_t swing = bp != nullptr ? bp->swing : 50;
     const uint8_t scaleIdx = bp != nullptr ? bp->scaleIdx : 1;
+    const int8_t transpose = bp != nullptr ? bp->transpose : 0;
     for (int i = 0; i < seq::kInstruments; i++)
     {
         seq::Instrument* ins = instrumentSlot(i);
@@ -1579,7 +1580,7 @@ void App::patternLoad(int slot)
                 ins->lane.part[seq::Main].note[s] = used ? bp->track[i].laneNote[s] : seq::StepNote();
             }
             ins->lane.part[seq::Main].bars = used ? bp->track[i].bars : 2;
-            ins->lane.bpm = bpm; ins->lane.swing = swing; ins->lane.scaleIdx = scaleIdx;
+            ins->lane.bpm = bpm; ins->lane.swing = swing; ins->lane.scaleIdx = scaleIdx; ins->lane.transpose = transpose;
         }
         else continue;
         if (instAllPlaying) instPlay[i].stepMs = stepMsFor(bpm, scaleIdx);
@@ -1637,9 +1638,10 @@ void App::patternBankKey(int k)
         }
         if (k == kB3) { patternHeldFocus = 0; refresh(true); return; }
         if (k == kB5) { patternHeldFocus = 1; refresh(true); return; }
+        if (k == kB6) { patternHeldFocus = 2; refresh(true); return; }
         if (k == kUp || k == kDown)
         {
-            if (patternHeldFocus != 0) return; // Scale is one shared value, not per-instrument - Up/Down has nothing to pick
+            if (patternHeldFocus != 0) return; // Scale/Transpose are one shared value, not per-instrument - Up/Down has nothing to pick
             patternLengthsInst = (patternLengthsInst + (k == kUp ? seq::kInstruments - 1 : 1)) % seq::kInstruments;
             refresh(true);
         }
@@ -1709,6 +1711,32 @@ void App::patternScaleJog(int dir)
             else if (ins->machine != seq::Machine::Empty) { ins->lane.scaleIdx = (uint8_t)v; bpm = ins->lane.bpm; }
             else continue;
             if (instAllPlaying) instPlay[i].stepMs = stepMsFor(bpm, v);
+        }
+    }
+    refresh(true);
+}
+
+// A pattern's own Transpose (design N2's B6): one shared value for the whole pattern, same shape
+// as Scale/Swing - but only Chord synth and Mono synth read it (instrumentAdvanceOne adds it at
+// trigger time). Drum kit has no field for it at all - transposing a drum hit isn't a meaningful
+// idea the way it is for a chord or note, so a Drum instrument is simply skipped when this
+// propagates, the same way Lengths already skips an Empty one.
+void App::patternTransposeJog(int dir)
+{
+    if (patternHeldSlot < 0) return;
+    seq::BankPattern* bp = hal.patternBank(patternHeldSlot);
+    if (bp == nullptr) return;
+    int v = (int)bp->transpose + (dir > 0 ? 1 : -1);
+    v = v < -24 ? -24 : (v > 24 ? 24 : v);
+    bp->transpose = (int8_t)v;
+    bp->used = true; // otherwise patternLoad treats a never-saved slot as blank and discards this
+    if (patternHeldSlot == currentPatternSlot)
+    {
+        for (int i = 0; i < seq::kInstruments; i++)
+        {
+            seq::Instrument* ins = instrumentSlot(i);
+            if (ins == nullptr || ins->machine == seq::Machine::Empty || ins->machine == seq::Machine::Drum) continue;
+            ins->lane.transpose = (int8_t)v;
         }
     }
     refresh(true);
@@ -1798,7 +1826,8 @@ void App::drawPatternBank(Pen& p) const
     p.text(16, 9, "Patterns", F17B, c.text);
     if (patternHeldSlot >= 0)
         p.text(16, 42, patternHeldFocus == 1 ? "B3: back to Lengths. The jog sets this pattern's Scale (step size)." :
-            "Shift + B1: name it. B5: Scale. Up, Down pick an instrument for Lengths; the jog sets it.", F12, c.text);
+            patternHeldFocus == 2 ? "B3: back to Lengths. The jog sets this pattern's Transpose (Chord/Mono only)." :
+            "Shift + B1: name it. B5: Scale. B6: Transpose. Up, Down pick an instrument for Lengths; the jog sets it.", F12, c.text);
     else if (patternPasteConfirm >= 0)
     {
         char hdr[64]; fmt(hdr, sizeof hdr, "Pattern %d has steps. Press it again to overwrite it.", patternPasteConfirm + 1);
@@ -1844,6 +1873,14 @@ void App::drawPatternBank(Pen& p) const
             char line[32]; fmt(line, sizeof line, "Scale: %s", kScaleName[si]);
             p.text(16, 324, line, F17B, c.text);
         }
+        else if (patternHeldFocus == 2)
+        {
+            const seq::BankPattern* bp = hal.patternBank(patternHeldSlot);
+            const int tr = bp != nullptr ? bp->transpose : 0;
+            char line[40]; fmt(line, sizeof line, "Transpose: %+d", tr);
+            p.text(16, 324, line, F17B, c.text);
+            p.text(16, 348, "Drum kit doesn't use this - only Chord synth and Mono synth do.", F12, c.dim);
+        }
         else for (int i = 0; i < seq::kInstruments; i++)
         {
             const seq::Instrument& ins = instrumentAt(i);
@@ -1861,8 +1898,8 @@ void App::drawPatternBank(Pen& p) const
             p.text(16 + col * 254, 314 + row * 20, line, i == patternLengthsInst ? F14B : F12, i == patternLengthsInst ? c.text : c.dim);
         }
         p.text(16, 418, "Let go to stop. B8 goes back to the instruments.", F12, c.dim);
-        const char* labels[8] = { "Name", "", "Lengths", "", "Scale", "", "", "Home" };
-        p.buttons(labels, (uint8_t)(1 << (patternHeldFocus == 1 ? 4 : 2)));
+        const char* labels[8] = { "Name", "", "Lengths", "", "Scale", "Transpose", "", "Home" };
+        p.buttons(labels, (uint8_t)(1 << (patternHeldFocus == 1 ? 4 : (patternHeldFocus == 2 ? 5 : 2))));
         return;
     }
     char hint1[80];

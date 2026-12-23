@@ -3023,6 +3023,9 @@ int main()
         app.key(kB5); // Scale focus instead
         std::printf("Pattern bank, slot held - Scale: %d bytes\n", bytes());
         CHECK(bytes() < 8172, "the held-slot Scale panel is under the display chip's limit too");
+        app.key(kB6); // Transpose focus
+        std::printf("Pattern bank, slot held - Transpose: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "the held-slot Transpose panel is under the display chip's limit too");
         app.pad(0, false);
 
         app.key(kPattern); // back to Home (Pattern from the bank itself leaves to Main - go via Home instead)
@@ -3393,6 +3396,75 @@ int main()
         app.jog(-1); // slot 2's own Scale: 1/16 -> 1/32
         CHECK(hal.patternBankStore[1].scaleIdx == 0, "holding a different slot edits that slot's own Scale");
         CHECK(hal.instrumentStore[0].drum.scaleIdx == 2, "but leaves the live instrument (still showing slot 1) untouched");
+        app.pad(seq::stepToPad(1), false);
+    }
+    {   // A pattern's own Transpose (design N2's B6) - one shared value, same shape as Scale/Swing,
+        // but only Chord synth and Mono synth read it (instrumentAdvanceOne adds it at trigger
+        // time); Drum kit has no field for it at all, so a Drum instrument is simply skipped when
+        // it propagates.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB3); app.key(kB8); // slot 1: Mono synth (B3), root defaults to C
+        // The root on every step, not just one - so a change made mid-playback has something to
+        // retrigger within a step or two, rather than needing a full 32-step wraparound to show up.
+        for (int s = 0; s < 32; s++) { app.pad(seq::stepToPad(s), true); app.pad(seq::stepToPad(s), false); }
+        app.key(kB8); // Home
+        app.key(kB2); app.key(kB1); app.key(kB8); app.key(kB7); // slot 2: Drum kit, Empty - just here to prove it's skipped
+        app.key(kB8); // Home
+        app.key(kPattern); // the bank, slot 1 current
+
+        app.pad(0, true);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35)); // past the 300ms hold threshold
+        app.key(kB6); // focus Transpose instead of Lengths/Scale
+        app.jog(1); app.jog(1); app.jog(1); // 0 -> 3
+        CHECK(hal.patternBankStore[0].transpose == 3, "B6 + jog raises the pattern's own Transpose");
+        CHECK(hal.instrumentStore[0].lane.transpose == 3, "and the live Mono synth instrument's lane.transpose follows it");
+        app.pad(0, false);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.1)); // past the exit's settle window
+        app.key(kB8); // Home
+
+        hal.logNoteOns = true;
+        app.key(kPlay);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
+        CHECK(hal.lastNote == 51, "the root (48, C3) actually sounds transposed up 3 semitones - a stored number that never reached the synth would still play 48");
+
+        // Changing Transpose while playing takes effect on the very next trigger - it's read
+        // directly from the instrument's own field each time, not cached when playback started.
+        app.key(kPattern);
+        app.pad(0, true);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35));
+        app.key(kB6); app.jog(-1); app.jog(-1); app.jog(-1); app.jog(-1); app.jog(-1); // 3 -> -2
+        CHECK(hal.patternBankStore[0].transpose == -2, "the jog goes negative too");
+        app.pad(0, false);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.1));
+        app.key(kB8); // Home
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15)); // every step has the root, so the very next one (~125ms) already shows it
+        CHECK(hal.lastNote == 46, "and the change reached the already-running playback immediately, no restart needed");
+        app.key(kStop);
+        hal.logNoteOns = false;
+
+        // Clamped at +/-24 (two octaves) - comfortably inside MIDI range either way at these pitches.
+        app.key(kPattern);
+        app.pad(0, true);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35));
+        app.key(kB6);
+        for (int i = 0; i < 40; i++) app.jog(1);
+        CHECK(hal.patternBankStore[0].transpose == 24, "Transpose clamps at +24");
+        for (int i = 0; i < 60; i++) app.jog(-1);
+        CHECK(hal.patternBankStore[0].transpose == -24, "and at -24 the other way");
+        app.pad(0, false);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.1));
+
+        // Holding a slot that ISN'T the current one edits only the bank's own saved copy, the same
+        // split Scale and Lengths already use.
+        app.pad(seq::stepToPad(1), true);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35));
+        app.key(kB6);
+        app.jog(1); app.jog(1); app.jog(1); app.jog(1); app.jog(1); // slot 2's own Transpose: 0 -> 5
+        CHECK(hal.patternBankStore[1].transpose == 5, "holding a different slot edits that slot's own Transpose");
+        CHECK(hal.instrumentStore[0].lane.transpose != 5, "but leaves the live instrument (still showing slot 1) untouched");
         app.pad(seq::stepToPad(1), false);
     }
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
