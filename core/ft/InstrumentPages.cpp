@@ -296,6 +296,17 @@ void App::drawInstrumentHome(Pen& p) const
 {
     const Palette& c = pal;
     p.text(16, 9, "Instrument Sequencer", F17B, c.text);
+    {
+        // The project's shared tempo and swing (design H1's "Jog: Tempo. Shift + jog: swing") -
+        // the current pattern's own BankPattern.bpm/.swing, which every instrument's own bpm/swing
+        // is kept in sync with (instrumentHomeJog, patternLoad) so instrumentStartClock's per-
+        // machine lookup doesn't need to change.
+        const seq::BankPattern* bp = hal.patternBank(currentPatternSlot);
+        char tempo[24];
+        if (shift) fmt(tempo, sizeof tempo, "Swing %d%%", bp != nullptr ? bp->swing : 50);
+        else fmt(tempo, sizeof tempo, "%d BPM", bp != nullptr ? bp->bpm : 120);
+        p.text(500, 9, tempo, F17B, c.text);
+    }
     if (shift) p.text(650, 9, "Mute mode", F17B, c.text); // design H2: a chip in the top bar while Shift is held
 
     for (int i = 0; i < seq::kInstruments; i++)
@@ -386,6 +397,44 @@ void App::drawInstrumentHome(Pen& p) const
         if (instrumentAt(i).muted) dimMask = (uint8_t)(dimMask | (1 << i));
     }
     p.buttons(labels, 0, -1, dimMask);
+}
+
+// Home's jog (design H1/H2): plain jog is the project's shared tempo, Shift + jog its swing -
+// the current pattern's own BankPattern.bpm/.swing, kept in sync with every instrument's own
+// bpm/swing (instrumentStartClock's per-machine lookup reads those directly and doesn't need to
+// change). Live while playing: a tempo change recomputes instPlay[]'s stepMs immediately rather
+// than waiting for the next Play.
+void App::instrumentHomeJog(int delta)
+{
+    seq::BankPattern* bp = hal.patternBank(currentPatternSlot);
+    if (shift)
+    {
+        int v = (bp != nullptr ? bp->swing : 50) + delta;
+        v = v < 50 ? 50 : (v > 75 ? 75 : v);
+        if (bp != nullptr) bp->swing = (uint8_t)v;
+        for (int i = 0; i < seq::kInstruments; i++)
+        {
+            seq::Instrument* ins = instrumentSlot(i);
+            if (ins == nullptr) continue;
+            if (ins->machine == seq::Machine::Drum) ins->drum.swing = (uint8_t)v;
+            else if (ins->machine != seq::Machine::Empty) ins->lane.swing = (uint8_t)v;
+        }
+    }
+    else
+    {
+        int v = (bp != nullptr ? bp->bpm : 120) + delta;
+        v = v < 40 ? 40 : (v > 300 ? 300 : v);
+        if (bp != nullptr) bp->bpm = (uint16_t)v;
+        for (int i = 0; i < seq::kInstruments; i++)
+        {
+            seq::Instrument* ins = instrumentSlot(i);
+            if (ins == nullptr) continue;
+            if (ins->machine == seq::Machine::Drum) ins->drum.bpm = (uint16_t)v;
+            else if (ins->machine != seq::Machine::Empty) ins->lane.bpm = (uint16_t)v;
+            if (instAllPlaying) { const uint32_t ms = 60000u / (uint32_t)v / 4u; instPlay[i].stepMs = ms ? ms : 1; }
+        }
+    }
+    refresh(true);
 }
 
 void App::instrumentHomeKey(int k)
@@ -1336,8 +1385,21 @@ void App::instrumentTickAll()
         const seq::Instrument& ins = instrumentAt(i);
         if (ins.machine == seq::Machine::Empty || ins.machine == seq::Machine::Sampler) continue;
         InstPlayState& st = instPlay[i];
-        if (now - st.lastStepAt < st.stepMs) continue;
-        st.lastStepAt += st.stepMs;
+        // Swing (design N1/N2's own field, instrumentHomeJog's Shift + jog): delays every other
+        // 16th note by a share of the step, and gives back the same amount right after it so the
+        // pair's total duration - and the tempo - doesn't drift. 50 is straight (no delay);
+        // Pattern/LanePattern both clamp it to 50-75 in instrumentHomeJog. The very first step ever
+        // (lastStep still -1, nothing came before it to compensate for) is never shortened - only an
+        // even step reached FROM a delayed odd one gives anything back.
+        const int steps = instrumentSteps(ins);
+        const int nextStep = steps > 0 ? (st.lastStep + 1) % steps : 0;
+        const bool prevOdd = st.lastStep >= 0 && (st.lastStep & 1) != 0;
+        const int swing = ins.machine == seq::Machine::Drum ? ins.drum.swing : ins.lane.swing;
+        const int32_t extra = (int32_t)st.stepMs * (swing - 50) / 50;
+        const int32_t adj = (nextStep & 1) ? extra : (prevOdd ? -extra : 0);
+        const uint32_t wait = (uint32_t)((int32_t)st.stepMs + adj);
+        if (now - st.lastStepAt < wait) continue;
+        st.lastStepAt += wait;
         instrumentAdvanceOne(i);
         any = true;
     }
@@ -1480,6 +1542,10 @@ void App::patternLoad(int slot)
     const bool used = bp != nullptr && bp->used; // a never-saved slot is a real, empty pattern - it
                                                   // clears every instrument's steps, not a no-op that
                                                   // leaves whatever the previous pattern had showing
+    // Tempo and swing (design N1/N2) are the pattern's own, not duplicated per BankTrack - a fresh,
+    // never-saved BankPattern already defaults to 120/50, the right fallback either way.
+    const uint16_t bpm = bp != nullptr ? bp->bpm : 120;
+    const uint8_t swing = bp != nullptr ? bp->swing : 50;
     for (int i = 0; i < seq::kInstruments; i++)
     {
         seq::Instrument* ins = instrumentSlot(i);
@@ -1489,6 +1555,7 @@ void App::patternLoad(int slot)
             for (int v = 0; v < seq::kVoices; v++)
                 for (int s = 0; s < 32; s++) ins->drum.part[seq::Main].steps[v][s] = used ? bp->track[i].drumSteps[v][s] : seq::Step();
             ins->drum.part[seq::Main].bars = used ? bp->track[i].bars : 2;
+            ins->drum.bpm = bpm; ins->drum.swing = swing;
         }
         else if (ins->machine != seq::Machine::Empty)
         {
@@ -1498,7 +1565,10 @@ void App::patternLoad(int slot)
                 ins->lane.part[seq::Main].note[s] = used ? bp->track[i].laneNote[s] : seq::StepNote();
             }
             ins->lane.part[seq::Main].bars = used ? bp->track[i].bars : 2;
+            ins->lane.bpm = bpm; ins->lane.swing = swing;
         }
+        else continue;
+        if (instAllPlaying) { const uint32_t ms = 60000u / (uint32_t)bpm / 4u; instPlay[i].stepMs = ms ? ms : 1; }
     }
 }
 

@@ -3262,6 +3262,54 @@ int main()
         CHECK(hal.drumHits == before, "mute still wins over its own solo - nothing sounds at all");
         app.key(kStop);
     }
+    {   // Tempo and swing (design H1/H2): Home's jog is the pattern's shared tempo, Shift + jog its
+        // swing - propagated to every configured instrument's own bpm/swing (instrumentHomeJog,
+        // patternLoad) so the existing per-machine clock lookup doesn't need to change. Swing
+        // actually delays every other 16th note in the real engine, not just a cosmetic number.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty
+        app.pad(0, true); app.pad(0, false); // Kick on step 1
+        app.key(kDown); app.key(kDown); // voice to Snare
+        app.pad(seq::stepToPad(1), true); app.pad(seq::stepToPad(1), false); // Snare on step 2
+        app.key(kB8); // Home
+
+        app.jog(10); // tempo 120 -> 130
+        CHECK(hal.patternBankStore[0].bpm == 130, "Home's jog raises the pattern's tempo");
+        CHECK(hal.instrumentStore[0].drum.bpm == 130, "and every configured instrument's own bpm follows it");
+        app.jog(-10); // back to 120 for clean timing math below
+
+        app.setShift(true); app.jog(25); app.setShift(false); // swing 50 -> 75 (its clamped ceiling)
+        CHECK(hal.patternBankStore[0].swing == 75, "Shift + jog raises swing instead, clamped to 75");
+
+        app.key(kPlay);
+        // 280ms: past where step 2 would already have fired straight (250ms) but before its swung
+        // ~312ms - the real discriminator. A wider, "it fires eventually" window wouldn't actually
+        // prove swing did anything, since both the straight and swung times land well inside it.
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.28));
+        CHECK(hal.drumHits == 1 && hal.lastDrum == seq::Kick, "step 2 hasn't swung into place yet - straight, it would already have fired");
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15)); // ~430ms total: comfortably past the swung time
+        CHECK(hal.drumHits == 2 && hal.lastDrum == seq::Snare, "and now it has - swing actually delayed it");
+        app.key(kStop);
+
+        app.setShift(true); app.jog(-50); app.setShift(false); // swing back down to 50 (its clamped floor), straight again
+        CHECK(hal.patternBankStore[0].swing == 50, "swing clamps at 50 going back down too");
+        app.key(kPlay);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.3)); // 300ms: well past both straight steps (125ms, 250ms)
+        CHECK(hal.drumHits == 4 && hal.lastDrum == seq::Snare, "straight again, step 2 lands on the beat, not swung late");
+        app.key(kStop);
+
+        // Tempo and swing are the pattern's own (BankPattern), not a single value fixed for the
+        // whole project - switching patterns brings its tempo with it.
+        app.jog(20); // this pattern (slot 1): 120 -> 140
+        app.key(kPattern); // the bank
+        app.pad(seq::stepToPad(1), true); app.pad(seq::stepToPad(1), false); // switch to slot 2, never saved
+        CHECK(hal.instrumentStore[0].drum.bpm == 120, "an empty, never-saved pattern has its own default tempo, not slot 1's");
+        app.pad(0, true); app.pad(0, false); // back to slot 1
+        CHECK(hal.instrumentStore[0].drum.bpm == 140, "and slot 1's own tempo comes back with it");
+    }
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }

@@ -506,6 +506,7 @@ class App
     bool instAllPlaying = false; // the shared Play/Stop transport: every instrument runs together
     InstPlayState instPlay[seq::kInstruments];
     void instrumentHomeKey(int k);
+    void instrumentHomeJog(int delta); // plain: the project's tempo; Shift held: its swing (design H1/H2)
     void instrumentPickKey(int k);
     void instrumentSeqKey(int k);
     void instrumentSeqJog(int delta); // adjusts the held step's focused Trig tile
