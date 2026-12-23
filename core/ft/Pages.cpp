@@ -386,6 +386,7 @@ void App::jogScreen(int delta)
     {
         case Screen::InstrumentMix: instrumentMixJog(delta); break;
         case Screen::InstrumentSeq: instrumentSeqJog(delta); break;
+        case Screen::PatternBank: patternLengthsJog(delta); break; // a no-op unless a slot is held (design N2)
         case Screen::Tempo:
             if (sRow == 0)
             {

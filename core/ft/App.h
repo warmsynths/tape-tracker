@@ -532,6 +532,18 @@ class App
     void patternBankKey(int k);
     void patternBankPad(int pad, bool down);
     void drawPatternBank(class Pen& p) const;
+    // Holding a slot (design N2) opens its settings - for this pass, just B3's Lengths (a real,
+    // data-model-ready feature: each instrument can already carry its own `bars`, just nothing ever
+    // set it to anything but 2). Name, Swing, Step size, Transpose, Fill pattern and In song, N2's
+    // other six, are real design items with no backing feature to show yet - not built this pass.
+    // Same hold/tap mechanism as instrumentSeqPad/instrumentSeqHoldTick, kept separate since this is
+    // a different screen with its own slots, not steps.
+    int patternHeldSlot = -1;
+    int pendingHoldPatternPad = -1;
+    uint32_t pendingHoldPatternAt = 0;
+    int patternLengthsInst = 0; // which of the 8 instruments Up/Down has focused in the Lengths editor
+    void patternBankHoldTick();
+    void patternLengthsJog(int dir); // toggles the focused instrument's bars between 1 and 2
     // ---- Mixer (InstrumentPages.cpp, design M1): level and mute are real - level scales the
     // velocity of every note or hit as it triggers (instrumentAdvanceOne), mute silences it
     // outright and cuts anything already sounding immediately. Pan and the reverb/delay sends are

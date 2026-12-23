@@ -1695,6 +1695,7 @@ void App::tick()
     seqPoll();
     instrumentTickAll();
     instrumentSeqHoldTick();
+    patternBankHoldTick();
     seqHearPoll();
     readyPoll();
     serviceLights();

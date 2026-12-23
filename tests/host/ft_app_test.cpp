@@ -3,6 +3,7 @@
 // run on a computer. They exercise exactly the code the Tracker and the web emulator run.
 #include "App.h"
 #include "seq/BeatLibrary.h"
+#include "seq/PadMap.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -2235,6 +2236,67 @@ int main()
         app.pad(7, true); app.pad(7, false); // an ordinary switch now, not a leftover paste
         CHECK(!hal.patternBankStore[7].used, "Copy pressed twice cancels before any pad is touched");
     }
+    {   // Polymeter (design N2): holding a slot opens its Lengths; setting an instrument to 1 bar
+        // makes it wrap on its own 16 steps, not the pattern's usual 32 - a step placed past that
+        // length is simply never reached, and the pad for it goes inert.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit, voice defaults to Kick
+        app.pad(0, true); app.pad(0, false); // step 1: a Kick hit - inside a 1-bar loop
+        app.key(kDown); app.key(kDown); // voice to Snare (kUiOrder: Kick, KickAlt, Snare, ...)
+        // Physical pads are numbered in rows of 12 (8 step columns + 4 right-hand), not 8 - step 16
+        // isn't physical pad 16 (that's in the right-hand columns, off the step grid entirely).
+        // seq::stepToPad does the real translation, the same one instrumentSeqPad's own padToStep undoes.
+        app.pad(seq::stepToPad(16), true); app.pad(seq::stepToPad(16), false); // step 17: a Snare hit - outside a 1-bar loop, inside a 2-bar one
+        app.key(kB8); // back to Home
+
+        app.key(kPattern); // the bank; pattern 1 (slot 0) is current
+        app.pad(0, true); // hold slot 1
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35)); // past the 300ms hold threshold
+        CHECK(app.screen() == Screen::PatternBank, "holding a slot doesn't navigate - it opens a panel on the same screen");
+        app.key(kB3); app.jog(1); // B3 Lengths; instrument 1 (Drum kit) is already focused by default; the jog toggles bars 2 -> 1
+        app.pad(0, false); // let go of the hold - no switch happens
+        CHECK(app.screen() == Screen::PatternBank, "letting go of a hold doesn't switch either");
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].bars == 1, "the held slot is the current one, so Lengths edited the live instrument directly");
+
+        app.key(kB8); app.key(kB1); // the instrument's own sequencer - reopening resets the voice focus to Kick
+        app.pad(seq::stepToPad(20), true); app.pad(seq::stepToPad(20), false); // step 21, outside the new 1-bar length
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][20].strength() == seq::Rest, "tapping a step outside the instrument's own length does nothing");
+        app.key(kB8);
+
+        // The real test: advance to just past where step 17 (Snare) would fire under the old,
+        // wrong 32-step wrap - step 0 (Kick) must be the one actually sounding there instead, since
+        // a correct 1-bar wrap never reaches step 17 at all.
+        double elapsed = 0.0;
+        auto advanceTo = [&](double ms) { while (elapsed < ms) { hal.advance(app, 128); elapsed += 3.0; } };
+        app.key(kPlay);
+        advanceTo(2150.0); // 17 steps' worth of time (125ms each) plus a safety margin past the 17th's own boundary (2125ms)
+        app.key(kStop);
+        CHECK(hal.lastDrum == seq::Kick, "step 17 (Snare) was never reached - the loop wrapped back to step 1 (Kick) after only 16 steps");
+    }
+    {   // Polymeter: holding a slot that ISN'T the current one edits the bank's own saved copy
+        // directly, since that instrument isn't loaded into the live instruments right now - it
+        // only takes effect once you actually switch to it.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); // slot 1: Drum kit
+        app.key(kB8); // back to Home - pattern 1 (slot 0) is current, and saved on the way to the bank below
+
+        app.key(kPattern); // the bank
+        app.pad(seq::stepToPad(1), true); // hold slot 2 (index 1) - NOT the current one
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35));
+        app.key(kB3); app.jog(1); // Lengths: bars 2 -> 1, for slot 2's own copy
+        app.pad(seq::stepToPad(1), false);
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].bars == 2, "the live instrument (still showing slot 1) is untouched - slot 2 isn't loaded");
+        CHECK(hal.patternBankStore[1].track[0].bars == 1, "slot 2's own saved copy got the change instead");
+
+        app.pad(seq::stepToPad(1), true); app.pad(seq::stepToPad(1), false); // switch to slot 2
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].bars == 1, "switching to slot 2 now loads its 1-bar length");
+    }
     {   // Instrument Sequencer Stage 3: Play/Stop actually sounds the instrument being viewed
         FakeHal hal;
         App app(hal, palette());
@@ -2904,6 +2966,11 @@ int main()
         app.key(kPattern);
         std::printf("Pattern bank: %d bytes\n", bytes());
         CHECK(bytes() < 8172, "the pattern bank screen is under the display chip's limit too");
+
+        app.pad(0, true); hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35)); // hold slot 1 - its own Lengths panel, all 8 instrument rows
+        std::printf("Pattern bank, slot held - Lengths: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "the held-slot Lengths panel is under the display chip's limit too");
+        app.pad(0, false);
 
         app.key(kPattern); // back to Home (Pattern from the bank itself leaves to Main - go via Home instead)
         app.setShift(true); app.key(kInstr); app.setShift(false);

@@ -48,18 +48,23 @@ void machineIcon(Pen& p, seq::Machine m, int x, int y, uint32_t col)
         default: break;
     }
 }
+int instrumentSteps(const seq::Instrument& ins); // defined below - shared by Home's step count (design N2's polymeter)
 int countSteps(const seq::Instrument& ins)
 {
+    // Counts only over the instrument's own active length (16 or 32 steps - design N2's polymeter):
+    // a step beyond that range is never played, so it shouldn't inflate Home's count or fill bar
+    // even though shrinking from 2 bars to 1 doesn't clear whatever was sitting in the other half.
+    const int own = ins.machine == seq::Machine::Empty ? 0 : instrumentSteps(ins);
     int n = 0;
     if (ins.machine == seq::Machine::Drum)
     {
         for (int v = 0; v < seq::kVoices; v++)
-            for (int s = 0; s < 32; s++)
+            for (int s = 0; s < own; s++)
                 if (ins.drum.part[seq::Main].steps[v][s].strength() != seq::Rest) n++;
     }
     else if (ins.machine != seq::Machine::Empty)
     {
-        for (int s = 0; s < 32; s++)
+        for (int s = 0; s < own; s++)
             if (ins.lane.part[seq::Main].steps[s].strength() != seq::Rest) n++;
     }
     return n;
@@ -234,6 +239,15 @@ int applyLevel(int vel, int levelDb)
     const int v = (vel * kGain128[i] + 64) / 128;
     return v < 1 ? 1 : (v > 127 ? 127 : v); // never fully silent from the fader alone - that's Mute's job
 }
+
+// Design N2's polymeter: an instrument's own loop length, in steps - 16 or 32 (1 or 2 bars). Falls
+// back to 32 if a freshly-made Instrument somehow has bars at 0 (shouldn't happen - setMachine()
+// always sets 2 - but a silent wrap-by-zero would be far worse than a safe default).
+int instrumentSteps(const seq::Instrument& ins)
+{
+    const int s = ins.machine == seq::Machine::Drum ? ins.drum.steps(seq::Main) : ins.lane.steps(seq::Main);
+    return s > 0 ? s : 32;
+}
 } // namespace
 
 const seq::Instrument& App::instrumentAt(int slot) const
@@ -326,7 +340,9 @@ void App::drawInstrumentHome(Pen& p) const
             // grid here would be the exact ~5 KB-for-256-cells trap the round-8 brief warned about
             // for Drums, multiplied by 8 instruments; the real grid lives on its own sequencer.
             const int used = countSteps(ins);
-            p.bar(x + 10, 130, 72, 6, used * 100 / 32, m, mixColor(c.bg, c.text, 10));
+            // Normalized against the instrument's own active length (design N2's polymeter), not a
+            // flat 32 - otherwise a 1-bar instrument's bar would read half as full as it really is.
+            p.bar(x + 10, 130, 72, 6, used * 100 / instrumentSteps(ins), m, mixColor(c.bg, c.text, 10));
             p.text(x + 10, 166, "steps", F12, c.dim);
             char usedStr[16]; fmt(usedStr, sizeof usedStr, "%d", used);
             p.text(x + 10, 182, usedStr, F17B, c.text);
@@ -502,10 +518,12 @@ void App::drawInstrumentSeq(Pen& p) const
     }
 
     const int playStep = instAllPlaying ? instPlay[instSelected].lastStep : -1;
+    const int ownSteps = instrumentSteps(ins); // design N2's polymeter - a shorter instrument's steps past its own length are inert
     static const char* const kNoteNames[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
     for (int step = 0; step < 32; step++)
     {
         const int col = step & 7, row = step >> 3, x = stepX(col), y = kStepY0 + row * (kStepH + 6);
+        if (step >= ownSteps) { p.round(x, y, kStepW, kStepH, mixColor(c.bg, c.panel, 50), 12); continue; } // outside this instrument's own loop length
         bool on = false; const char* label = nullptr;
         if (ins.machine == seq::Machine::Drum) on = ins.drum.part[seq::Main].steps[seqVoiceSel][step].strength() != seq::Rest;
         else
@@ -677,7 +695,10 @@ void App::drawInstrumentSeq(Pen& p) const
     }
     if (ins.machine == seq::Machine::Drum)
     {
-        p.text(16, 42, "Steps 1 to 32 - 2 bars - jog cycles coming later; pads toggle a hit", F12, c.dim);
+        const int ownSteps = instrumentSteps(ins);
+        const int ownBars = ins.drum.part[seq::Main].bars;
+        char hdr[64]; fmt(hdr, sizeof hdr, "Steps 1 to %d - %d bar%s - pads toggle a hit", ownSteps, ownBars, ownBars == 1 ? "" : "s");
+        p.text(16, 42, hdr, F12, c.dim);
         char vn[24]; fmt(vn, sizeof vn, "Voice: %s", seqVoiceName(seqVoiceSel));
         p.text(16, 300, vn, F14B, c.text);
         p.text(16, 320, "Up/Down change the voice. Left/Right: Sound page. Hold a step to edit it.", F12, c.dim);
@@ -720,7 +741,8 @@ void App::drawInstrumentSeq(Pen& p) const
     {
         static const char* const kChordJob[7] = { "Home", "Away", "Home", "Away", "Tension", "Home", "Tension" };
         const int cf = chordFocus % 7;
-        p.text(16, 42, "Steps 1 to 32 - each can hold its own chord of the key", F12, c.dim);
+        char hdr[56]; fmt(hdr, sizeof hdr, "Steps 1 to %d - each can hold its own chord of the key", instrumentSteps(ins));
+        p.text(16, 42, hdr, F12, c.dim);
         char cn[40]; fmt(cn, sizeof cn, "Chord to place: %s (%s)", kChordLabel[cf], kChordJob[cf]);
         p.text(16, 300, cn, F14B, c.text);
         p.text(16, 320, "Up/Down change which chord a pad places. Left: Voicing page. Right: Key page. Hold a step to edit it.", F12, c.dim);
@@ -749,7 +771,8 @@ void App::drawInstrumentSeq(Pen& p) const
     else
     {
         const int previewNote = monoNoteFor(ins, monoDegreeFocus, monoOctFocus);
-        p.text(16, 42, "Steps 1 to 32 - each can hold its own note of the key", F12, c.dim);
+        char hdr[56]; fmt(hdr, sizeof hdr, "Steps 1 to %d - each can hold its own note of the key", instrumentSteps(ins));
+        p.text(16, 42, hdr, F12, c.dim);
         char nv[40]; fmt(nv, sizeof nv, "Note to place: %s, octave %+d", kNoteNames[((previewNote % 12) + 12) % 12], monoOctFocus);
         p.text(16, 300, nv, F14B, c.text);
         p.text(16, 320, ins.follows >= 0 ? "Following another instrument's key. Up/Down note. Left/Right: Key page." : "Up/Down change the note. Left/Right: Key page. Shift + Left/Right: octave.", F12, c.dim);
@@ -1118,7 +1141,10 @@ void App::instrumentAdvanceOne(int slot)
 {
     instrumentReleaseOne(slot);
     InstPlayState& st = instPlay[slot];
-    st.lastStep = (st.lastStep + 1) % 32;
+    const seq::Instrument& ins = instrumentAt(slot);
+    // Polymeter (design N2): each instrument wraps on its own length, not a fixed 32, so a shorter
+    // one can loop against a longer one instead of staying in lockstep.
+    st.lastStep = (st.lastStep + 1) % instrumentSteps(ins);
     if (st.muteQueuedTo >= 0 && st.lastStep % 16 == 0)
     {
         // A mute or unmute queued for "the next bar" (design H2) applies right as a new one starts,
@@ -1127,7 +1153,6 @@ void App::instrumentAdvanceOne(int slot)
         if (mut != nullptr) mut->muted = (bool)st.muteQueuedTo;
         st.muteQueuedTo = -1;
     }
-    const seq::Instrument& ins = instrumentAt(slot);
     if (ins.muted) return; // still advances in step with everything else - just doesn't sound
     if (ins.machine == seq::Machine::Drum)
     {
@@ -1204,6 +1229,7 @@ void App::instrumentSeqPad(int pad, bool down, int velocity)
     (void)velocity;
     const int step = seq::padToStep(pad);
     if (step < 0) return; // only the step grid does anything here yet
+    if (step >= instrumentSteps(instrumentAt(instSelected))) return; // outside this instrument's own loop length (design N2's polymeter) - inert
     // A range of steps (design A8) works on the Trig page for every machine, and on Drum kit's
     // Sound page too (design A2's "Shift + key: Clear that lock", generalised to a range of them).
     if (shift && (seqPage == 0 || (instrumentAt(instSelected).machine == seq::Machine::Drum && seqPage == 1)))
@@ -1352,11 +1378,24 @@ void App::patternPaste(int src, int dst)
 
 void App::patternBankKey(int k)
 {
-    if (k == kB8) { patternCopySource = -1; patternPasteConfirm = -1; open(Screen::InstrumentHome); return; }
+    if (k == kB8)
+    {
+        patternCopySource = -1; patternPasteConfirm = -1;
+        patternHeldSlot = -1; pendingHoldPatternPad = -1;
+        open(Screen::InstrumentHome);
+        return;
+    }
     // Play/Stop are global transport, reachable from every Instrument Sequencer screen - see the
     // same note on instrumentHomeKey about why Play is a real toggle and kStop a harmless synonym.
     if (k == kPlay) { if (instAllPlaying) instrumentStopAll(); else instrumentPlayAll(); refresh(true); return; }
     if (k == kStop) { instrumentStopAll(); refresh(true); return; }
+    if (patternHeldSlot >= 0)
+    {
+        // Holding a slot (design N2): B3 is the only one of its eight settings that's real this
+        // pass (Lengths) - Up/Down pick which instrument, the jog (patternLengthsJog) sets its bars.
+        if (k == kUp || k == kDown) { patternLengthsInst = (patternLengthsInst + (k == kUp ? seq::kInstruments - 1 : 1)) % seq::kInstruments; refresh(true); }
+        return;
+    }
     // kCopy (design N1/N3) toggles copying the current slot; pressed again while already copying,
     // it cancels instead - the same single key starts and backs out of the gesture.
     if (k == kCopy)
@@ -1369,13 +1408,44 @@ void App::patternBankKey(int k)
     refresh(true);
 }
 
+// A slot's own Lengths (design N2): if it's the slot currently loaded into the live instruments,
+// edit their real `bars` directly, so it takes effect immediately; otherwise edit the bank's own
+// saved copy, since that instrument isn't loaded anywhere right now. Capped at 2 bars (32 steps) -
+// a 4-bar pattern would need 64 steps per instrument per slot, which the bank's fixed-size storage
+// (PatternBank.h's own ~560 KB-for-32-slots tradeoff) has no room for across all 32 slots.
+void App::patternLengthsJog(int dir)
+{
+    if (patternHeldSlot < 0) return;
+    const int i = patternLengthsInst;
+    if (patternHeldSlot == currentPatternSlot)
+    {
+        seq::Instrument* ins = instrumentSlot(i);
+        if (ins == nullptr || ins->empty()) return;
+        uint8_t& bars = ins->machine == seq::Machine::Drum ? ins->drum.part[seq::Main].bars : ins->lane.part[seq::Main].bars;
+        bars = bars >= 2 ? 1 : 2;
+    }
+    else
+    {
+        seq::BankPattern* bp = hal.patternBank(patternHeldSlot);
+        if (bp == nullptr || instrumentAt(i).empty()) return;
+        seq::BankTrack& t = bp->track[i];
+        t.bars = t.bars >= 2 ? 1 : 2;
+        bp->used = true; // otherwise patternLoad treats a never-saved slot as blank and discards this
+    }
+    (void)dir; // only two values to toggle between - either direction does the same thing
+    refresh(true);
+}
+
 void App::patternBankPad(int pad, bool down)
 {
-    if (!down) return;
     const int slot = seq::padToStep(pad); // the left hand's 32 pads map onto the 32 slots directly
     if (slot < 0 || slot >= seq::kPatternSlots) return;
     if (patternCopySource >= 0)
     {
+        // Resolves on release, same as the plain switch below - not on press, so cancelling by
+        // tapping the copy-source pad itself doesn't leave a stray matching release event to fall
+        // through into the switch path once patternCopySource has already gone back to -1.
+        if (down) return;
         if (patternPasteConfirm >= 0)
         {
             // Already asked once (design N3's "the one place the screen asks twice"): only pressing
@@ -1396,7 +1466,30 @@ void App::patternBankPad(int pad, bool down)
         refresh(true);
         return;
     }
+    if (down)
+    {
+        // Don't switch yet - wait to see whether this turns into a genuine hold (design N2's
+        // settings panel, patternBankHoldTick) or a plain tap (switch, handled below on release).
+        pendingHoldPatternPad = pad;
+        pendingHoldPatternAt = hal.millis();
+        return;
+    }
+    if (pendingHoldPatternPad == pad) pendingHoldPatternPad = -1;
+    if (patternHeldSlot == slot) { patternHeldSlot = -1; refresh(true); return; } // ending a genuine hold: no switch
     patternSwitch(slot);
+    refresh(true);
+}
+
+// Called every App::tick(): promotes a slot pad that's been down past the hold threshold into a
+// genuinely held slot (design N2), same 300ms threshold and spirit as instrumentSeqHoldTick.
+void App::patternBankHoldTick()
+{
+    if (pendingHoldPatternPad < 0 || hal.millis() - pendingHoldPatternAt < 300) return;
+    const int slot = seq::padToStep(pendingHoldPatternPad);
+    pendingHoldPatternPad = -1;
+    if (slot < 0) return;
+    patternHeldSlot = slot;
+    patternLengthsInst = 0;
     refresh(true);
 }
 
@@ -1404,7 +1497,9 @@ void App::drawPatternBank(Pen& p) const
 {
     const Palette& c = pal;
     p.text(16, 9, "Patterns", F17B, c.text);
-    if (patternPasteConfirm >= 0)
+    if (patternHeldSlot >= 0)
+        p.text(16, 42, "Lengths. Up, Down pick an instrument; the jog sets its own length.", F12, c.text);
+    else if (patternPasteConfirm >= 0)
     {
         char hdr[64]; fmt(hdr, sizeof hdr, "Pattern %d has steps. Press it again to overwrite it.", patternPasteConfirm + 1);
         p.text(16, 42, hdr, F12, c.warn);
@@ -1425,13 +1520,42 @@ void App::drawPatternBank(Pen& p) const
         if (isPasteConfirm) fill = c.warn;
         else if (isCopySource) fill = c.sel;
         p.round(x, y, kStepW, kStepH, fill, 12);
+        if (slot == patternHeldSlot) p.ring(x, y, kStepW, kStepH, c.text);
         char label[8]; fmt(label, sizeof label, "%d", slot + 1);
         const uint32_t labelColor = (here || isCopySource || isPasteConfirm) ? c.bg : c.text;
         p.textMid(x, kStepW, y + (kStepH - 18) / 2, label, F14B, labelColor);
     }
+    if (patternHeldSlot >= 0)
+    {
+        // Holding a slot (design N2): just B3's Lengths is real this pass (see the note on
+        // patternHeldSlot in App.h) - one line per instrument, the focused one bold, showing what
+        // its length will be (or already is, if this is the current slot) once set.
+        char hdr[40]; fmt(hdr, sizeof hdr, "Pattern %d held - Lengths", patternHeldSlot + 1);
+        p.text(16, 294, hdr, F12, c.dim);
+        for (int i = 0; i < seq::kInstruments; i++)
+        {
+            const seq::Instrument& ins = instrumentAt(i);
+            char line[32];
+            if (ins.empty()) fmt(line, sizeof line, "%d: Empty", i + 1);
+            else
+            {
+                const seq::BankPattern* bp = hal.patternBank(patternHeldSlot);
+                const int bars = patternHeldSlot == currentPatternSlot
+                    ? (ins.machine == seq::Machine::Drum ? ins.drum.part[seq::Main].bars : ins.lane.part[seq::Main].bars)
+                    : (bp != nullptr ? bp->track[i].bars : 2);
+                fmt(line, sizeof line, "%d %s: %d bar%s", i + 1, ins.name, bars, bars == 1 ? "" : "s");
+            }
+            const int col = i / 4, row = i % 4;
+            p.text(16 + col * 254, 314 + row * 20, line, i == patternLengthsInst ? F14B : F12, i == patternLengthsInst ? c.text : c.dim);
+        }
+        p.text(16, 418, "Let go to stop. B8 goes back to the instruments.", F12, c.dim);
+        const char* labels[8] = { "", "", "Lengths", "", "", "", "", "Home" };
+        p.buttons(labels, (uint8_t)(1 << 2));
+        return;
+    }
     char hint1[64]; fmt(hint1, sizeof hint1, "Pattern %d is current. Press a pad to switch to it.", currentPatternSlot + 1);
     p.text(16, 396, hint1, F14B, c.text);
-    p.text(16, 418, "B8 goes back to the instruments. Copy: copy this pattern to another slot.", F12, c.dim);
+    p.text(16, 418, "B8 goes back to the instruments. Copy: copy this pattern to another slot. Hold a slot: lengths.", F12, c.dim);
     const char* labels[8] = { "", "", "", "", "", "", "", "Home" };
     p.buttons(labels);
 }
