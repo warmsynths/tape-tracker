@@ -898,7 +898,7 @@ void App::nameKey(int k)
         case kB2:
             if (len < 16) { for (int i = len; i >= nameCursor; i--) nameEdit[i + 1] = nameEdit[i]; nameEdit[nameCursor] = ' '; nameCursor = clampi(nameCursor + 1, 0, 15); }
             break;
-        case kB7: if (seqNameFor) { const int w = seqNameFor; seqNameFor = 0; open(w == 1 ? Screen::SeqLib : Screen::SeqPat); } else if (nameForResample) { nameForResample = false; open(Screen::Resample); } else if (nameForSet >= 0) { nameForSet = -1; open(Screen::Sets); } else if (nameForExport) { nameForExport = false; open(Screen::Export); } else if (nameForPattern) { nameForPattern = false; open(Screen::PatternBank); } else open(Screen::Project); return;
+        case kB7: if (seqNameFor) { const int w = seqNameFor; seqNameFor = 0; open(w == 1 ? Screen::SeqLib : Screen::SeqPat); } else if (nameForResample) { nameForResample = false; open(Screen::Resample); } else if (nameForSet >= 0) { nameForSet = -1; open(Screen::Sets); } else if (nameForExport) { nameForExport = false; open(Screen::Export); } else if (nameForPattern) { nameForPattern = false; open(Screen::PatternBank); } else if (nameForSongLabel) { nameForSongLabel = false; open(Screen::Song); } else open(Screen::Project); return;
         case kB8:
         {
             int e = 0;
@@ -919,6 +919,18 @@ void App::nameKey(int k)
                 seq::BankPattern* bp = hal.patternBank(currentPatternSlot);
                 if (bp != nullptr) fmt(bp->name, sizeof bp->name, "%s", nameEdit); // naming alone doesn't mark it used - that's step data's job
                 open(Screen::PatternBank);
+                return;
+            }
+            if (nameForSongLabel)
+            {
+                nameForSongLabel = false;
+                if (songCursor >= 0 && songCursor < songRowCount)
+                {
+                    seq::SongRow& row = songRows[songCursor];
+                    if (e == 0) { row.label = 0; row.customLabel[0] = 0; } // empty: back to "-", same as never set
+                    else { row.label = (uint8_t)(seq::kRowLabelCount - 1); fmt(row.customLabel, sizeof row.customLabel, "%s", nameEdit); }
+                }
+                open(Screen::Song);
                 return;
             }
             if (e == 0) break;

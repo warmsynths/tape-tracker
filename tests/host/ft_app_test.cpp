@@ -3684,6 +3684,80 @@ int main()
         // not just drawing the same fixed line regardless of which slot is held.
         CHECK(bytesUsed != bytesOneRow || bytesOneRow != bytesUnused, "the three different cases don't all draw the exact same amount of text");
     }
+    {   // Song row Mutes (design G2): a row can silence specific instruments just for itself, on
+        // top of (not instead of) each instrument's own Home-screen mute - instrumentAdvanceOne
+        // checks both. Two rows pointing at the exact same pattern can therefore still sound
+        // different from each other.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty
+        app.pad(0, true); app.pad(0, false); // Kick on step 1
+        app.key(kB8); // Home
+        app.key(kB2); app.key(kB3); app.key(kB8); // slot 2: Mono synth
+        app.pad(0, true); app.pad(0, false); // the root, on step 1
+        app.key(kB8); // Home
+
+        app.key(kFile); // Song
+        app.key(kB1); // row 0: pattern index 0 (current)
+        app.key(kB6); // focus Mutes
+        app.setShift(true); app.key(kB2); app.setShift(false); // mute instrument 2 (Mono) for this row
+        app.pad(0, true); app.pad(0, false); // tap row 0: cues it AND sets it as the active row
+        app.key(kFile); // back to Home
+
+        app.key(kPlay);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.2));
+        CHECK(hal.drumHits > 0, "instrument 1 (Drum, not muted on this row) still sounds");
+        CHECK(hal.notesOn == 0 && hal.noteEvents == 0, "instrument 2 (Mono, muted on this row) never sounded at all");
+        app.key(kStop);
+
+        app.key(kFile); // Song
+        app.key(kB6); // Mutes (still focused from before, but explicit)
+        app.setShift(true); app.key(kB2); app.setShift(false); // unmute instrument 2 again
+        app.key(kFile); // Home
+
+        app.key(kPlay);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.2));
+        CHECK(hal.noteEvents > 0, "unmuting it on the row lets instrument 2 sound again");
+        app.key(kStop);
+    }
+    {   // Song row Label (design G2): a quick section-type pick (B5 + jog cycles presets), plus a
+        // Custom text option (Shift + B5 opens entry) for anything the presets don't cover.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kFile); // Song
+        app.key(kB1); // row 0
+
+        NullGfx gfx; app.setMeasure(&gfx);
+        auto bytes = [&]()
+        {
+            int total = 0;
+            for (int layer = 0; layer < 6; layer++)
+                if (app.layerVisible(layer))
+                    for (int st = 0; st < app.stagesOf(layer); st++) { Canvas c; c.setMeasure(&gfx); app.draw(layer, st, c); total += c.estimatedBytes(); }
+            return total;
+        };
+        app.key(kB5); // focus Label
+        const int bytesDash = bytes(); // default label: "-"
+        app.jog(1); // "-" -> "Intro"
+        const int bytesIntro = bytes();
+        app.jog(1); app.jog(1); // -> "Verse" -> "Chorus"
+        const int bytesChorus = bytes();
+        CHECK(bytesDash != bytesIntro || bytesIntro != bytesChorus, "cycling the preset label actually changes what's drawn");
+
+        app.setShift(true); app.key(kB5); app.setShift(false); // open Custom text entry
+        CHECK(app.screen() == Screen::NameEntry, "Shift + B5 opens name entry for the row's Custom label");
+        app.pad(0, true); app.pad(0, false); // 'A'
+        app.pad(1, true); app.pad(1, false); // 'B'
+        app.key(kB8); // Save
+        CHECK(app.screen() == Screen::Song, "Save returns to Song");
+        const int bytesCustom = bytes();
+        CHECK(bytesCustom != bytesChorus, "the saved Custom text actually changed what's drawn");
+        CHECK(bytesCustom < 8172, "the Song screen with a Custom label is still under the display chip's limit");
+    }
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }

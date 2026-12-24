@@ -1532,6 +1532,11 @@ void App::instrumentAdvanceOne(int slot)
     }
     if (ins.muted) return; // still advances in step with everything else - just doesn't sound
     if (!ins.solo) { for (int i = 0; i < seq::kInstruments; i++) if (instrumentAt(i).solo) return; } // someone else is soloed and this isn't them
+    // The currently active song row's own Mutes (design G2) - a row can silence an instrument just
+    // for itself, on top of (not instead of) that instrument's own Home-screen mute. Two rows can
+    // point at the exact same pattern and still sound different this way (e.g. a lead that only
+    // plays in the chorus row, not the verse row using the same beat).
+    if (songActiveRow >= 0 && songActiveRow < songRowCount && (songRows[songActiveRow].mutes & (1u << slot))) return;
     if (ins.machine == seq::Machine::Drum)
     {
         for (int v = 0; v < seq::kVoices; v++)
@@ -2001,6 +2006,7 @@ void App::patternBankPad(int pad, bool down)
         return;
     }
     patternSwitch(slot);
+    songActiveRow = -1; // picking a pattern directly here means you're not following a song row anymore
     refresh(true);
 }
 
@@ -2165,19 +2171,38 @@ void App::songKey(int k)
         // cues row 0's pattern before starting, which is as close to "play the song from the top"
         // as this pass gets.
         if (instAllPlaying) instrumentStopAll();
-        else { if (songRowCount > 0) patternSwitch(songRows[0].pattern); instrumentPlayAll(); }
+        else { if (songRowCount > 0) { patternSwitch(songRows[0].pattern); songActiveRow = 0; } instrumentPlayAll(); }
         refresh(true);
         return;
     }
     if (k == kStop) { instrumentStopAll(); refresh(true); return; }
+    // Mutes (design G2), while that tile is focused: Shift + B1 to B8 toggles that instrument's
+    // bit on the CURSOR row - direct and immediate, not queued like Home's live mute, since this is
+    // song data being edited, not a live performance toggle.
+    if (shift && songFocus == 3 && songRowCount > 0 && k >= kB1 && k <= kB8)
+    {
+        songRows[songCursor].mutes ^= (uint8_t)(1u << (k - kB1));
+        refresh(true);
+        return;
+    }
+    // Shift + B5 opens Custom text entry for the cursor row's Label, from any tile - B5 itself
+    // (no Shift) just focuses Label, same shape as Shift + B1 opening a pattern's Name elsewhere.
+    if (shift && k == kB5 && songRowCount > 0)
+    {
+        nameForSongLabel = true;
+        fmt(nameEdit, sizeof(nameEdit), "%s", songRows[songCursor].customLabel);
+        nameCursor = 0; nameChar = 0;
+        open(Screen::NameEntry);
+        return;
+    }
     if (k == kB1) // Insert: a new row after the cursor (or the first one, if the song is empty)
     {
         if (songRowCount < seq::kMaxSongRows)
         {
             const int at = songRowCount == 0 ? 0 : songCursor + 1;
             for (int i = songRowCount; i > at; i--) songRows[i] = songRows[i - 1];
+            songRows[at] = seq::SongRow();
             songRows[at].pattern = (uint8_t)currentPatternSlot;
-            songRows[at].repeats = 1;
             songRowCount++;
             songCursor = at;
         }
@@ -2197,6 +2222,8 @@ void App::songKey(int k)
     }
     if (k == kB3) { songFocus = 0; refresh(true); return; } // Pattern
     if (k == kB4) { songFocus = 1; refresh(true); return; } // Repeats
+    if (k == kB5) { songFocus = 2; refresh(true); return; } // Label
+    if (k == kB6) { songFocus = 3; refresh(true); return; } // Mutes
     if (k == kUp) { if (songCursor > 0) songCursor--; refresh(true); return; }
     if (k == kDown) { if (songCursor < songRowCount - 1) songCursor++; refresh(true); return; }
 }
@@ -2210,6 +2237,7 @@ void App::songPad(int pad, bool down)
     // "Tap a row: jump there" (design G1) - simplified to an immediate cue, since the real gesture
     // ("at the end of the current row") needs the auto-advance clock this pass doesn't build yet.
     patternSwitch(songRows[row].pattern);
+    songActiveRow = row; // so this row's own Mutes (design G2) actually take effect from here on
     refresh(true);
 }
 
@@ -2221,6 +2249,15 @@ void App::songJog(int delta)
     {
         int v = (int)row.repeats + delta;
         row.repeats = (uint8_t)(v < 1 ? 1 : (v > 16 ? 16 : v));
+    }
+    else if (songFocus == 2)
+    {
+        int v = ((int)row.label + delta) % seq::kRowLabelCount;
+        row.label = (uint8_t)(v < 0 ? v + seq::kRowLabelCount : v);
+    }
+    else if (songFocus == 3)
+    {
+        // Mutes has no numeric value for the jog to move - it's set with Shift + B1 to B8 instead.
     }
     else
     {
@@ -2237,7 +2274,7 @@ void App::drawSong(Pen& p) const
     if (songRowCount == 0)
         p.text(16, 42, "Empty. B1 (Insert) adds a row using the pattern you're currently on.", F12, c.text);
     else
-        p.text(16, 42, "Tap a row to cue it. B3 Pattern, B4 Repeats - pick a row's jog field.", F12, c.text);
+        p.text(16, 42, "Tap a row to cue it. B3-B6 pick a row's field for the jog: Pattern, Repeats, Label, Mutes.", F12, c.text);
     for (int row = 0; row < seq::kMaxSongRows; row++)
     {
         const int col = row & 7, r = row >> 3, x = stepX(col), y = kStepY0 + r * (kStepH + 6);
@@ -2256,14 +2293,37 @@ void App::drawSong(Pen& p) const
     }
     if (songRowCount > 0)
     {
+        const seq::SongRow& row = songRows[songCursor];
         char hdr[48]; fmt(hdr, sizeof hdr, "Row %d of %d", songCursor + 1, songRowCount);
         p.text(16, 294, hdr, F12, c.dim);
-        char line[48]; fmt(line, sizeof line, "Pattern %d, x%d", songRows[songCursor].pattern + 1, songRows[songCursor].repeats);
-        p.text(16, 316, line, F17B, c.text);
+        char line[48]; fmt(line, sizeof line, "Pattern %d, x%d", row.pattern + 1, row.repeats);
+        p.text(16, 316, line, F17B, songFocus <= 1 ? c.text : c.dim);
+
+        const char* labelText = (row.label == seq::kRowLabelCount - 1 && row.customLabel[0]) ? row.customLabel : seq::rowLabelName(row.label);
+        char labelLine[32]; fmt(labelLine, sizeof labelLine, "Label: %s", labelText);
+        p.text(16, 344, labelLine, F14B, songFocus == 2 ? c.text : c.dim);
+
+        char muteLine[64];
+        if (row.mutes == 0) fmt(muteLine, sizeof muteLine, "Mutes: every instrument plays");
+        else
+        {
+            char nums[48] = {}; int pos = 0, n = 0;
+            for (int i = 0; i < seq::kInstruments; i++)
+            {
+                if ((row.mutes & (1u << i)) == 0) continue;
+                char one[6]; fmt(one, sizeof one, n == 0 ? "%d" : ", %d", i + 1);
+                for (int c2 = 0; one[c2] != 0 && pos < (int)sizeof(nums) - 1; c2++) nums[pos++] = one[c2];
+                nums[pos] = 0;
+                n++;
+            }
+            fmt(muteLine, sizeof muteLine, "Mutes: %s muted here", nums);
+        }
+        p.text(16, 366, muteLine, F14B, songFocus == 3 ? c.text : c.dim);
     }
-    p.text(16, 418, "Play cues row 1 and starts it - it doesn't advance through the song on its own yet. File goes back.", F12, c.dim);
-    const char* labels[8] = { "Insert", "Delete", "Pattern", "Repeats", "", "", "", "" };
-    p.buttons(labels, (uint8_t)(1 << (songFocus == 1 ? 3 : 2)));
+    p.text(16, 396, "Play cues row 1 and starts it - it doesn't advance through the song on its own yet.", F12, c.dim);
+    p.text(16, 418, "Shift + B5: type a Custom label. Shift + B1-B8 on Mutes: toggle. File goes back.", F12, c.dim);
+    const char* labels[8] = { "Insert", "Delete", "Pattern", "Repeats", "Label", "Mutes", "", "" };
+    p.buttons(labels, (uint8_t)(1 << (songFocus == 0 ? 2 : (songFocus == 1 ? 3 : (songFocus == 2 ? 4 : 5)))));
 }
 
 //--------------------------------------------------------------------------------------------

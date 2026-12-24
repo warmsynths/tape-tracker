@@ -44,10 +44,20 @@ struct BankPattern
 // Capped at 32 for this first pass (design G4's windowing for a longer song isn't built yet) -
 // 32 rows is 64 bytes total, nowhere near a memory concern the way BankPattern itself is.
 constexpr int kMaxSongRows = 32;
+// A row's own Label (design G2) - a quick section type rather than free text for every row, since
+// typing a name for each one would be slow to use live; index kRowLabelCount - 1 is "Custom",
+// which reads `customLabel` instead. The 7 presets are a reasonable, revisable guess at the most
+// common section names, not something the design itself specifies a fixed list for.
+constexpr int kRowLabelCount = 8;
+inline const char* rowLabelName(int i) { static const char* const n[kRowLabelCount] = { "-", "Intro", "Verse", "Chorus", "Bridge", "Break", "Outro", "Custom" }; return n[i >= 0 && i < kRowLabelCount ? i : 0]; }
+
 struct SongRow
 {
     uint8_t pattern = 0;
     uint8_t repeats = 1;
+    uint8_t label = 0;  // index into rowLabelName(); kRowLabelCount - 1 ("Custom") uses customLabel instead
+    uint8_t mutes = 0;  // bit i: instrument i is silenced just for this row (design G2's Mutes)
+    char customLabel[12] = {};
 };
 } // namespace seq
 } // namespace ft

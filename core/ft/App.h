@@ -590,12 +590,13 @@ class App
     void patternLengthsJog(int dir); // toggles the focused instrument's bars between 1 and 2
     void patternScaleJog(int dir); // cycles the held slot's own step size: design N2's "Scale"
     void patternTransposeJog(int dir); // design N2's "Transpose" (B6): the held slot's own semitone shift
-    // ---- Song (InstrumentPages.cpp, design G1): a real row list (pattern + repeats), cursor
-    // movement, Insert/Delete and tapping a pattern pad to set the cursor row's pattern. Reached
-    // with File from anywhere in the Instrument Sequencer (the physical Song key is already spent
-    // one level up, same situation as Instr - see the note where File is bound in App::key()).
-    // What's NOT built this pass, honestly: G2's held-row settings (mutes, fill, tempo ramp,
-    // transpose, label), G3's range select/loop, G4's windowing past 32 rows, and - the real gap -
+    // ---- Song (InstrumentPages.cpp, design G1/G2): a real row list (pattern, repeats, a quick
+    // Label, and per-row Mutes), cursor movement, Insert/Delete and tapping a pattern pad to cue
+    // the cursor row's pattern. Reached with File from anywhere in the Instrument Sequencer (the
+    // physical Song key is already spent one level up, same situation as Instr - see the note
+    // where File is bound in App::key()).
+    // What's NOT built this pass, honestly: fill-on-last-bar, a tempo ramp into the next row, a
+    // per-row Transpose, G3's range select/loop, G4's windowing past 32 rows, and - the real gap -
     // automatic advance from one row to the next during playback, which needs a deliberate answer
     // to "how long is a row" against patterns whose instruments can already have different lengths
     // from each other (N2's polymeter) before it can be built honestly. Shift + Play here only cues
@@ -603,10 +604,15 @@ class App
     seq::SongRow songRows[seq::kMaxSongRows];
     uint8_t songRowCount = 0;
     int songCursor = 0; // which row Up/Down/Insert/Delete and a pattern-pad tap act on
-    int songFocus = 0; // which of the cursor row's own fields the jog edits: 0 Pattern (B3), 1 Repeats (B4)
+    int songFocus = 0; // which of the cursor row's own fields the jog edits: 0 Pattern (B3), 1 Repeats (B4), 2 Label (B5), 3 Mutes (B6)
+    // Which row is actually "live" right now - instrumentAdvanceOne reads this row's own Mutes.
+    // Set when a row's pattern is genuinely cued (songPad's tap, or Play cueing row 0); cleared to
+    // -1 by an ordinary Pattern-bank switch (patternBankPad), since picking a pattern directly
+    // there means you're no longer following the song's row structure.
+    int songActiveRow = -1;
     void songKey(int k);
     void songPad(int pad, bool down);
-    void songJog(int delta); // edits the cursor row's focused field: Pattern or Repeats
+    void songJog(int delta); // edits the cursor row's focused field: Pattern, Repeats or Label (Mutes is Shift + B1 to B8, not the jog)
     void drawSong(class Pen& p) const;
     // ---- Mixer (InstrumentPages.cpp, design M1): level, mute and solo are real - level scales the
     // velocity of every note or hit as it triggers (instrumentAdvanceOne), mute silences it
@@ -801,6 +807,7 @@ class App
     bool rsJogSlot = false, rsNameAuto = true, nameForResample = false, rsPreviewing = false;
     int nameForSet = -1; // >= 0: the name entry screen is renaming that chord set slot
     bool nameForPattern = false; // the name entry screen is renaming the Pattern bank's held slot (design N2)
+    bool nameForSongLabel = false; // the name entry screen is setting the cursor song row's own Custom label (design G2)
     char rsName[17] = "Resample 01";
     char rsPath[64] = {};
     int rsLevelL = -60, rsLevelR = -60;
