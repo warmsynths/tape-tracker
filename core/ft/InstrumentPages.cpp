@@ -1491,6 +1491,41 @@ void App::instrumentStopAll()
     for (int i = 0; i < seq::kInstruments; i++) instrumentReleaseOne(i);
     instAllPlaying = false;
     for (int i = 0; i < seq::kInstruments; i++) instPlay[i].lastStep = -1;
+    songPlaying = false; // any Stop, from any screen, cancels auto-advance - a later Play elsewhere shouldn't inherit it
+}
+
+// Loads a row's pattern, resets its repeat countdown, and re-picks which configured instrument is
+// "governing" (the longest one, so every shorter instrument in the row gets to finish its own bar
+// before the row moves on - see the App.h comment above songRows for why that's the rule). Shared
+// by Play cueing row 0, a row tap, and songAdvanceRow moving on by itself.
+void App::songCueRow(int row)
+{
+    if (row < 0 || row >= songRowCount) return;
+    patternSwitch(songRows[row].pattern);
+    songActiveRow = row;
+    songRepeatsLeft = songRows[row].repeats;
+    songGoverningSlot = -1;
+    int maxSteps = -1;
+    for (int i = 0; i < seq::kInstruments; i++)
+    {
+        const seq::Instrument& ins = instrumentAt(i);
+        if (ins.machine == seq::Machine::Empty || ins.machine == seq::Machine::Sampler) continue;
+        if (instAllPlaying) instrumentStartClock(i); // already playing: restart this row's instruments cleanly at step 0 instead of continuing mid-pattern from wherever the last row left off
+        const int steps = instrumentSteps(ins);
+        if (steps > maxSteps) { maxSteps = steps; songGoverningSlot = i; }
+    }
+}
+
+// Called from instrumentAdvanceOne right as the governing instrument wraps back to step 0 - i.e.
+// it just finished one full loop of the active row's pattern. Counts that loop against Repeats;
+// once they're used up, moves to the next row, looping back to the first row at the end rather
+// than stopping (a song plays through, it doesn't just run out).
+void App::songAdvanceRow()
+{
+    if (songRowCount == 0) return;
+    int next = songActiveRow + 1;
+    if (next < 0 || next >= songRowCount) next = 0;
+    songCueRow(next);
 }
 
 // Releases whatever `slot` currently has sounding - only Chord/Mono ever hold a note open; a Drum
@@ -1521,7 +1556,23 @@ void App::instrumentAdvanceOne(int slot)
     const seq::Instrument& ins = instrumentAt(slot);
     // Polymeter (design N2): each instrument wraps on its own length, not a fixed 32, so a shorter
     // one can loop against a longer one instead of staying in lockstep.
-    st.lastStep = (st.lastStep + 1) % instrumentSteps(ins);
+    const int totalSteps = instrumentSteps(ins);
+    // Checked BEFORE the increment: this step is the last one of the pattern, so this advance is
+    // the one that completes a full loop. Checking lastStep == 0 AFTER incrementing instead would
+    // also be true on the very first tick (lastStep goes from its initial -1 to 0), which would
+    // wrongly fire the row-advance below the instant Play is pressed, not after an actual loop.
+    const bool completedLoop = (st.lastStep == totalSteps - 1);
+    st.lastStep = (st.lastStep + 1) % totalSteps;
+    // Song auto-advance: the governing (longest) instrument in the active row just finished one
+    // full loop of its own pattern. Checked here, before any mute/solo early return below, so a
+    // muted governing instrument still advances the song on schedule - it just doesn't sound.
+    // songAdvanceRow() restarts every instrument's clock for the new row (instrumentStartClock),
+    // which also resets THIS slot's own lastStep/lastStepAt - returning immediately afterward
+    // avoids then acting on this call's now-stale `ins`/`st` references.
+    if (songPlaying && slot == songGoverningSlot && completedLoop)
+    {
+        if (--songRepeatsLeft <= 0) { songAdvanceRow(); return; }
+    }
     if (st.muteQueuedTo >= 0 && st.lastStep % 16 == 0)
     {
         // A mute or unmute queued for "the next bar" (design H2) applies right as a new one starts,
@@ -2007,6 +2058,7 @@ void App::patternBankPad(int pad, bool down)
     }
     patternSwitch(slot);
     songActiveRow = -1; // picking a pattern directly here means you're not following a song row anymore
+    songPlaying = false; // ...and the song shouldn't keep auto-advancing out from under a manual choice either
     refresh(true);
 }
 
@@ -2168,10 +2220,16 @@ void App::songKey(int k)
     {
         // Shift + Play is already spent globally (it toggles the metronome click, everywhere,
         // long before this screen existed), so plain Play is what's actually available here - it
-        // cues row 0's pattern before starting, which is as close to "play the song from the top"
-        // as this pass gets.
+        // cues row 0 and then actually plays the arrangement: instrumentPlayAll() starts every
+        // instrument's clock, and from there instrumentAdvanceOne's own songPlaying check walks
+        // the rows forward on its own (see songAdvanceRow) - this is no longer just "start and sit
+        // on row 0."
         if (instAllPlaying) instrumentStopAll();
-        else { if (songRowCount > 0) { patternSwitch(songRows[0].pattern); songActiveRow = 0; } instrumentPlayAll(); }
+        else
+        {
+            if (songRowCount > 0) { songCueRow(0); songPlaying = true; }
+            instrumentPlayAll();
+        }
         refresh(true);
         return;
     }
@@ -2234,10 +2292,13 @@ void App::songPad(int pad, bool down)
     const int row = seq::padToStep(pad);
     if (row < 0 || row >= songRowCount) return;
     songCursor = row;
-    // "Tap a row: jump there" (design G1) - simplified to an immediate cue, since the real gesture
-    // ("at the end of the current row") needs the auto-advance clock this pass doesn't build yet.
-    patternSwitch(songRows[row].pattern);
-    songActiveRow = row; // so this row's own Mutes (design G2) actually take effect from here on
+    // "Tap a row: jump there" (design G1): jumps immediately rather than waiting for the end of
+    // the current row - still true even now that auto-advance exists, since there's no reason to
+    // make a manual jump wait. If the song is already playing, this also resumes auto-advance from
+    // the tapped row onward (songPlaying); if it's stopped, this only auditions the row, same as
+    // tapping a pattern directly in the bank.
+    songCueRow(row);
+    if (instAllPlaying) songPlaying = true;
     refresh(true);
 }
 
@@ -2281,6 +2342,7 @@ void App::drawSong(Pen& p) const
         const bool has = row < songRowCount;
         const bool cur = row == songCursor && songRowCount > 0;
         p.round(x, y, kStepW, kStepH, cur ? c.text : (has ? mixColor(c.bg, c.text, 16) : c.panel), 12);
+        if (songPlaying && row == songActiveRow) p.ring(x, y, kStepW, kStepH, c.meter); // the row actually sounding right now, which can differ from the edit cursor once auto-advance has moved on
         char label[16];
         if (has) fmt(label, sizeof label, "%d: P%d", row + 1, songRows[row].pattern + 1);
         else fmt(label, sizeof label, "%d", row + 1);
@@ -2320,7 +2382,7 @@ void App::drawSong(Pen& p) const
         }
         p.text(16, 366, muteLine, F14B, songFocus == 3 ? c.text : c.dim);
     }
-    p.text(16, 396, "Play cues row 1 and starts it - it doesn't advance through the song on its own yet.", F12, c.dim);
+    p.text(16, 396, songPlaying ? "Playing the song - advances row to row by itself, loops at the end." : "Play starts the song from row 1 and advances through it on its own.", F12, c.dim);
     p.text(16, 418, "Shift + B5: type a Custom label. Shift + B1-B8 on Mutes: toggle. File goes back.", F12, c.dim);
     const char* labels[8] = { "Insert", "Delete", "Pattern", "Repeats", "Label", "Mutes", "", "" };
     p.buttons(labels, (uint8_t)(1 << (songFocus == 0 ? 2 : (songFocus == 1 ? 3 : (songFocus == 2 ? 4 : 5)))));

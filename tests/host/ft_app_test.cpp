@@ -3758,6 +3758,92 @@ int main()
         CHECK(bytesCustom != bytesChorus, "the saved Custom text actually changed what's drawn");
         CHECK(bytesCustom < 8172, "the Song screen with a Custom label is still under the display chip's limit");
     }
+    {   // Song auto-advance: Play no longer just cues row 0 and sits there - it actually plays
+        // through the arranged rows, holding each for its own Repeats count (measured by its
+        // longest-configured instrument's own loop - songCueRow/songAdvanceRow's "governing"
+        // instrument), then loops back to row 0 at the end rather than stopping.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty
+        app.pad(0, true); app.pad(0, false); // pattern index 0's own Kick, on step 1
+        app.key(kB8); // Home
+
+        app.key(kPattern);
+        app.pad(1, true); app.pad(1, false); // pattern index 1, never saved
+        app.key(kB8); app.key(kB1); // slot 1's sequencer, now under pattern index 1
+        app.pad(seq::stepToPad(4), true); app.pad(seq::stepToPad(4), false); // pattern index 1's own Kick, on step 5
+        app.key(kB8); app.key(kPattern);
+        app.pad(0, true); app.pad(0, false); // back to pattern index 0
+        app.key(kB8); // Home, pattern index 0 current
+
+        app.key(kFile); // Song
+        app.key(kB1); // row 0: pattern index 0, Repeats defaults to 1
+        app.key(kB1); app.key(kB3); app.jog(1); // row 1, right after the cursor: pattern index 1, Repeats 1
+        // Play is pressed here, still on Song - Home's own Play (instrumentHomeKey) doesn't know
+        // about rows at all, so pressing it from Home instead would never set songPlaying.
+
+        // Both rows' patterns are Drum kit with no Lengths/bpm touched, so both default to 32 steps
+        // at 120bpm/1x scale - 125ms a step. Step 0 fires 125ms after a restart, not at 0 (same
+        // rule the "mute queued to next bar" test above already established: step k fires at
+        // (k+1)*125ms) - so completing all 32 steps and wrapping back to step 0 is detected on the
+        // step AFTER step 31, at 33*125 = 4125ms past the restart, not at a round 4000ms. advanceMs()
+        // turns a duration into exactly the frame count hal.advance()'s own 128-frames-per-3ms
+        // stepping needs, rather than reusing the looser "kRate * seconds" shorthand other tests
+        // use, since this one needs to land close to that exact boundary.
+        auto advanceMs = [&](uint32_t ms) { hal.advance(app, ms * 128u / 3u); };
+
+        app.key(kPlay); // cues row 0 and starts - songPlaying is now true
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() != seq::Rest, "row 0's own Kick (step 1) is loaded right after Play");
+
+        advanceMs(4100); // short of the 4125ms wrap point - Repeats is 1, so this must NOT have advanced yet
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() != seq::Rest, "not a full loop yet - still on row 0's own pattern");
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][4].strength() == seq::Rest, "and definitely not row 1's pattern yet either");
+
+        advanceMs(150); // total 4250ms - now past the 4125ms wrap point
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][4].strength() != seq::Rest, "row 0 finished its one loop - auto-advanced to row 1's own pattern (Kick on step 5)");
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() == seq::Rest, "and row 0's own hit is gone - a real pattern switch, not a label change");
+
+        advanceMs(4250); // row 1's own one loop, past its own 4125ms wrap point measured from its own restart
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() != seq::Rest, "after row 1 finishes its own loop, it looped back to row 0 rather than stopping");
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][4].strength() == seq::Rest, "row 1's own hit is gone again - this really did switch back, not just wrap a counter");
+        app.key(kStop);
+    }
+    {   // A row's Repeats actually gates the advance, not just its presence - 2 full loops of row
+        // 0's own pattern must pass before it moves on, not 1.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty
+        app.pad(0, true); app.pad(0, false); // pattern index 0's own Kick, on step 1
+        app.key(kB8); // Home
+
+        app.key(kPattern);
+        app.pad(1, true); app.pad(1, false); // pattern index 1, never saved
+        app.key(kB8); app.key(kB1);
+        app.pad(seq::stepToPad(4), true); app.pad(seq::stepToPad(4), false); // pattern index 1's own Kick, on step 5
+        app.key(kB8); app.key(kPattern);
+        app.pad(0, true); app.pad(0, false); // back to pattern index 0
+        app.key(kB8);
+
+        app.key(kFile); // Song
+        app.key(kB1); // row 0: pattern index 0
+        app.key(kB4); app.jog(1); // row 0's own Repeats: 1 -> 2
+        app.key(kB1); app.key(kB3); app.jog(1); // row 1, right after the cursor: pattern index 1
+
+        auto advanceMs = [&](uint32_t ms) { hal.advance(app, ms * 128u / 3u); };
+        app.key(kPlay); // still on Song - see the note in the previous test about why Play can't be pressed from Home here
+
+        advanceMs(4250); // one full loop of row 0's pattern (its own wrap is detected at 4125ms) - with Repeats 2, this alone must not be enough
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() != seq::Rest, "one loop isn't enough when Repeats is 2 - still row 0");
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][4].strength() == seq::Rest, "row 1 hasn't started");
+
+        advanceMs(4250); // the second loop, measured from where the first one left off
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][4].strength() != seq::Rest, "two full loops of row 0's pattern - now it advances to row 1");
+        app.key(kStop);
+    }
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }

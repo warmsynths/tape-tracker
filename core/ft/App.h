@@ -590,26 +590,39 @@ class App
     void patternLengthsJog(int dir); // toggles the focused instrument's bars between 1 and 2
     void patternScaleJog(int dir); // cycles the held slot's own step size: design N2's "Scale"
     void patternTransposeJog(int dir); // design N2's "Transpose" (B6): the held slot's own semitone shift
-    // ---- Song (InstrumentPages.cpp, design G1/G2): a real row list (pattern, repeats, a quick
-    // Label, and per-row Mutes), cursor movement, Insert/Delete and tapping a pattern pad to cue
-    // the cursor row's pattern. Reached with File from anywhere in the Instrument Sequencer (the
-    // physical Song key is already spent one level up, same situation as Instr - see the note
-    // where File is bound in App::key()).
+    // ---- Song (InstrumentPages.cpp, design G1/G2): the Pattern bank is one undifferentiated pool
+    // of 32 slots; Song is the separate section where you pick slots from that pool one at a time
+    // (Insert) and arrange them in order (a real row list: pattern, repeats, a quick Label, and
+    // per-row Mutes). Pressing Play here actually plays that arranged order, not just the pool -
+    // it walks row to row on its own, holding each one for its own Repeats count before moving on,
+    // and loops back to the first row at the end rather than stopping. Reached with File from
+    // anywhere in the Instrument Sequencer (the physical Song key is already spent one level up,
+    // same situation as Instr - see the note where File is bound in App::key()).
     // What's NOT built this pass, honestly: fill-on-last-bar, a tempo ramp into the next row, a
-    // per-row Transpose, G3's range select/loop, G4's windowing past 32 rows, and - the real gap -
-    // automatic advance from one row to the next during playback, which needs a deliberate answer
-    // to "how long is a row" against patterns whose instruments can already have different lengths
-    // from each other (N2's polymeter) before it can be built honestly. Shift + Play here only cues
-    // row 0's pattern and starts it; it doesn't drive the arrangement forward on its own yet.
+    // per-row Transpose, G3's range select/loop, and G4's windowing past 32 rows.
+    // "How long is a row" (the thing that was blocking auto-advance, since a row's instruments can
+    // already have different lengths from each other via N2's polymeter): a row lasts as long as
+    // its own longest-configured instrument's pattern, repeated Repeats times - every shorter
+    // instrument in the row just keeps looping at its own length underneath that, same as it
+    // already does outside Song. See songGoverningSlot/songCueRow/songAdvanceRow below.
     seq::SongRow songRows[seq::kMaxSongRows];
     uint8_t songRowCount = 0;
     int songCursor = 0; // which row Up/Down/Insert/Delete and a pattern-pad tap act on
     int songFocus = 0; // which of the cursor row's own fields the jog edits: 0 Pattern (B3), 1 Repeats (B4), 2 Label (B5), 3 Mutes (B6)
     // Which row is actually "live" right now - instrumentAdvanceOne reads this row's own Mutes.
-    // Set when a row's pattern is genuinely cued (songPad's tap, or Play cueing row 0); cleared to
-    // -1 by an ordinary Pattern-bank switch (patternBankPad), since picking a pattern directly
-    // there means you're no longer following the song's row structure.
+    // Set when a row's pattern is genuinely cued (songPad's tap, Play cueing row 0, or auto-advance
+    // moving on); cleared to -1 by an ordinary Pattern-bank switch (patternBankPad), since picking
+    // a pattern directly there means you're no longer following the song's row structure.
     int songActiveRow = -1;
+    // Auto-advance: true only while Play was pressed from inside Song (or a row was tapped while
+    // already playing) - Home's own Play never sets this, so playing a single instrument/pattern
+    // directly never tries to walk a song. instrumentStopAll() clears it on every Stop, from any
+    // screen, so a later unrelated Play never inherits a stale "was following the song" state.
+    bool songPlaying = false;
+    int songRepeatsLeft = 0; // how many more loops of the active row's own governing instrument remain before advancing
+    int songGoverningSlot = -1; // which configured instrument's wrap-to-0 counts as "the row completed one loop" - the longest one, so every shorter instrument gets to finish its own bar first
+    void songCueRow(int row); // loads a row's pattern, resets its repeat count and governing instrument - shared by Play, a row tap, and auto-advance itself
+    void songAdvanceRow(); // called from instrumentAdvanceOne when the governing instrument wraps and repeats run out: moves to the next row, looping back to the first at the end
     void songKey(int k);
     void songPad(int pad, bool down);
     void songJog(int delta); // edits the cursor row's focused field: Pattern, Repeats or Label (Mutes is Shift + B1 to B8, not the jog)
