@@ -3034,6 +3034,9 @@ int main()
         app.key(kB6); // Transpose focus
         std::printf("Pattern bank, slot held - Transpose: %d bytes\n", bytes());
         CHECK(bytes() < 8172, "the held-slot Transpose panel is under the display chip's limit too");
+        app.key(kB7); // In song focus
+        std::printf("Pattern bank, slot held - In song: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "the held-slot In song panel is under the display chip's limit too");
         app.pad(0, false);
 
         app.key(kPattern); // back to Home (Pattern from the bank itself leaves to Main - go via Home instead)
@@ -3635,6 +3638,51 @@ int main()
         CHECK(hal.lastNoteResonance > -0.01f && hal.lastNoteResonance < 0.01f, "Resonance was never locked on this step, so it's just the instrument's own 0 (0.00)");
         app.key(kStop);
         hal.logNoteOns = false;
+    }
+    {   // Pattern bank's "In song" (design N2, B7 here - B8 is every screen's own "leave"): a
+        // read-only list of which song rows use the held pattern. "Editing changes them all" isn't
+        // built - every listed row already points at exactly this pattern by definition, so there's
+        // nothing to edit about that relationship from here; changing it is Song's own job.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kFile); // Song
+        app.key(kB1); // row 0: pattern index 0 (the current one)
+        app.key(kB1); app.key(kB3); app.jog(1); // row 1 (after cursor): pattern index 1
+        app.key(kB1); app.key(kB3); for (int i = 0; i < 40; i++) app.jog(-1); // row 2: pattern index 0 again
+        app.key(kFile); // back to Home
+        app.key(kPattern); // the bank
+
+        app.pad(0, true); hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35)); // hold slot (pattern index) 0
+        app.key(kB7); // In song
+        NullGfx gfx; app.setMeasure(&gfx);
+        auto bytes = [&]()
+        {
+            int total = 0;
+            for (int layer = 0; layer < 6; layer++)
+                if (app.layerVisible(layer))
+                    for (int st = 0; st < app.stagesOf(layer); st++) { Canvas c; c.setMeasure(&gfx); app.draw(layer, st, c); total += c.estimatedBytes(); }
+            return total;
+        };
+        const int bytesUsed = bytes();
+        CHECK(bytesUsed < 8172, "the held-slot In song panel is under the display chip's limit");
+        app.pad(0, false);
+
+        app.pad(seq::stepToPad(1), true); hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35)); // hold slot (pattern index) 1 - used by exactly one row
+        app.key(kB7);
+        const int bytesOneRow = bytes();
+        app.pad(seq::stepToPad(1), false);
+
+        app.pad(seq::stepToPad(5), true); hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35)); // hold slot (pattern index) 5 - used by no row at all
+        app.key(kB7);
+        const int bytesUnused = bytes();
+        app.pad(seq::stepToPad(5), false);
+
+        // All three read genuinely different text ("rows 1, 3" vs "row 2" vs "not used"), so they
+        // shouldn't all measure identically - a real signal the panel is actually reading songRows,
+        // not just drawing the same fixed line regardless of which slot is held.
+        CHECK(bytesUsed != bytesOneRow || bytesOneRow != bytesUnused, "the three different cases don't all draw the exact same amount of text");
     }
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;

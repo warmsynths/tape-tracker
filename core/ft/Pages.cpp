@@ -393,6 +393,7 @@ void App::jogScreen(int delta)
         case Screen::PatternBank: // a no-op unless a slot is held (design N2)
             if (patternHeldFocus == 1) patternScaleJog(delta);
             else if (patternHeldFocus == 2) patternTransposeJog(delta);
+            else if (patternHeldFocus == 3) { /* "In song" (B7) is read-only - nothing to jog */ }
             else patternLengthsJog(delta);
             break;
         case Screen::Tempo:

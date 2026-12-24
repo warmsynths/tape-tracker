@@ -1847,6 +1847,7 @@ void App::patternBankKey(int k)
         if (k == kB3) { patternHeldFocus = 0; refresh(true); return; }
         if (k == kB5) { patternHeldFocus = 1; refresh(true); return; }
         if (k == kB6) { patternHeldFocus = 2; refresh(true); return; }
+        if (k == kB7) { patternHeldFocus = 3; refresh(true); return; } // design N2's "In song" (B8 there, but B8 is every screen's own "leave" here - see the note where Transpose picked B6 for the same reason)
         if (k == kUp || k == kDown)
         {
             if (patternHeldFocus != 0) return; // Scale/Transpose are one shared value, not per-instrument - Up/Down has nothing to pick
@@ -2035,7 +2036,8 @@ void App::drawPatternBank(Pen& p) const
     if (patternHeldSlot >= 0)
         p.text(16, 42, patternHeldFocus == 1 ? "B3: back to Lengths. The jog sets this pattern's Scale (step size)." :
             patternHeldFocus == 2 ? "B3: back to Lengths. The jog sets this pattern's Transpose (Chord/Mono only)." :
-            "Shift + B1: name it. B5: Scale. B6: Transpose. Up, Down pick an instrument for Lengths; the jog sets it.", F12, c.text);
+            patternHeldFocus == 3 ? "B3: back to Lengths. Which song rows play this pattern - read-only." :
+            "Shift + B1: name it. B5: Scale. B6: Transpose. B7: In song. Up, Down pick an instrument for Lengths; the jog sets it.", F12, c.text);
     else if (patternPasteConfirm >= 0)
     {
         char hdr[64]; fmt(hdr, sizeof hdr, "Pattern %d has steps. Press it again to overwrite it.", patternPasteConfirm + 1);
@@ -2089,6 +2091,30 @@ void App::drawPatternBank(Pen& p) const
             p.text(16, 324, line, F17B, c.text);
             p.text(16, 348, "Drum kit doesn't use this - only Chord synth and Mono synth do.", F12, c.dim);
         }
+        else if (patternHeldFocus == 3)
+        {
+            // design N2's "In song" (B8 there; B7 here - see the note where this key is bound):
+            // read-only for this pass - the design's "editing changes them all" has no clear
+            // meaning here, since every listed row already points at exactly this pattern by
+            // definition; changing that relationship is Song's own job (tap a row, or Delete it).
+            char line[64];
+            if (songRowCount == 0) fmt(line, sizeof line, "Not in the song - it's empty.");
+            else
+            {
+                char rows[48] = {}; int pos = 0, n = 0;
+                for (int i = 0; i < songRowCount && n < 8; i++)
+                {
+                    if (songRows[i].pattern != patternHeldSlot) continue;
+                    char one[8]; fmt(one, sizeof one, n == 0 ? "%d" : ", %d", i + 1);
+                    for (int c2 = 0; one[c2] != 0 && pos < (int)sizeof(rows) - 1; c2++) rows[pos++] = one[c2];
+                    rows[pos] = 0;
+                    n++;
+                }
+                if (n == 0) fmt(line, sizeof line, "Not used by any row in the song.");
+                else fmt(line, sizeof line, "In song, row%s %s", n == 1 ? "" : "s", rows);
+            }
+            p.text(16, 324, line, F17B, c.text);
+        }
         else for (int i = 0; i < seq::kInstruments; i++)
         {
             const seq::Instrument& ins = instrumentAt(i);
@@ -2106,8 +2132,8 @@ void App::drawPatternBank(Pen& p) const
             p.text(16 + col * 254, 314 + row * 20, line, i == patternLengthsInst ? F14B : F12, i == patternLengthsInst ? c.text : c.dim);
         }
         p.text(16, 418, "Let go to stop. B8 goes back to the instruments.", F12, c.dim);
-        const char* labels[8] = { "Name", "", "Lengths", "", "Scale", "Transpose", "", "Home" };
-        p.buttons(labels, (uint8_t)(1 << (patternHeldFocus == 1 ? 4 : (patternHeldFocus == 2 ? 5 : 2))));
+        const char* labels[8] = { "Name", "", "Lengths", "", "Scale", "Transpose", "In song", "Home" };
+        p.buttons(labels, (uint8_t)(1 << (patternHeldFocus == 1 ? 4 : (patternHeldFocus == 2 ? 5 : (patternHeldFocus == 3 ? 6 : 2)))));
         return;
     }
     char hint1[80];
