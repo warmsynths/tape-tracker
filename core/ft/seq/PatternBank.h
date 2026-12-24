@@ -57,6 +57,7 @@ struct SongRow
     uint8_t repeats = 1;
     uint8_t label = 0;  // index into rowLabelName(); kRowLabelCount - 1 ("Custom") uses customLabel instead
     uint8_t mutes = 0;  // bit i: instrument i is silenced just for this row (design G2's Mutes)
+    int8_t transpose = 0;  // design G2's per-row Transpose: added on top of (not instead of) the pattern's own Transpose, same shape as Mutes stacking on top of an instrument's own mute
     char customLabel[12] = {};
 };
 } // namespace seq

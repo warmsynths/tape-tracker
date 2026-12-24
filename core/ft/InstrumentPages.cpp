@@ -1538,13 +1538,21 @@ void App::instrumentReleaseOne(int slot)
     st.noteOn = false;
     if (st.lastStep < 0) return; // nothing was actually triggered yet
     const seq::StepNote& n = ins.lane.part[seq::Main].note[st.lastStep]; // what that step's own hit was
+    // Synth::noteOff looks a voice up by its exact note number (Synth.cpp: "v.gate && v.midi ==
+    // note"), so a release has to add back the same Transpose (the pattern's own, plus the active
+    // song row's) that the note-on in instrumentAdvanceOne added - otherwise, with a nonzero
+    // Transpose in effect, this call's note number never matches the voice that's actually
+    // sounding, and it never gets released at all. This was a real pre-existing gap: the pattern's
+    // own Transpose shipped without this file being updated to match, and nothing had it nonzero
+    // during a held note until now to surface it.
+    const int rowTranspose = (songActiveRow >= 0 && songActiveRow < songRowCount) ? songRows[songActiveRow].transpose : 0;
     if (ins.machine == seq::Machine::Chord)
     {
         if (n.value >= ins.chordCount) return;
         const seq::ChordDef& ch = ins.chords[n.value];
-        for (int i = 0; i < ch.count; i++) hal.synthNote(60 + ins.key + ch.tones[i], 0, false);
+        for (int i = 0; i < ch.count; i++) hal.synthNote(60 + ins.key + ch.tones[i] + ins.lane.transpose + rowTranspose, 0, false);
     }
-    else if (ins.machine == seq::Machine::Mono) hal.synthNote(monoNoteFor(ins, n.value, n.octave), 0, false);
+    else if (ins.machine == seq::Machine::Mono) hal.synthNote(monoNoteFor(ins, n.value, n.octave) + ins.lane.transpose + rowTranspose, 0, false);
 }
 
 // One instrument's own step boundary: release whatever it last sounded, then trigger whatever its
@@ -1588,6 +1596,10 @@ void App::instrumentAdvanceOne(int slot)
     // point at the exact same pattern and still sound different this way (e.g. a lead that only
     // plays in the chorus row, not the verse row using the same beat).
     if (songActiveRow >= 0 && songActiveRow < songRowCount && (songRows[songActiveRow].mutes & (1u << slot))) return;
+    // The active row's own Transpose (design G2) - stacks on top of the pattern's own Transpose at
+    // the two note-trigger sites below, the same additive relationship Mutes has to an instrument's
+    // own mute just above.
+    const int rowTranspose = (songActiveRow >= 0 && songActiveRow < songRowCount) ? songRows[songActiveRow].transpose : 0;
     if (ins.machine == seq::Machine::Drum)
     {
         for (int v = 0; v < seq::kVoices; v++)
@@ -1628,7 +1640,7 @@ void App::instrumentAdvanceOne(int slot)
         int8_t tones[5]; int count = 0;
         buildShapedChord(tones, count, n.shape, n.value, Chords::scaleSemis(ins.scale));
         applyVoicing(tones, count, ins.voicing);
-        for (int i = 0; i < count; i++) hal.synthNote(60 + ins.key + tones[i] + ins.lane.transpose, vel, true);
+        for (int i = 0; i < count; i++) hal.synthNote(60 + ins.key + tones[i] + ins.lane.transpose + rowTranspose, vel, true);
         st.noteOn = true;
     }
     else if (ins.machine == seq::Machine::Mono)
@@ -1643,7 +1655,7 @@ void App::instrumentAdvanceOne(int slot)
             if (lk.set & seq::FilterLock::kResonance) resonance += lk.resonance;
         }
         const float cutoffF = clampv(cutoff, 0, 100) / 100.0f, resonanceF = clampv(resonance, 0, 100) / 100.0f;
-        hal.synthNote(monoNoteFor(ins, n.value, n.octave) + ins.lane.transpose, vel, true, &cutoffF, &resonanceF);
+        hal.synthNote(monoNoteFor(ins, n.value, n.octave) + ins.lane.transpose + rowTranspose, vel, true, &cutoffF, &resonanceF);
         st.noteOn = true;
     }
 }
@@ -2282,6 +2294,7 @@ void App::songKey(int k)
     if (k == kB4) { songFocus = 1; refresh(true); return; } // Repeats
     if (k == kB5) { songFocus = 2; refresh(true); return; } // Label
     if (k == kB6) { songFocus = 3; refresh(true); return; } // Mutes
+    if (k == kB7) { songFocus = 4; refresh(true); return; } // Transpose
     if (k == kUp) { if (songCursor > 0) songCursor--; refresh(true); return; }
     if (k == kDown) { if (songCursor < songRowCount - 1) songCursor++; refresh(true); return; }
 }
@@ -2320,6 +2333,14 @@ void App::songJog(int delta)
     {
         // Mutes has no numeric value for the jog to move - it's set with Shift + B1 to B8 instead.
     }
+    else if (songFocus == 4)
+    {
+        // Same ±24 clamp as the pattern's own Transpose (patternTransposeJog) - this one stacks on
+        // top of it (instrumentAdvanceOne adds both), the same way this row's Mutes stack on top of
+        // an instrument's own Home-screen mute rather than replacing it.
+        int v = (int)row.transpose + (delta > 0 ? 1 : -1);
+        row.transpose = (int8_t)(v < -24 ? -24 : (v > 24 ? 24 : v));
+    }
     else
     {
         int v = (int)row.pattern + delta;
@@ -2335,7 +2356,7 @@ void App::drawSong(Pen& p) const
     if (songRowCount == 0)
         p.text(16, 42, "Empty. B1 (Insert) adds a row using the pattern you're currently on.", F12, c.text);
     else
-        p.text(16, 42, "Tap a row to cue it. B3-B6 pick a row's field for the jog: Pattern, Repeats, Label, Mutes.", F12, c.text);
+        p.text(16, 42, "Tap a row to cue it. B3-B7 pick a row's field for the jog: Pattern, Repeats, Label, Mutes, Transpose.", F12, c.text);
     for (int row = 0; row < seq::kMaxSongRows; row++)
     {
         const int col = row & 7, r = row >> 3, x = stepX(col), y = kStepY0 + r * (kStepH + 6);
@@ -2381,11 +2402,19 @@ void App::drawSong(Pen& p) const
             fmt(muteLine, sizeof muteLine, "Mutes: %s muted here", nums);
         }
         p.text(16, 366, muteLine, F14B, songFocus == 3 ? c.text : c.dim);
+
+        // Design G2's per-row Transpose - stacks on top of (not instead of) the pattern's own
+        // Transpose at the two note-trigger sites in instrumentAdvanceOne, the same additive
+        // relationship this row's Mutes has to an instrument's own Home-screen mute.
+        char trLine[32];
+        if (row.transpose == 0) fmt(trLine, sizeof trLine, "Transpose: none for this row");
+        else fmt(trLine, sizeof trLine, "Transpose: %+d", row.transpose);
+        p.text(16, 388, trLine, F14B, songFocus == 4 ? c.text : c.dim);
     }
-    p.text(16, 396, songPlaying ? "Playing the song - advances row to row by itself, loops at the end." : "Play starts the song from row 1 and advances through it on its own.", F12, c.dim);
-    p.text(16, 418, "Shift + B5: type a Custom label. Shift + B1-B8 on Mutes: toggle. File goes back.", F12, c.dim);
-    const char* labels[8] = { "Insert", "Delete", "Pattern", "Repeats", "Label", "Mutes", "", "" };
-    p.buttons(labels, (uint8_t)(1 << (songFocus == 0 ? 2 : (songFocus == 1 ? 3 : (songFocus == 2 ? 4 : 5)))));
+    p.text(16, 410, songPlaying ? "Playing the song - advances row to row by itself, loops at the end." : "Play starts the song from row 1 and advances through it on its own.", F12, c.dim);
+    p.text(16, 432, "Shift + B5: type a Custom label. Shift + B1-B8 on Mutes: toggle. File goes back.", F12, c.dim);
+    const char* labels[8] = { "Insert", "Delete", "Pattern", "Repeats", "Label", "Mutes", "Transpose", "" };
+    p.buttons(labels, (uint8_t)(1 << (songFocus == 0 ? 2 : (songFocus == 1 ? 3 : (songFocus == 2 ? 4 : (songFocus == 3 ? 5 : 6))))));
 }
 
 //--------------------------------------------------------------------------------------------

@@ -194,7 +194,7 @@ struct FakeHal : Hal
     int loopbackDelay = 384;
     int16_t* calibrationBuffer(uint32_t& frames) override { frames = 44100; return calBuf.data(); }
     void calibrationLoopback(bool on) override { loopbackOn = on; }
-    int notesOn = 0, noteEvents = 0, lastNote = 0, sampleNotes = 0;
+    int notesOn = 0, noteEvents = 0, lastNote = 0, lastOffNote = -999, sampleNotes = 0;
     int patches = 0;
     float lastCutoff = 0;
     void synthSetPatch(const SynthPatch& p) override { patches++; lastCutoff = p.cutoff; }
@@ -212,6 +212,7 @@ struct FakeHal : Hal
             lastNoteCutoff = cutoff != nullptr ? *cutoff : -1.0f;
             lastNoteResonance = resonance != nullptr ? *resonance : -1.0f;
         }
+        else lastOffNote = note;
     }
     void synthAllOff() override { notesOn = 0; }
     int drumHits = 0, lastDrum = -1, kitSet = -1;
@@ -3842,6 +3843,54 @@ int main()
 
         advanceMs(4250); // the second loop, measured from where the first one left off
         CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][4].strength() != seq::Rest, "two full loops of row 0's pattern - now it advances to row 1");
+        app.key(kStop);
+    }
+    {   // Song row Transpose (design G2): stacks on top of the pattern's own Transpose rather than
+        // replacing it, the same additive relationship Mutes already has to an instrument's own
+        // Home-screen mute. Also exercises a real pre-existing bug this surfaced: Synth::noteOff
+        // matches a voice by its exact note number, so instrumentReleaseOne has to add back the
+        // same Transpose(s) the note-on used, or the release call never matches the sounding voice
+        // and it's never actually released. That line never did, for the pattern's own Transpose,
+        // before this change.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB3); app.key(kB8); // slot 1: Mono synth
+        app.pad(0, true); app.pad(0, false); // the root, on step 1 - step 2 onward stays Rest
+        app.key(kB8); // Home
+
+        app.key(kPattern);
+        app.pad(0, true); hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35)); // hold the current pattern (index 0)
+        app.key(kB6); for (int i = 0; i < 5; i++) app.jog(1); // the pattern's own Transpose: 0 -> +5
+        CHECK(hal.patternBankStore[0].transpose == 5, "the pattern's own Transpose is really +5");
+        app.pad(0, false);
+        app.key(kB8); // Home
+
+        auto advanceMs = [&](uint32_t ms) { hal.advance(app, ms * 128u / 3u); };
+
+        app.key(kPlay); // no song row active yet - just the pattern's own Transpose in effect
+        advanceMs(130); // past step 0's 125ms firing point - the note-on lands
+        const int onNoteA = hal.lastNote;
+        CHECK(hal.notesOn == 1, "the Mono note is sounding");
+        advanceMs(130); // past step 1's 250ms firing point - step 1 is Rest, so this only releases step 0's note
+        CHECK(hal.notesOn == 0, "it released");
+        CHECK(hal.lastOffNote == onNoteA, "and released the EXACT pitch it triggered, pattern Transpose included - the real bug this would have caught: before the fix, this release call never added the pattern's own Transpose, so it would have asked to release onNoteA - 5 instead, which matches no sounding voice at all");
+        app.key(kStop);
+
+        app.key(kFile); // Song
+        app.key(kB1); // row 0: pattern index 0
+        app.key(kB7); for (int i = 0; i < 3; i++) app.jog(1); // row 0's own Transpose: 0 -> +3
+        app.pad(0, true); app.pad(0, false); // tap row 0: cues it AND sets it as the active row
+        app.key(kFile); // Home
+
+        app.key(kPlay);
+        advanceMs(130);
+        const int onNoteB = hal.lastNote;
+        CHECK(onNoteB == onNoteA + 3, "the row's own +3 Transpose stacks on top of the pattern's own +5, not instead of it - onNoteA already included the pattern's +5, so the only new difference here is the row's own +3");
+        advanceMs(130);
+        CHECK(hal.notesOn == 0, "it released again");
+        CHECK(hal.lastOffNote == onNoteB, "and again released the exact stacked pitch it triggered - both Transposes included on the way out, not just the pattern's own");
         app.key(kStop);
     }
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
