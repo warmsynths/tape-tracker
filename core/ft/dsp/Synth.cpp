@@ -80,9 +80,12 @@ void Synth::setVoiceLimit(int n)
     }
 }
 
-void Synth::startVoice(Voice& v, int note, int velocity)
+void Synth::startVoice(Voice& v, int note, int velocity, bool fltOverride, float ovCutoff, float ovReso)
 {
     const bool wasBusy = v.busy();
+    v.fltOverride = fltOverride;
+    v.ovCutoff = ovCutoff;
+    v.ovReso = ovReso;
     v.midi = note;
     v.note = (float)note;
     if (!(p.mono && wasBusy)) v.pitch = (float)note; // a mono lead glides from the last note, the rest start on pitch
@@ -147,12 +150,15 @@ void Synth::initString(Voice& v, int note, float vel)
     v.ksP = li + 2;
 }
 
-void Synth::noteOn(int note, int velocity)
+void Synth::noteOn(int note, int velocity, const float* cutoff, const float* resonance)
 {
     if (velocity < 1) { noteOff(note); return; }
+    const bool ov = cutoff != nullptr;
+    const float oc = cutoff != nullptr ? *cutoff : 0.5f;
+    const float ors = resonance != nullptr ? *resonance : 0.0f;
     if (p.mono)
     {
-        startVoice(voice[0], note, velocity);
+        startVoice(voice[0], note, velocity, ov, oc, ors);
         for (int i = 1; i < kVoices; i++) voice[i].gate = false, voice[i].amp.release();
         return;
     }
@@ -167,10 +173,17 @@ void Synth::noteOn(int note, int velocity)
         // taking over a sounding voice: it fades out over one block, then the new note starts on it
         pick->pendNote = note;
         pick->pendVel = velocity;
+        pick->pendFltOverride = ov; pick->pendOvCutoff = oc; pick->pendOvReso = ors;
         return;
     }
-    if (pick->busy() && pick->pendNote != kNoPending) { pick->pendNote = note; pick->pendVel = velocity; return; }
-    startVoice(*pick, note, velocity);
+    if (pick->busy() && pick->pendNote != kNoPending)
+    {
+        pick->pendNote = note;
+        pick->pendVel = velocity;
+        pick->pendFltOverride = ov; pick->pendOvCutoff = oc; pick->pendOvReso = ors;
+        return;
+    }
+    startVoice(*pick, note, velocity, ov, oc, ors);
 }
 
 void Synth::noteOff(int note)
@@ -264,9 +277,9 @@ void Synth::render(float* left, float* right, int n)
     const float mod = bendSemis + (vibDepth > 0.0f ? plaits::Sine(vibPhase) * vibDepth : 0.0f);
     const float glideK = p.glide > 0.0f ? timeK(p.glide) * (float)n : 1.0f;
     const float detuneRatio = p.detune != 0.0f ? exp2f_(p.detune / 1200.0f) : 1.0f;
-    const float cutoffBase = p.cutoff + (brightness - 0.5f) * 0.6f;
-    const float k = p.resonance * 3.9f;
-    const float makeup = 1.0f + 0.5f * k;
+    const float cutoffBaseP = p.cutoff + (brightness - 0.5f) * 0.6f;
+    const float kP = p.resonance * 3.9f;
+    const float makeupP = 1.0f + 0.5f * kP;
     float pulse = p.pulse + lfo * p.lfoPulse * 0.4f;
     if (pulse < 0.1f) pulse = 0.1f;
     if (pulse > 0.9f) pulse = 0.9f;
@@ -277,6 +290,12 @@ void Synth::render(float* left, float* right, int n)
         Voice& v = voice[vi];
         if (!v.busy()) continue;
         if (vi >= limit && v.pendNote != kDying) continue;
+        // A voice with its own filter override (noteOn's cutoff/resonance) computes its own
+        // Cutoff/Reso instead of the shared patch's - everything else about the filter (envelope,
+        // key tracking, drive) still comes from the shared patch, same as every other voice.
+        const float cutoffBase = v.fltOverride ? (v.ovCutoff + (brightness - 0.5f) * 0.6f) : cutoffBaseP;
+        const float k = v.fltOverride ? (v.ovReso * 3.9f) : kP;
+        const float makeup = v.fltOverride ? (1.0f + 0.5f * k) : makeupP;
         const bool fading = v.pendNote != kNoPending;
         float fadeMul = 1.0f;
         const float fadeStep = fading ? 1.0f / (float)n : 0.0f;
@@ -464,7 +483,7 @@ void Synth::render(float* left, float* right, int n)
             for (float& s : v.y) s = 0.0f;
             if (next >= 0)
             {
-                startVoice(v, next, vel);
+                startVoice(v, next, vel, v.pendFltOverride, v.pendOvCutoff, v.pendOvReso);
                 if (released) { v.gate = false; v.amp.release(); v.flt.release(); }
             }
         }

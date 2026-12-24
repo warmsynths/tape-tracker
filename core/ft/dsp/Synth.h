@@ -48,7 +48,11 @@ class Synth
 
     void setMod(float bend, float vibrato) { bendSemis = bend; vibDepth = vibrato; } // pitch bend and vibrato depth in semitones
 
-    void noteOn(int note, int velocity); // velocity 1 to 127
+    // `cutoff`/`resonance` (0-1, same meaning as SynthPatch's own fields), when given, override
+    // just the voice this note starts instead of the shared patch's - the first per-instrument
+    // DSP setting (Mono synth's own Filter page, design A4). nullptr (the default): behaves exactly
+    // as before this existed.
+    void noteOn(int note, int velocity, const float* cutoff = nullptr, const float* resonance = nullptr); // velocity 1 to 127
     void noteOff(int note);
     void allNotesOff();
     bool active() const;
@@ -87,11 +91,18 @@ class Synth
         int pendNote = -1;        // a note that waits for this voice to fade out (it was stolen), or -2: fade out and stop
         int pendVel = 0;
         bool pendReleased = false; // the pending note's own note-off already arrived: give it a brief, released blip instead of dropping it
+        // This voice's own filter override (noteOn's cutoff/resonance), and the same again for a
+        // pending note waiting to take over this voice once it fades - startVoice sets the live
+        // pair from whichever one is actually starting; render() reads only the live pair.
+        bool fltOverride = false;
+        float ovCutoff = 0.5f, ovReso = 0.0f;
+        bool pendFltOverride = false;
+        float pendOvCutoff = 0.5f, pendOvReso = 0.0f;
         uint32_t age = 0;
         bool busy() const { return amp.stage != 0; }
     };
 
-    void startVoice(Voice& v, int note, int velocity);
+    void startVoice(Voice& v, int note, int velocity, bool fltOverride = false, float ovCutoff = 0.5f, float ovReso = 0.0f);
     void advance(Env& e, float attackRate, float decayK, float sustain, float releaseK, bool gate);
 
     SynthPatch p{};

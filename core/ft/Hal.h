@@ -222,7 +222,11 @@ class Hal
     // Notes from the chord pads and the synth. `note` is a MIDI note. A sample plays pitched from
     // its original pitch at note 60; `id` tells the note's voice apart so it can be released.
     virtual void synthSetPatch(const SynthPatch& /*patch*/) {}
-    virtual void synthNote(int /*note*/, int /*velocity*/, bool /*on*/) {}
+    // `cutoff`/`resonance` (0-1, same range as SynthPatch's own fields), when given, override just
+    // this one note's filter instead of the shared patch's - Mono synth's own Filter page (design
+    // A4). Ignored when `on` is false. nullptr (the default): use the shared patch, same as before
+    // this existed - every other caller (Chord synth, the old role-based pads) is unaffected.
+    virtual void synthNote(int /*note*/, int /*velocity*/, bool /*on*/, const float* /*cutoff*/ = nullptr, const float* /*resonance*/ = nullptr) {}
     virtual void synthAllOff() {}
     virtual void synthDrum(int /*voice*/, int /*velocity*/, const SynthOpt* /*opt*/ = nullptr) {}   // a drum hit, voice 0 to 15, velocity 1 to 127
     virtual void synthSetKit(int /*kit*/) {}

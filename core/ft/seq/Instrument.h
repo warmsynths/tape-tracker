@@ -44,6 +44,16 @@ struct LanePart
     StepNote note[kMaxSteps];
 };
 
+// Mono synth's own Filter page (design A4) - meaningful only for Machine::Mono; Chord/Sampler
+// instruments carry it but never read it. 0-100, not 0-1 like SynthPatch's own fields: these are
+// the UI's own units, converted at trigger time (instrumentAdvanceOne) the same way Drum kit's
+// VoiceCfg percentages already are.
+struct LaneFilterCfg
+{
+    uint8_t cutoff = 50;
+    uint8_t resonance = 20;
+};
+
 // The single-lane analogue of `Pattern`, for Chord synth, Mono synth and Sampler instruments.
 struct LanePattern
 {
@@ -55,10 +65,12 @@ struct LanePattern
                            // pattern's own value (BankPattern.transpose), not per-step. Drum kit has
                            // no equivalent field - transposing a drum voice isn't a meaningful idea
                            // the way it is for a chord or note, so this only exists on LanePattern.
+    LaneFilterCfg filter; // Mono synth's own Filter page (design A4) - see its own comment above
     uint8_t human = 30;
     uint8_t fillEvery = 0, varEvery = 0;
     uint8_t lockCount = 0;
-    Lock locks[kLocks];
+    FilterLock locks[kLocks]; // was unused `Lock locks[kLocks]` - Drum's own 5-field shape never
+                               // fit a lane instrument; nothing referenced it until Filter did
     LanePart part[kParts];
 
     void clear() { *this = LanePattern(); }

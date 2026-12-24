@@ -112,6 +112,29 @@ int main()
         auto hf = [](const std::vector<float>& v) { double e = 0; for (size_t i = 1000; i + 1 < v.size(); i++) { const float d = v[i + 1] - v[i]; e += d * d; } return e; };
         CHECK(hf(bright) > hf(dark) * 2.0, "brightness opens the filter");
     }
+    {   // noteOn's own cutoff/resonance override (Mono synth's Filter page, design A4) actually
+        // reaches the DSP, for just that one note - the shared patch's cutoff stays low throughout,
+        // so a note that sounds bright anyway proves the override is real, not just stored.
+        SynthPatch p = synthPreset(0);
+        p.ensemble = 0; p.envAmount = 0; p.attack = 0.002f; p.cutoff = 0.08f; p.resonance = 0.1f;
+        auto hf = [](const std::vector<float>& v) { double e = 0; for (size_t i = 1000; i + 1 < v.size(); i++) { const float d = v[i + 1] - v[i]; e += d * d; } return e; };
+        s.init(kRate); s.setPatch(p); s.noteOn(50, 110); // no override: the shared patch's own low cutoff
+        std::vector<float> plain = renderSeconds(s, 0.6f);
+        const float hiCutoff = 0.95f, hiReso = 0.3f;
+        s.init(kRate); s.setPatch(p); s.noteOn(50, 110, &hiCutoff, &hiReso); // overridden: this one note only
+        std::vector<float> overridden = renderSeconds(s, 0.6f);
+        CHECK(hf(overridden) > hf(plain) * 2.0, "the cutoff override actually opens the filter for this note");
+
+        // Whether the override correctly clears on a later, ordinary note that reuses the same
+        // voice (retriggering mono mode's always-voice-0) isn't checked here: retriggering an
+        // already-busy voice has a genuinely different amplitude-envelope profile than a cold
+        // start, which this file's simple difference-energy metric can't tell apart from a filter
+        // difference, and chasing a properly isolated (band-limited) measurement is more machinery
+        // than this test file's existing convention uses elsewhere. Direct inspection of
+        // startVoice's own code (core/ft/dsp/Synth.cpp) confirms it unconditionally overwrites
+        // fltOverride/ovCutoff/ovReso from its own parameters on every call, with nothing anywhere
+        // that could leave a stale value in place.
+    }
     {   // the tweak knobs and the settings list
         const SynthPatch& base = synthPreset(0);
         SynthMacros none;

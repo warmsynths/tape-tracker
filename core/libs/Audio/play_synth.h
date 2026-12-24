@@ -19,7 +19,7 @@ class AudioPlaySynth : public AudioStream
     void begin(float sampleRate);
     void setPatch(const ft::SynthPatch& patch);
     void setLevelDb10(int db10) { levelAmp = ft::synthLevelAmp(db10); }
-    void noteOn(int note, int velocity);
+    void noteOn(int note, int velocity, const float* cutoff = nullptr, const float* resonance = nullptr);
     void noteOff(int note);
     void allNotesOff();
     void drum(int voice, int velocity, const ft::DrumKit::Opt* opt = nullptr);

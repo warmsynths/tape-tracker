@@ -65,6 +65,20 @@ struct Lock
     uint8_t set = 0;
 };
 
+// Per-step filter changes, Mono synth's Filter page (design A4) - its own lock shape, not Lock
+// above: a lane-based instrument's Filter page has nothing to do with Tune/Decay/Tone/Level/Pan.
+// Only Cutoff and Resonance are real so far (the two the synth engine actually has a per-voice
+// override for, Synth::noteOn's own cutoff/resonance parameters) - Type, Env amt, Attack, Decay,
+// Key trk and Drive are real fields on the design's own Filter page but still only ever read from
+// the one shared SynthPatch, so there's nothing per-instrument yet for a lock to override.
+struct FilterLock
+{
+    enum : uint8_t { kCutoff = 1, kResonance = 2 };
+    int8_t cutoff = 0;    // percent of the instrument's own Filter page value, -100 to +100
+    int8_t resonance = 0; // percent, -100 to +100
+    uint8_t set = 0;
+};
+
 // One voice's own settings in a pattern (design 7.3 and 7.5)
 struct VoiceCfg
 {

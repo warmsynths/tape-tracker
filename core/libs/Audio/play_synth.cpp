@@ -19,10 +19,10 @@ void AudioPlaySynth::setPatch(const ft::SynthPatch& patch)
     AudioInterrupts();
 }
 
-void AudioPlaySynth::noteOn(int note, int velocity)
+void AudioPlaySynth::noteOn(int note, int velocity, const float* cutoff, const float* resonance)
 {
     AudioNoInterrupts();
-    if (started) synth.noteOn(note, velocity);
+    if (started) synth.noteOn(note, velocity, cutoff, resonance);
     AudioInterrupts();
 }
 

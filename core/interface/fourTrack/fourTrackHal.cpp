@@ -316,9 +316,9 @@ void FourTrackHal::padLight(int pad, int level)
 
 // The chord pads: the synth, or the pad sample pitched (the sample's own pitch is note 60)
 void FourTrackHal::synthSetPatch(const ft::SynthPatch& patch) { engine.getSynthPlayer()->setPatch(patch); }
-void FourTrackHal::synthNote(int note, int velocity, bool on)
+void FourTrackHal::synthNote(int note, int velocity, bool on, const float* cutoff, const float* resonance)
 {
-    if (on) engine.getSynthPlayer()->noteOn(note, velocity);
+    if (on) engine.getSynthPlayer()->noteOn(note, velocity, cutoff, resonance);
     else engine.getSynthPlayer()->noteOff(note);
 }
 void FourTrackHal::synthSetLevelDb10(int db10) { engine.getSynthPlayer()->setLevelDb10(db10); }

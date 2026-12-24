@@ -156,6 +156,27 @@ int lockFieldGet(const seq::Lock& lk, int field)
     }
 }
 
+// Mono synth's Filter page lock (design A4) - the same idea as lockFieldApply/Get above, just the
+// two real fields (Cutoff, Resonance) instead of Drum's five.
+void filterLockFieldApply(seq::FilterLock& lk, int field, int value)
+{
+    switch (field)
+    {
+        case 0: lk.cutoff = (int8_t)clampv(value, -100, 100); lk.set |= seq::FilterLock::kCutoff; break;
+        case 1: lk.resonance = (int8_t)clampv(value, -100, 100); lk.set |= seq::FilterLock::kResonance; break;
+        default: break;
+    }
+}
+int filterLockFieldGet(const seq::FilterLock& lk, int field)
+{
+    switch (field)
+    {
+        case 0: return lk.cutoff;
+        case 1: return lk.resonance;
+        default: return 0;
+    }
+}
+
 // The same transform the old Chords role already applies to a live-played chord (Chords.cpp's
 // voice() - sortAscending there is file-local, so this is its own small copy against a 4-note
 // stack rather than exposing that function): Open spreads the third up an octave; Drop2 takes the
@@ -750,6 +771,30 @@ void App::drawInstrumentSeq(Pen& p) const
         p.buttons(labels, (uint8_t)(1 << heldTileFocus));
         return;
     }
+    if (heldStep >= 0 && ins.machine == seq::Machine::Mono && seqPage == 2)
+    {
+        // Holding a step on the Filter page (design A4): Cutoff/Resonance as a lock on just this
+        // one step - same "set only shows what's actually locked" shape as Drum's Sound page above.
+        const seq::Step& hs = ins.lane.part[seq::Main].steps[heldStep];
+        const seq::FilterLock* lk = hs.hasLock() && hs.lock < ins.lane.lockCount ? &ins.lane.locks[hs.lock] : nullptr;
+        char hdr[32]; fmt(hdr, sizeof hdr, "Step %d held - Filter page", heldStep + 1);
+        p.text(16, 42, hdr, F12, c.dim);
+        char tiles[2][24];
+        const uint8_t bits[2] = { seq::FilterLock::kCutoff, seq::FilterLock::kResonance };
+        static const char* const kFilterName[2] = { "Cutoff", "Reso" };
+        const int vals[2] = { lk ? lk->cutoff : 0, lk ? lk->resonance : 0 };
+        for (int i = 0; i < 2; i++)
+        {
+            const bool locked = lk != nullptr && (lk->set & bits[i]) != 0;
+            if (locked) fmt(tiles[i], sizeof tiles[i], "%s: %+d", kFilterName[i], vals[i]);
+            else fmt(tiles[i], sizeof tiles[i], "%s: -", kFilterName[i]);
+            p.text(16, 300 + i * 20, tiles[i], i == heldTileFocus ? F14B : F12, i == heldTileFocus ? c.text : c.dim);
+        }
+        p.text(16, 418, "B1 to B2 focus a lock, jog sets it. Shift + key clears it. Let go to stop.", F12, c.dim);
+        const char* labels[8] = { tiles[0], tiles[1], "", "", "", "", "", "" };
+        p.buttons(labels, (uint8_t)(1 << heldTileFocus));
+        return;
+    }
     if (heldStep >= 0 && seqPage == 0)
     {
         // Holding a step (design A2): the keys and jog switch to that step's own Trig values -
@@ -809,6 +854,43 @@ void App::drawInstrumentSeq(Pen& p) const
         }
         p.text(16, 418, "B1-B5 focus a lock, jog sets it on every step. Shift + key clears it.", F12, c.dim);
         const char* labels[8] = { tiles[0], tiles[1], tiles[2], tiles[3], tiles[4], "", "", "" };
+        p.buttons(labels, (uint8_t)(1 << heldTileFocus));
+        return;
+    }
+    if (rangeStart >= 0 && ins.machine == seq::Machine::Mono && seqPage == 2)
+    {
+        // A selected range on the Filter page (design A2/A4/A8 together): same "varies" idea as
+        // Drum's Sound-page range above, over FilterLock instead of Lock.
+        const int lo = rangeStart < rangeEnd ? rangeStart : rangeEnd;
+        const int hi = rangeStart < rangeEnd ? rangeEnd : rangeStart;
+        char hdr[40]; fmt(hdr, sizeof hdr, "Steps %d to %d selected - Filter page", lo + 1, hi + 1);
+        p.text(16, 42, hdr, F12, c.dim);
+        const uint8_t bits[2] = { seq::FilterLock::kCutoff, seq::FilterLock::kResonance };
+        static const char* const kFilterName[2] = { "Cutoff", "Reso" };
+        auto lockAt = [&](int st) -> const seq::FilterLock* {
+            const seq::Step& s = ins.lane.part[seq::Main].steps[st];
+            return s.hasLock() && s.lock < ins.lane.lockCount ? &ins.lane.locks[s.lock] : nullptr;
+        };
+        char tiles[2][24];
+        for (int f = 0; f < 2; f++)
+        {
+            const seq::FilterLock* l0 = lockAt(lo);
+            const bool locked0 = l0 != nullptr && (l0->set & bits[f]) != 0;
+            const int v0 = locked0 ? filterLockFieldGet(*l0, f) : 0;
+            bool varies = false;
+            for (int st = lo + 1; st <= hi && !varies; st++)
+            {
+                const seq::FilterLock* l = lockAt(st);
+                const bool lockedN = l != nullptr && (l->set & bits[f]) != 0;
+                if (lockedN != locked0 || (lockedN && filterLockFieldGet(*l, f) != v0)) varies = true;
+            }
+            if (varies) fmt(tiles[f], sizeof tiles[f], "%s: varies", kFilterName[f]);
+            else if (locked0) fmt(tiles[f], sizeof tiles[f], "%s: %+d", kFilterName[f], v0);
+            else fmt(tiles[f], sizeof tiles[f], "%s: -", kFilterName[f]);
+            p.text(16, 300 + f * 20, tiles[f], f == heldTileFocus ? F14B : F12, f == heldTileFocus ? c.text : c.dim);
+        }
+        p.text(16, 418, "B1-B2 focus a lock, jog sets it on every step. Shift + key clears it.", F12, c.dim);
+        const char* labels[8] = { tiles[0], tiles[1], "", "", "", "", "", "" };
         p.buttons(labels, (uint8_t)(1 << heldTileFocus));
         return;
     }
@@ -943,10 +1025,26 @@ void App::drawInstrumentSeq(Pen& p) const
         else fmt(tiles[2], sizeof tiles[2], "Follows: Off");
         for (int i = 0; i < 3; i++) p.text(16, 240 + i * 20, tiles[i], i == keyFocus ? F14B : F12, i == keyFocus ? c.text : c.dim);
         if (ins.follows >= 0) p.text(16, 320, "Key is borrowed from what it follows; Scale still applies here.", F12, c.dim);
-        p.text(16, 396, "Left/Right: Trig page. Shift + Left/Right (on Trig): octave.", F12, c.dim);
+        p.text(16, 396, "Left: Trig page. Right: Filter page. Shift + Left/Right (on Trig): octave.", F12, c.dim);
         p.text(16, 418, "Play/Stop play every instrument together. B8 goes back to the instruments.", F12, c.dim);
         const char* labels[8] = { tiles[0], tiles[1], tiles[2], "", "", "", "", "Home" };
         p.buttons(labels, (uint8_t)(1 << keyFocus));
+        return;
+    }
+    else if (seqPage == 2)
+    {
+        // Filter page (design A4): only Cutoff and Resonance are real - see FilterLock's own
+        // comment on why the design's other six tiles (Type, Env amt, Attack, Decay, Key trk,
+        // Drive) aren't drawn as if they did something. Every note plays through this.
+        p.text(16, 42, "Shapes every note's tone - every note plays through it, unless a step locks it.", F12, c.dim);
+        char tiles[2][24];
+        fmt(tiles[0], sizeof tiles[0], "Cutoff: %d%%", ins.lane.filter.cutoff);
+        fmt(tiles[1], sizeof tiles[1], "Reso: %d%%", ins.lane.filter.resonance);
+        for (int i = 0; i < 2; i++) p.text(16, 260 + i * 20, tiles[i], i == soundFocus ? F14B : F12, i == soundFocus ? c.text : c.dim);
+        p.text(16, 396, "Left: Key page. Hold a step, or Shift + two, to lock it there.", F12, c.dim);
+        p.text(16, 418, "Play/Stop play every instrument together. B8 goes back to the instruments.", F12, c.dim);
+        const char* labels[8] = { tiles[0], tiles[1], "", "", "", "", "", "Home" };
+        p.buttons(labels, (uint8_t)(1 << soundFocus));
         return;
     }
     else
@@ -956,7 +1054,7 @@ void App::drawInstrumentSeq(Pen& p) const
         p.text(16, 42, hdr, F12, c.dim);
         char nv[40]; fmt(nv, sizeof nv, "Note to place: %s, octave %+d", kNoteNames[((previewNote % 12) + 12) % 12], monoOctFocus);
         p.text(16, 300, nv, F14B, c.text);
-        p.text(16, 320, ins.follows >= 0 ? "Following another instrument's key. Up/Down note. Left/Right: Key page." : "Up/Down change the note. Left/Right: Key page. Shift + Left/Right: octave.", F12, c.dim);
+        p.text(16, 320, ins.follows >= 0 ? "Following another instrument's key. Up/Down note. Right: Key page. Left: Filter page." : "Up/Down change the note. Right: Key page. Left: Filter page. Shift + Left/Right: octave.", F12, c.dim);
         p.text(16, 356, "Shift + a step, then another: select a range to edit together.", F12, c.dim);
         p.text(16, 396, "Mono. Pads 1 to 32 place that note on the step; press again to remove or replace it.", F14B, c.text);
     }
@@ -997,8 +1095,9 @@ void App::instrumentSeqKey(int k)
     if ((ins.machine == seq::Machine::Drum || ins.machine == seq::Machine::Chord || ins.machine == seq::Machine::Mono) && (k == kLeft || k == kRight))
     {
         // Chord synth has three pages (Trig, Key, Voicing - design A10's Harmony and Voicing);
-        // Drum kit and Mono synth have two (Trig and Sound/Key).
-        const int pages = ins.machine == seq::Machine::Chord ? 3 : 2;
+        // Mono synth has three too now (Trig, Key, Filter - design A3/A4); Drum kit has two
+        // (Trig and Sound).
+        const int pages = (ins.machine == seq::Machine::Chord || ins.machine == seq::Machine::Mono) ? 3 : 2;
         seqPage = (seqPage + (k == kRight ? 1 : -1) + pages) % pages;
         heldTileFocus = 0;
         soundFocus = 0;
@@ -1031,8 +1130,25 @@ void App::instrumentSeqKey(int k)
                 return;
             }
         }
+        if (shift && ins.machine == seq::Machine::Mono && seqPage == 2)
         {
-            const int n = (ins.machine == seq::Machine::Chord && seqPage == 0) ? 6 : 5;
+            seq::Instrument* mut = instrumentSlot(instSelected);
+            const int lo = rangeStart < rangeEnd ? rangeStart : rangeEnd;
+            const int hi = rangeStart < rangeEnd ? rangeEnd : rangeStart;
+            for (int i = 0; i < 2; i++)
+            {
+                if (k != kB1 + i) continue;
+                for (int st = lo; st <= hi; st++)
+                {
+                    seq::FilterLock* lk = monoFilterLockForStep(mut, st);
+                    if (lk != nullptr) lk->set &= (uint8_t)~(1u << i);
+                }
+                refresh(true);
+                return;
+            }
+        }
+        {
+            const int n = (ins.machine == seq::Machine::Chord && seqPage == 0) ? 6 : (ins.machine == seq::Machine::Mono && seqPage == 2) ? 2 : 5;
             for (int i = 0; i < n; i++) if (k == kB1 + i) { heldTileFocus = i; break; }
         }
         refresh(true);
@@ -1056,8 +1172,20 @@ void App::instrumentSeqKey(int k)
                 return;
             }
         }
+        if (shift && ins.machine == seq::Machine::Mono && seqPage == 2)
         {
-            const int n = (ins.machine == seq::Machine::Chord && seqPage == 0) ? 6 : 5;
+            seq::Instrument* mut = instrumentSlot(instSelected);
+            seq::FilterLock* lk = monoFilterLockFor(mut);
+            for (int i = 0; i < 2; i++)
+            {
+                if (k != kB1 + i) continue;
+                if (lk != nullptr) lk->set &= (uint8_t)~(1u << i);
+                refresh(true);
+                return;
+            }
+        }
+        {
+            const int n = (ins.machine == seq::Machine::Chord && seqPage == 0) ? 6 : (ins.machine == seq::Machine::Mono && seqPage == 2) ? 2 : 5;
             for (int i = 0; i < n; i++) if (k == kB1 + i) { heldTileFocus = i; break; }
         }
         refresh(true);
@@ -1091,6 +1219,14 @@ void App::instrumentSeqKey(int k)
     else if (ins.machine == seq::Machine::Mono && seqPage == 1)
     {
         for (int i = 0; i < 3; i++) if (k == kB1 + i) { keyFocus = i; break; }
+    }
+    else if (ins.machine == seq::Machine::Mono && seqPage == 2)
+    {
+        // Filter page (design A4): only Cutoff (B1) and Resonance (B2) are real so far - the
+        // design's other six tiles (Type, Env amt, Attack, Decay, Key trk, Drive) have no
+        // per-instrument DSP to point at yet (see FilterLock's own comment), so there's nothing
+        // honest to put on B3 to B8 until that exists.
+        for (int i = 0; i < 2; i++) if (k == kB1 + i) { soundFocus = i; break; }
     }
     refresh(true);
 }
@@ -1130,6 +1266,26 @@ seq::Lock* App::drumLockFor(seq::Instrument* ins, int voice) const
     return drumLockForStep(ins, voice, heldStep);
 }
 
+// Mono synth's own Filter page (design A4) - the same allocate-on-demand shape as Drum kit's
+// drumLockForStep, just reading/writing the lane's own FilterLock array instead of the Pattern's.
+seq::FilterLock* App::monoFilterLockForStep(seq::Instrument* ins, int step) const
+{
+    if (ins == nullptr || step < 0 || ins->machine != seq::Machine::Mono) return nullptr;
+    seq::LanePattern& pat = ins->lane;
+    seq::Step& st = pat.part[seq::Main].steps[step];
+    if (st.hasLock() && st.lock < pat.lockCount) return &pat.locks[st.lock];
+    if (pat.lockCount >= seq::kLocks) return nullptr;
+    pat.locks[pat.lockCount] = seq::FilterLock();
+    st.lock = pat.lockCount++;
+    st.cond |= 0x80; // Step::hasLock()'s bit; SeqTypes.h has no setter for it, same as SeqPages.cpp
+    return &pat.locks[st.lock];
+}
+
+seq::FilterLock* App::monoFilterLockFor(seq::Instrument* ins) const
+{
+    return monoFilterLockForStep(ins, heldStep);
+}
+
 void App::instrumentSeqJog(int delta)
 {
     if (delta == 0) return;
@@ -1149,6 +1305,19 @@ void App::instrumentSeqJog(int delta)
             case 2: vc.tone = (int8_t)clampv((int)vc.tone + dir * (shift ? 1 : 5), -100, 100); break;
             case 3: vc.level = (uint8_t)clampv((int)vc.level + dir * (shift ? 1 : 5), 0, 200); break;
             case 4: vc.pan = (int8_t)clampv((int)vc.pan + dir * (shift ? 1 : 5), -100, 100); break;
+            default: break;
+        }
+        refresh(true);
+        return;
+    }
+    if (heldStep < 0 && ins->machine == seq::Machine::Mono && seqPage == 2)
+    {
+        // Mono synth's Filter page (design A4), no step held: the jog changes the instrument's own
+        // pattern-wide Cutoff/Resonance - what a per-step lock, below, then adds to on top of it.
+        switch (soundFocus)
+        {
+            case 0: ins->lane.filter.cutoff = (uint8_t)clampv((int)ins->lane.filter.cutoff + dir * (shift ? 1 : 5), 0, 100); break;
+            case 1: ins->lane.filter.resonance = (uint8_t)clampv((int)ins->lane.filter.resonance + dir * (shift ? 1 : 5), 0, 100); break;
             default: break;
         }
         refresh(true);
@@ -1196,6 +1365,17 @@ void App::instrumentSeqJog(int delta)
         refresh(true);
         return;
     }
+    if (ins->machine == seq::Machine::Mono && seqPage == 2)
+    {
+        // The held step's own Filter lock (design A4): Cutoff/Resonance added on top of the
+        // instrument's own pattern-wide value for just this one step - same shape as Drum's lock.
+        seq::FilterLock* lk = monoFilterLockFor(ins);
+        if (lk == nullptr) return;
+        const int step = dir * (shift ? 1 : 5);
+        filterLockFieldApply(*lk, heldTileFocus, filterLockFieldGet(*lk, heldTileFocus) + step);
+        refresh(true);
+        return;
+    }
     if (ins->machine == seq::Machine::Chord && seqPage == 0 && heldTileFocus == 5)
     {
         // The held step's own Shape (design A2b): a plain per-step field, not a Lock - every step
@@ -1234,6 +1414,22 @@ void App::rangeApply(int field, int dir)
         {
             seq::Lock* lk = drumLockForStep(ins, seqVoiceSel, st);
             if (lk != nullptr) lockFieldApply(*lk, field, next);
+        }
+        refresh(true);
+        return;
+    }
+    if (ins->machine == seq::Machine::Mono && seqPage == 2)
+    {
+        // Mono synth's Filter page (design A4), the range version of the single held-step case
+        // above: same convergence shape as Drum's, onto a FilterLock instead of a Lock.
+        seq::FilterLock* first = monoFilterLockForStep(ins, lo);
+        if (first == nullptr) return;
+        const int step = dir * (shift ? 1 : 5);
+        const int next = filterLockFieldGet(*first, field) + step;
+        for (int st = lo; st <= hi; st++)
+        {
+            seq::FilterLock* lk = monoFilterLockForStep(ins, st);
+            if (lk != nullptr) filterLockFieldApply(*lk, field, next);
         }
         refresh(true);
         return;
@@ -1381,7 +1577,17 @@ void App::instrumentAdvanceOne(int slot)
     }
     else if (ins.machine == seq::Machine::Mono)
     {
-        hal.synthNote(monoNoteFor(ins, n.value, n.octave) + ins.lane.transpose, vel, true);
+        // The instrument's own Filter page (design A4) - cutoff/resonance 0-100, plus this step's
+        // own lock on top if it has one, converted to the 0-1 range Synth::noteOn expects.
+        int cutoff = ins.lane.filter.cutoff, resonance = ins.lane.filter.resonance;
+        if (s.hasLock() && s.lock < ins.lane.lockCount)
+        {
+            const seq::FilterLock& lk = ins.lane.locks[s.lock];
+            if (lk.set & seq::FilterLock::kCutoff) cutoff += lk.cutoff;
+            if (lk.set & seq::FilterLock::kResonance) resonance += lk.resonance;
+        }
+        const float cutoffF = clampv(cutoff, 0, 100) / 100.0f, resonanceF = clampv(resonance, 0, 100) / 100.0f;
+        hal.synthNote(monoNoteFor(ins, n.value, n.octave) + ins.lane.transpose, vel, true, &cutoffF, &resonanceF);
         st.noteOn = true;
     }
 }
@@ -1426,8 +1632,10 @@ void App::instrumentSeqPad(int pad, bool down, int velocity)
     if (step < 0) return; // only the step grid does anything here yet
     if (step >= instrumentSteps(instrumentAt(instSelected))) return; // outside this instrument's own loop length (design N2's polymeter) - inert
     // A range of steps (design A8) works on the Trig page for every machine, and on Drum kit's
-    // Sound page too (design A2's "Shift + key: Clear that lock", generalised to a range of them).
-    if (shift && (seqPage == 0 || (instrumentAt(instSelected).machine == seq::Machine::Drum && seqPage == 1)))
+    // Sound page and Mono synth's Filter page too (design A2's "Shift + key: Clear that lock",
+    // generalised to a range of them).
+    if (shift && (seqPage == 0 || (instrumentAt(instSelected).machine == seq::Machine::Drum && seqPage == 1) ||
+        (instrumentAt(instSelected).machine == seq::Machine::Mono && seqPage == 2)))
     {
         // Shift + a step starts it; Shift + another extends it; Shift + the only selected step
         // again lets go. Acts on press, like every other Shift + key gesture - there is no

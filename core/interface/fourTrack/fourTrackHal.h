@@ -116,7 +116,7 @@ class FourTrackHal : public ft::Hal
     void padLight(int pad, int level) override;
     int16_t* calibrationBuffer(uint32_t& frames) override;
     void synthSetPatch(const ft::SynthPatch& patch) override;
-    void synthNote(int note, int velocity, bool on) override;
+    void synthNote(int note, int velocity, bool on, const float* cutoff = nullptr, const float* resonance = nullptr) override;
     void synthAllOff() override;
     void synthDrum(int voice, int velocity, const ft::Hal::SynthOpt* opt = nullptr) override;
     void synthSetKit(int kit) override;

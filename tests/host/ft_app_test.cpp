@@ -202,10 +202,16 @@ struct FakeHal : Hal
     struct NoteOnLogEntry { uint32_t atMs; int note; };
     std::vector<NoteOnLogEntry> noteOnLog;
     bool logNoteOns = false;
-    void synthNote(int note, int vel, bool on) override
+    float lastNoteCutoff = -1.0f, lastNoteResonance = -1.0f; // -1: the most recent "on" call carried no override
+    void synthNote(int note, int vel, bool on, const float* cutoff = nullptr, const float* resonance = nullptr) override
     {
         notesOn += on ? 1 : -1; noteEvents++;
-        if (on) { lastNote = note; if (vel < vmin) vmin = vel; if (vel > vmax) vmax = vel; if (logNoteOns) noteOnLog.push_back({ nowMs, note }); }
+        if (on)
+        {
+            lastNote = note; if (vel < vmin) vmin = vel; if (vel > vmax) vmax = vel; if (logNoteOns) noteOnLog.push_back({ nowMs, note });
+            lastNoteCutoff = cutoff != nullptr ? *cutoff : -1.0f;
+            lastNoteResonance = resonance != nullptr ? *resonance : -1.0f;
+        }
     }
     void synthAllOff() override { notesOn = 0; }
     int drumHits = 0, lastDrum = -1, kitSet = -1;
@@ -3547,6 +3553,88 @@ int main()
         app.key(kFile);
         std::printf("Song, one row: %d bytes\n", bytes());
         CHECK(bytes() < 8172, "the Song screen is under the display chip's limit too");
+    }
+    {   // Mono synth's own Filter page (design A4): Left/Right reach it past Key, Cutoff/Resonance
+        // edit the instrument's own pattern-wide value when no step is held, and holding a step
+        // there locks one of those two fields just for that step - the same shape as Drum kit's
+        // Sound page, reusing its allocate-on-demand pattern against a new, smaller FilterLock.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB3); app.key(kB8); // slot 1: Mono synth
+        app.pad(0, true); app.pad(0, false); // the root, on step 1
+        app.key(kRight); app.key(kRight); // Trig -> Key -> Filter
+        app.key(kB1); app.jog(1); app.jog(1); // Cutoff (tile 0, the default focus): 50 -> 60 (+5 a step, same coarse/fine convention as Drum kit's VoiceCfg - Shift+jog would move by 1)
+        app.key(kB2); app.jog(-1); // Resonance (tile 1): 20 -> 15
+        CHECK(hal.instrumentStore[0].lane.filter.cutoff == 60, "Filter page, no step held: the jog changes the instrument's own Cutoff");
+        CHECK(hal.instrumentStore[0].lane.filter.resonance == 15, "and its own Resonance, independently");
+
+        app.key(kLeft); app.key(kLeft); // Filter -> Key -> Trig
+        CHECK(app.screen() == Screen::InstrumentSeq, "still on the sequencer throughout - only the page changed");
+        app.key(kRight); app.key(kRight); // back to Filter
+        app.pad(0, true); // hold step 1 (the one with the root, so there's something real to lock)
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35));
+        app.key(kB1); app.jog(1); // lock Cutoff on step 1: +5 (the same coarse step as above)
+        const seq::Step& s0 = hal.instrumentStore[0].lane.part[seq::Main].steps[0];
+        CHECK(s0.hasLock(), "holding a step on the Filter page and turning the jog gives it a real lock");
+        const seq::FilterLock& lk0 = hal.instrumentStore[0].lane.locks[s0.lock];
+        CHECK((lk0.set & seq::FilterLock::kCutoff) != 0 && lk0.cutoff == 5, "the lock's Cutoff is set, independent of the instrument's own Cutoff");
+        CHECK((lk0.set & seq::FilterLock::kResonance) == 0, "Resonance was never touched on this step, so it isn't locked");
+
+        app.setShift(true); app.key(kB1); app.setShift(false); // Shift + the same key: clear that one lock
+        CHECK((hal.instrumentStore[0].lane.locks[s0.lock].set & seq::FilterLock::kCutoff) == 0, "Shift + key clears just that lock, not the whole step");
+        app.pad(0, false); // let go of the hold
+        CHECK(hal.instrumentStore[0].lane.part[seq::Main].steps[0].strength() != seq::Rest, "releasing the hold didn't touch the step's own note");
+
+        NullGfx gfx; app.setMeasure(&gfx);
+        auto bytes = [&]()
+        {
+            int total = 0;
+            for (int layer = 0; layer < 6; layer++)
+                if (app.layerVisible(layer))
+                    for (int st = 0; st < app.stagesOf(layer); st++) { Canvas c; c.setMeasure(&gfx); app.draw(layer, st, c); total += c.estimatedBytes(); }
+            return total;
+        };
+        std::printf("Instrument Seq, Mono synth, Filter page: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "the Filter page is under the display chip's limit too");
+        app.pad(0, true);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35));
+        std::printf("Instrument Seq, Mono synth, Filter page, step held: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "the Filter page's held-step panel is under the display chip's limit too");
+        app.jog(1); // confirms we're genuinely in the held state measured above, not coincidentally unheld
+        CHECK(hal.instrumentStore[0].lane.part[seq::Main].steps[0].hasLock(), "the jog during that measurement actually landed on the step's own lock, not the instrument's base Cutoff");
+        CHECK(hal.instrumentStore[0].lane.filter.cutoff == 60, "and the instrument's own base Cutoff is untouched by it");
+        app.pad(0, false);
+    }
+    {   // Mono synth's Filter page actually reaches the synth: instrumentAdvanceOne combines the
+        // instrument's own Cutoff/Resonance with a step's lock, the same way Drum kit's Sound page
+        // does, and passes the result through Hal::synthNote's own cutoff/resonance override.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB3); app.key(kB8); // slot 1: Mono synth
+        app.pad(0, true); app.pad(0, false); // the root, on step 1
+        app.key(kRight); app.key(kRight); // Trig -> Key -> Filter
+        app.key(kB1); for (int i = 0; i < 6; i++) app.jog(1); // Cutoff: 50 -> 80 (each jog moves 5, the coarse step without Shift)
+        app.key(kB2); for (int i = 0; i < 4; i++) app.jog(-1); // Resonance: 20 -> 0
+        CHECK(hal.instrumentStore[0].lane.filter.cutoff == 80 && hal.instrumentStore[0].lane.filter.resonance == 0, "both set to known, exact values before playing");
+
+        app.pad(0, true); // lock Cutoff +10 on step 1 (Resonance stays unlocked on this step)
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35));
+        for (int i = 0; i < 2; i++) app.jog(1); // +10 (2 jogs x the coarse step of 5)
+        app.pad(0, false);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.1)); // past the exit's settle window
+        app.key(kB8); // Home
+
+        hal.logNoteOns = true;
+        app.key(kPlay);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
+        CHECK(hal.lastNoteCutoff > 0.89f && hal.lastNoteCutoff < 0.91f, "the note's Cutoff is the instrument's 80 plus the step's locked +10, as a 0-1 fraction (0.90)");
+        CHECK(hal.lastNoteResonance > -0.01f && hal.lastNoteResonance < 0.01f, "Resonance was never locked on this step, so it's just the instrument's own 0 (0.00)");
+        app.key(kStop);
+        hal.logNoteOns = false;
     }
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;
