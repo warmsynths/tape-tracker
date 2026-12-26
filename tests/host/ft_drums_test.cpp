@@ -26,8 +26,8 @@ static std::vector<float> play(DrumKit& d, int voice, int velocity, int blocks)
     for (int b = 0; b < blocks; b++)
     {
         if (b == 0) d.trigger(voice, velocity);
-        float l[128] = {}, r[128] = {};
-        d.render(l, r, 128);
+        float l[128] = {}, r[128] = {}, sr[128] = {}, sd[128] = {};
+        d.render(l, r, sr, sd, 128);
         for (int i = 0; i < 128; i++) out.push_back(l[i]);
     }
     return out;
@@ -75,18 +75,18 @@ int main()
     CHECK(DrumKit::kitName(0)[0] == '8' && DrumKit::kitStyle(0)[0] == 'H' && DrumKit::kitStyle(8)[0] == 'D' && DrumKit::kitStyle(16)[0] == 'L', "the kits are named and grouped");
     // nothing active: nothing rendered
     d->reset();
-    float l[128] = {}, r[128] = {};
-    d->render(l, r, 128);
+    float l[128] = {}, r[128] = {}, sr0[128] = {}, sd0[128] = {};
+    d->render(l, r, sr0, sd0, 128);
     CHECK(!d->active() && energy(std::vector<float>(l, l + 128), 0, 128) == 0.0f, "an idle kit adds nothing");
     // closed hat chokes the open hat
     d->setKit(0);
     d->reset();
     d->trigger(3, 110);
     std::vector<float> open;
-    for (int b = 0; b < 30; b++) { float a[128] = {}, c[128] = {}; d->render(a, c, 128); for (int i = 0; i < 128; i++) open.push_back(a[i]); }
+    for (int b = 0; b < 30; b++) { float a[128] = {}, c[128] = {}, sr1[128] = {}, sd1[128] = {}; d->render(a, c, sr1, sd1, 128); for (int i = 0; i < 128; i++) open.push_back(a[i]); }
     d->trigger(7, 110);
     std::vector<float> after;
-    for (int b = 0; b < 30; b++) { float a[128] = {}, c[128] = {}; d->render(a, c, 128); for (int i = 0; i < 128; i++) after.push_back(a[i]); }
+    for (int b = 0; b < 30; b++) { float a[128] = {}, c[128] = {}, sr2[128] = {}, sd2[128] = {}; d->render(a, c, sr2, sd2, 128); for (int i = 0; i < 128; i++) after.push_back(a[i]); }
     CHECK(energy(open, 0, 3840) > 0.0f, "the open hat rings");
     // every voice keeps sounding past the first few blocks (a bug once made them stop after about 10 ms)
     for (int v : { 15, 14, 11, 10, 12, 13, 7, 3 })
@@ -100,7 +100,7 @@ int main()
             d->reset();
             d->trigger(11, 110, &o);
             double e = 0;
-            for (int b = 0; b < 12; b++) { float l[128] = {}, r[128] = {}; d->render(l, r, 128); for (int i = 0; i < 128; i++) e += left ? l[i] * l[i] : r[i] * r[i]; }
+            for (int b = 0; b < 12; b++) { float l[128] = {}, r[128] = {}, sr[128] = {}, sd[128] = {}; d->render(l, r, sr, sd, 128); for (int i = 0; i < 128; i++) e += left ? l[i] * l[i] : r[i] * r[i]; }
             return e;
         };
         DrumKit::Opt o;
@@ -119,6 +119,24 @@ int main()
         DrumKit::Opt k1, k2;
         k1.kit = 0; k2.kit = 9;
         CHECK(std::fabs(energyLR(k1, true) - energyLR(k2, true)) > 1e-6, "a voice can come from another kit");
+    }
+    {   // a hit's own sendReverb/sendDelay (the Mixer's sends, design M1) actually reach render()'s
+        // own output send buses, same shape as the pan test just above but checking the sr/sd
+        // buffers it ignored, not left/right.
+        auto sendEnergy = [&](float sendReverb, float sendDelay, bool reverb) {
+            d->reset();
+            DrumKit::Opt o;
+            o.sendReverb = sendReverb;
+            o.sendDelay = sendDelay;
+            d->trigger(11, 110, &o);
+            double e = 0;
+            for (int b = 0; b < 12; b++) { float l[128] = {}, r[128] = {}, sr[128] = {}, sd[128] = {}; d->render(l, r, sr, sd, 128); for (int i = 0; i < 128; i++) e += reverb ? sr[i] * sr[i] : sd[i] * sd[i]; }
+            return e;
+        };
+        CHECK(sendEnergy(1.0f, 0.0f, true) > 0.0001, "a full Reverb send puts real energy in the sendReverb buffer");
+        CHECK(sendEnergy(0.0f, 0.0f, true) < 1e-9, "no send at all: the sendReverb buffer stays silent");
+        CHECK(sendEnergy(0.0f, 1.0f, false) > 0.0001, "a full Delay send puts real energy in the sendDelay buffer, independently of Reverb");
+        CHECK(sendEnergy(1.0f, 0.0f, false) < 1e-9, "a Reverb-only send leaves the sendDelay buffer silent - they really are independent amounts, not one shared knob");
     }
     if (failures == 0) std::printf("all passed\n");
     return failures ? 1 : 0;

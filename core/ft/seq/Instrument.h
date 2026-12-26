@@ -104,6 +104,9 @@ struct Instrument
     // song row's. Chord and Mono synth have no voice-level pan of their own, so for them this is
     // simply the instrument's whole pan.
     int8_t pan = 0;
+    // The Mixer's own Reverb/Delay sends (design M1), 0 to 100 - how much of this instrument's
+    // sound feeds the shared SendFx unit, on top of (not instead of) the dry signal.
+    uint8_t sendReverb = 0, sendDelay = 0;
     bool muted = false; // Shift + a key mutes an instrument (design H1/H2, M1); silences it outright
     // Solo is drawn on Home and the Mixer (an "S" button beside Mute's "M") but the design source
     // never documents a gesture for it, unlike every other control - Copy + a key is the pick here

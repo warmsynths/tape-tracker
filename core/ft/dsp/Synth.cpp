@@ -80,13 +80,15 @@ void Synth::setVoiceLimit(int n)
     }
 }
 
-void Synth::startVoice(Voice& v, int note, int velocity, bool fltOverride, float ovCutoff, float ovReso, float pan)
+void Synth::startVoice(Voice& v, int note, int velocity, bool fltOverride, float ovCutoff, float ovReso, float pan, float sendReverb, float sendDelay)
 {
     const bool wasBusy = v.busy();
     v.fltOverride = fltOverride;
     v.ovCutoff = ovCutoff;
     v.ovReso = ovReso;
     v.ovPan = pan;
+    v.ovSendRev = sendReverb;
+    v.ovSendDel = sendDelay;
     v.midi = note;
     v.note = (float)note;
     if (!(p.mono && wasBusy)) v.pitch = (float)note; // a mono lead glides from the last note, the rest start on pitch
@@ -151,7 +153,7 @@ void Synth::initString(Voice& v, int note, float vel)
     v.ksP = li + 2;
 }
 
-void Synth::noteOn(int note, int velocity, const float* cutoff, const float* resonance, float pan)
+void Synth::noteOn(int note, int velocity, const float* cutoff, const float* resonance, float pan, float sendReverb, float sendDelay)
 {
     if (velocity < 1) { noteOff(note); return; }
     const bool ov = cutoff != nullptr;
@@ -159,7 +161,7 @@ void Synth::noteOn(int note, int velocity, const float* cutoff, const float* res
     const float ors = resonance != nullptr ? *resonance : 0.0f;
     if (p.mono)
     {
-        startVoice(voice[0], note, velocity, ov, oc, ors, pan);
+        startVoice(voice[0], note, velocity, ov, oc, ors, pan, sendReverb, sendDelay);
         for (int i = 1; i < kVoices; i++) voice[i].gate = false, voice[i].amp.release();
         return;
     }
@@ -175,6 +177,7 @@ void Synth::noteOn(int note, int velocity, const float* cutoff, const float* res
         pick->pendNote = note;
         pick->pendVel = velocity;
         pick->pendFltOverride = ov; pick->pendOvCutoff = oc; pick->pendOvReso = ors; pick->pendOvPan = pan;
+        pick->pendOvSendRev = sendReverb; pick->pendOvSendDel = sendDelay;
         return;
     }
     if (pick->busy() && pick->pendNote != kNoPending)
@@ -182,9 +185,10 @@ void Synth::noteOn(int note, int velocity, const float* cutoff, const float* res
         pick->pendNote = note;
         pick->pendVel = velocity;
         pick->pendFltOverride = ov; pick->pendOvCutoff = oc; pick->pendOvReso = ors; pick->pendOvPan = pan;
+        pick->pendOvSendRev = sendReverb; pick->pendOvSendDel = sendDelay;
         return;
     }
-    startVoice(*pick, note, velocity, ov, oc, ors, pan);
+    startVoice(*pick, note, velocity, ov, oc, ors, pan, sendReverb, sendDelay);
 }
 
 void Synth::noteOff(int note)
@@ -262,7 +266,7 @@ void Synth::render(float* left, float* right, int n)
         SeqSink sink(this);
         sequencer.render((uint32_t)n, sink);
     }
-    for (int i = 0; i < n; i++) { sumL[i] = 0.0f; sumR[i] = 0.0f; }
+    for (int i = 0; i < n; i++) { sumL[i] = 0.0f; sumR[i] = 0.0f; sendRev[i] = 0.0f; sendDel[i] = 0.0f; }
 
     // block-rate values
     auto timeK = [&](float seconds) { const float s = seconds < 0.002f ? 0.002f : seconds; const float k = 4.6f / (s * rate); return k > 1.0f ? 1.0f : k; };
@@ -324,6 +328,9 @@ void Synth::render(float* left, float* right, int n)
         const float panClamped = v.ovPan < -1.0f ? -1.0f : (v.ovPan > 1.0f ? 1.0f : v.ovPan);
         const float panL = panClamped > 0.0f ? 1.0f - panClamped : 1.0f;
         const float panR = panClamped < 0.0f ? 1.0f + panClamped : 1.0f;
+        // The Mixer's own Reverb/Delay sends (design M1) - same clamp shape as pan just above.
+        const float sendRevGain = v.ovSendRev < 0.0f ? 0.0f : (v.ovSendRev > 1.0f ? 1.0f : v.ovSendRev);
+        const float sendDelGain = v.ovSendDel < 0.0f ? 0.0f : (v.ovSendDel > 1.0f ? 1.0f : v.ovSendDel);
         float y0 = v.y[0], y1 = v.y[1], y2 = v.y[2], y3 = v.y[3];
         float sub = v.subPhase;
         float phA = v.phA, phB = v.phB, g = v.g, gTarget = v.g;
@@ -418,6 +425,10 @@ void Synth::render(float* left, float* right, int n)
                 const float voiceOut = y3 * v.amp.value * velScale * 0.5f * fadeMul;
                 sumL[i] += voiceOut * panL;
                 sumR[i] += voiceOut * panR;
+                // The Mixer's own sends (design M1) - the unpanned voiceOut, same reasoning as
+                // Drums.cpp's own send tap: a send bus is mono, tapped before pan.
+                sendRev[i] += voiceOut * sendRevGain;
+                sendDel[i] += voiceOut * sendDelGain;
             }
         };
         if (oscType == SynthOsc::Fm)
@@ -491,7 +502,7 @@ void Synth::render(float* left, float* right, int n)
             for (float& s : v.y) s = 0.0f;
             if (next >= 0)
             {
-                startVoice(v, next, vel, v.pendFltOverride, v.pendOvCutoff, v.pendOvReso, v.pendOvPan);
+                startVoice(v, next, vel, v.pendFltOverride, v.pendOvCutoff, v.pendOvReso, v.pendOvPan, v.pendOvSendRev, v.pendOvSendDel);
                 if (released) { v.gate = false; v.amp.release(); v.flt.release(); }
             }
         }
@@ -508,6 +519,8 @@ void Synth::render(float* left, float* right, int n)
     {
         left[i] = sumL[i] * p.level;
         right[i] = sumR[i] * p.level;
+        sendRev[i] *= p.level; // the same master level the dry signal just got, so a quiet patch sends quietly too
+        sendDel[i] *= p.level;
     }
     if (p.ensemble > 0.0f)
     {
@@ -522,6 +535,11 @@ void Synth::render(float* left, float* right, int n)
         left[i] = stmlib::SoftLimit(left[i]);
         right[i] = stmlib::SoftLimit(right[i]);
     }
-    drums.render(left, right, n);
+    drums.render(left, right, sendRev, sendDel, n);
+    // The shared SendFx unit (design M1's Rev/Dly sends): adds its wet return to left/right, fed
+    // by every voice's own send amount above (melodic) and Drums.cpp's own (drum) - owned by the
+    // caller (setSendFx's own comment explains why), so a caller that never sets one up just stays
+    // dry, same as before any of this existed.
+    if (sendFx != nullptr) sendFx->process(sendRev, sendDel, left, right, n);
 }
 } // namespace ft

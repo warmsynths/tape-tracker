@@ -166,6 +166,63 @@ int main()
         const float cl = peakOf(centre.first, 500, centre.first.size()), cr = peakOf(centre.second, 500, centre.second.size());
         CHECK(cl > 0.05f && cr > 0.05f && cl / cr > 0.95f && cl / cr < 1.05f, "centre (pan 0, every caller before this existed): left and right still come out equal, same as the old mono-to-both copy");
     }
+    {   // noteOn's own sendDelay (the Mixer's Delay send, design M1) actually reaches the shared
+        // SendFx unit and comes back as a real echo - not just a stored number. A short, fast
+        // note (attack 2ms, release 20ms) is fully silent again long before the delay tap (8000
+        // frames, ~180ms - comfortably past several of its own release time constants) fires, so
+        // any energy found there can only be the delay's own return.
+        SendFxMemory mem;
+        SendFx fx;
+        fx.init(&mem);
+        fx.cfg.reverbOn = false;
+        fx.cfg.delayOn = true;
+        fx.cfg.delayFrames = 8000;
+        fx.cfg.delayFeedback = 0; // one clean echo, not a repeating trail - simpler to reason about
+        fx.cfg.delayReturn = 100;
+        SynthPatch p = synthPreset(0);
+        p.ensemble = 0; p.drive = 0; p.attack = 0.002f; p.decay = 0.02f; p.sustain = 0.0f; p.release = 0.02f;
+        auto renderBoth = [](Synth& syn, int frames)
+        {
+            std::vector<float> l, r;
+            float lb[128], rb[128];
+            for (int done = 0; done < frames; done += 128)
+            {
+                syn.render(lb, rb, 128);
+                for (int i = 0; i < 128; i++) { l.push_back(lb[i]); r.push_back(rb[i]); }
+            }
+            return std::make_pair(l, r);
+        };
+
+        s.init(kRate); s.setPatch(p); s.setSendFx(&fx);
+        s.noteOn(60, 110, nullptr, nullptr, 0.0f, 0.0f, 1.0f); // full send to Delay, none to Reverb
+        auto attackPart = renderBoth(s, 256); // let the attack actually happen before releasing - noteOff before any render call would release the envelope from 0, never making a sound at all
+        s.noteOff(60); // now released - this is meant to be a short, percussive hit, same as a real drum/chord/mono trigger
+        auto restPart = renderBoth(s, 8000); // the rest of the render, covering both the release and the echo's own arrival
+        std::vector<float> withDelay(attackPart.first); withDelay.insert(withDelay.end(), restPart.first.begin(), restPart.first.end()); // absolute frame indices below are still relative to the original onset
+        CHECK(peakOf(withDelay, 0, 500) > 0.05f, "the dry note itself still sounds right after triggering");
+        CHECK(peakOf(withDelay, 7000, 7500) < 0.0005f, "well clear of both the dry note and the echo: silent");
+        CHECK(peakOf(withDelay, 7950, 8128) > 0.01f, "the echo arrives right around the configured 8000-frame delay time - this is the real discriminator");
+
+        // The control: the exact same note and SendFx setup, but sendDelay 0 instead of 1 - proves
+        // the echo above was really carried by the send amount, not some other artifact of the
+        // delay line always being primed (e.g. a previous test's leftover memory state).
+        SendFxMemory mem2;
+        SendFx fx2;
+        fx2.init(&mem2);
+        fx2.cfg = fx.cfg;
+        s.init(kRate); s.setPatch(p); s.setSendFx(&fx2);
+        s.noteOn(60, 110, nullptr, nullptr, 0.0f, 0.0f, 0.0f); // dry - no send at all
+        auto attackPart2 = renderBoth(s, 256);
+        s.noteOff(60);
+        auto restPart2 = renderBoth(s, 8000);
+        std::vector<float> noDelay(attackPart2.first); noDelay.insert(noDelay.end(), restPart2.first.begin(), restPart2.first.end());
+        CHECK(peakOf(noDelay, 0, 500) > 0.05f, "the dry note sounds here too, same as the delayed case - this control isn't just silent across the board");
+        CHECK(peakOf(noDelay, 7950, 8128) < 0.0005f, "but with sendDelay at 0, there is no echo at all - confirms the echo above came from the send, not from SendFx itself always producing something");
+
+        // `s` is the one shared Synth every test block in this file reuses - leaving sendFx
+        // pointed at fx2 (a local about to go out of scope) would dangle for whatever runs next.
+        s.setSendFx(nullptr);
+    }
     {   // the tweak knobs and the settings list
         const SynthPatch& base = synthPreset(0);
         SynthMacros none;

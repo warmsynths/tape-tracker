@@ -204,7 +204,8 @@ struct FakeHal : Hal
     bool logNoteOns = false;
     float lastNoteCutoff = -1.0f, lastNoteResonance = -1.0f; // -1: the most recent "on" call carried no override
     float lastNotePan = 0.0f; // the Mixer's own pan (design M1) - always a real value, no "no override" sentinel needed
-    void synthNote(int note, int vel, bool on, const float* cutoff = nullptr, const float* resonance = nullptr, float pan = 0.0f) override
+    float lastNoteSendReverb = 0.0f, lastNoteSendDelay = 0.0f; // the Mixer's own sends (design M1) - same reasoning as lastNotePan
+    void synthNote(int note, int vel, bool on, const float* cutoff = nullptr, const float* resonance = nullptr, float pan = 0.0f, float sendReverb = 0.0f, float sendDelay = 0.0f) override
     {
         notesOn += on ? 1 : -1; noteEvents++;
         if (on)
@@ -213,6 +214,7 @@ struct FakeHal : Hal
             lastNoteCutoff = cutoff != nullptr ? *cutoff : -1.0f;
             lastNoteResonance = resonance != nullptr ? *resonance : -1.0f;
             lastNotePan = pan;
+            lastNoteSendReverb = sendReverb; lastNoteSendDelay = sendDelay;
         }
         else lastOffNote = note;
     }
@@ -4255,6 +4257,48 @@ int main()
         hal.advance(app, (uint32_t)(FakeHal::kRate * 0.14));
         app.key(kStop);
         CHECK(hal.lastDrumHadOpt && hal.lastDrumOpt.pan > -0.97f && hal.lastDrumOpt.pan < -0.93f, "slot 1's Drum kit: the voice's own pan (0, never touched) plus the Mixer's -95 reached the real trigger as -0.95, the only unmuted instrument here");
+    }
+    {   // The Mixer's Reverb and Delay sends (design M1): two more jog fields past Pan in the same
+        // Left/Right cycle, 0 to 100 (not -100 to +100 like Pan - there's no "side" to a send
+        // amount), reaching the real trigger as their own 0 to 1 floats - unlike Pan, neither
+        // Chord/Mono nor Drum kit has any voice-level send of its own to stack with, so these are
+        // simply the whole instrument's amount.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty
+        app.pad(0, true); app.pad(0, false); // Kick on step 1
+        app.key(kB8); // Home
+
+        app.key(kMaster); // Mixer
+        app.key(kB1);
+        app.key(kRight); app.key(kRight); // Level -> Pan -> Reverb send
+        CHECK(hal.instrumentStore[0].sendReverb == 0, "Reverb send starts at 0");
+        app.jog(1); // 0 -> 5
+        CHECK(hal.instrumentStore[0].sendReverb == 5, "one click moves Reverb send by 5, same step Pan uses");
+        app.setShift(true); app.jog(1); app.setShift(false); // 5 -> 6
+        CHECK(hal.instrumentStore[0].sendReverb == 6, "Shift + jog steps by 1, same as Pan");
+        for (int i = 0; i < 30; i++) app.jog(1); // 6 + 150 would overshoot to 156 unclamped
+        CHECK(hal.instrumentStore[0].sendReverb == 100, "Reverb send clamps at 100");
+        for (int i = 0; i < 30; i++) app.jog(-1); // 100 - 150 would overshoot to -50 unclamped - sends can't go negative, unlike Pan
+        CHECK(hal.instrumentStore[0].sendReverb == 0, "and clamps at 0 the other way, not -100 like Pan");
+        for (int i = 0; i < 10; i++) app.jog(1); // 10 clicks of +5 -> 50, a clean mid value for the trigger check below
+
+        app.key(kRight); // Reverb send -> Delay send
+        CHECK(hal.instrumentStore[0].sendDelay == 0, "Delay send is a separate field from Reverb send, starting at its own 0");
+        for (int i = 0; i < 4; i++) app.jog(1); // +5 each click regardless of the delta's own magnitude (every jog field on this screen works this way) - 4 clicks -> 20
+        CHECK(hal.instrumentStore[0].sendDelay == 20, "Delay send moved, Reverb send (set just above) is untouched by it");
+        CHECK(hal.instrumentStore[0].sendReverb == 50, "confirming that: still 50, not reset or shared with Delay send");
+        app.key(kMaster); // leave the Mixer
+
+        hal.logNoteOns = true;
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kPlay);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.14)); // just past step 0's 125ms firing point
+        app.key(kStop);
+        CHECK(hal.lastDrumHadOpt && hal.lastDrumOpt.sendReverb > 0.49f && hal.lastDrumOpt.sendReverb < 0.51f, "the Mixer's Reverb send (50) reached the real trigger as 0.5");
+        CHECK(hal.lastDrumOpt.sendDelay > 0.19f && hal.lastDrumOpt.sendDelay < 0.21f, "and Delay send (20) as 0.2, independently");
     }
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;

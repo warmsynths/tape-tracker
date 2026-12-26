@@ -439,8 +439,22 @@ class EmuHal : public Hal
     }
     // the chord pads: the synth, or the current sample pitched
     Synth synth;
+    // The Instrument Sequencer's own Reverb/Delay sends (design M1) - same fixed defaults as the
+    // real hardware's own setup (FourTrackHal::connectRecorder); see that comment for why this is
+    // its own SendFx rather than sharing the old Four-Track role's.
+    ft::SendFxMemory instSeqFxMemory;
+    ft::SendFx instSeqFx;
+    EmuHal()
+    {
+        instSeqFx.init(&instSeqFxMemory);
+        instSeqFx.cfg.reverbOn = true;
+        instSeqFx.cfg.delayOn = true;
+        instSeqFx.cfg.delayDiv = 5;
+        instSeqFx.cfg.delayFrames = 11025;
+        synth.setSendFx(&instSeqFx);
+    }
     void synthSetPatch(const SynthPatch& patch) override { synth.setPatch(patch); }
-    void synthNote(int note, int velocity, bool on, const float* cutoff = nullptr, const float* resonance = nullptr, float pan = 0.0f) override { if (on) synth.noteOn(note, velocity, cutoff, resonance, pan); else synth.noteOff(note); }
+    void synthNote(int note, int velocity, bool on, const float* cutoff = nullptr, const float* resonance = nullptr, float pan = 0.0f, float sendReverb = 0.0f, float sendDelay = 0.0f) override { if (on) synth.noteOn(note, velocity, cutoff, resonance, pan, sendReverb, sendDelay); else synth.noteOff(note); }
     float synthAmp = 1.0f;
     void synthAllOff() override { synth.allNotesOff(); }
     void synthDrum(int voice, int velocity, const ft::Hal::SynthOpt* opt) override
@@ -452,6 +466,8 @@ class EmuHal : public Hal
         o.tone = opt->tone;
         o.level = opt->level;
         o.pan = opt->pan;
+        o.sendReverb = opt->sendReverb;
+        o.sendDelay = opt->sendDelay;
         synth.drums.trigger(voice, velocity, &o);
     }
     void synthSetKit(int kit) override { synth.drums.setKit(kit); }

@@ -37,12 +37,15 @@ class DrumKit
         float level = 1.0f; // gain
         float pan = 0.0f;   // -1 to +1
         int8_t kit = -1;    // -1: the kit that is set
+        // The Mixer's own Reverb/Delay sends (design M1), 0 to 1 - same shape as pan just above.
+        float sendReverb = 0.0f, sendDelay = 0.0f;
     };
     void trigger(int voice, int velocity, const Opt* opt = nullptr); // velocity 1 to 127
     void cut(int voice);                    // end a ringing open hat early
     bool active() const { return activeFor > 0; }
-    // Adds `n` frames (n <= kMaxBlock) to left and right.
-    FT_FASTRUN void render(float* left, float* right, int n);
+    // Adds `n` frames (n <= kMaxBlock) to left and right, and this block's own drum content to the
+    // two mono send buses (sendReverb/sendDelay - design M1), by each voice's own send amount.
+    FT_FASTRUN void render(float* left, float* right, float* sendReverb, float* sendDelay, int n);
     void reset();
 
     static const char* kitName(int kit);
@@ -62,6 +65,7 @@ class DrumKit
     int activeFor = 0;  // blocks of sound left to render after the last hit
     float accent[kVoices] = {};
     float tuneRatio[kVoices], decayAdd[kVoices] = {}, toneAdd[kVoices] = {}, gainV[kVoices], panL[kVoices], panR[kVoices];
+    float sendRevV[kVoices] = {}, sendDelV[kVoices] = {}; // the Mixer's own sends (design M1), one amount per voice, same shape as gainV/panL/panR above
     int8_t voiceKit[kVoices];
     bool pending[kVoices] = {};
     int ringFor[kVoices] = {};   // blocks a voice still has to ring after a hit; a silent voice is not rendered

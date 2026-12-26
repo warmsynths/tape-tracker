@@ -93,6 +93,7 @@ void DrumKit::trigger(int voice, int velocity, const Opt* opt)
     if (opt == nullptr)
     {
         tuneRatio[voice] = 1.0f; decayAdd[voice] = toneAdd[voice] = 0.0f; gainV[voice] = 1.0f; panL[voice] = panR[voice] = 1.0f; voiceKit[voice] = -1;
+        sendRevV[voice] = sendDelV[voice] = 0.0f;
     }
     else
     {
@@ -104,6 +105,8 @@ void DrumKit::trigger(int voice, int velocity, const Opt* opt)
         panL[voice] = pan > 0.0f ? 1.0f - pan : 1.0f;
         panR[voice] = pan < 0.0f ? 1.0f + pan : 1.0f;
         voiceKit[voice] = opt->kit >= 0 && opt->kit < kKits ? opt->kit : -1;
+        sendRevV[voice] = opt->sendReverb < 0.0f ? 0.0f : (opt->sendReverb > 1.0f ? 1.0f : opt->sendReverb);
+        sendDelV[voice] = opt->sendDelay < 0.0f ? 0.0f : (opt->sendDelay > 1.0f ? 1.0f : opt->sendDelay);
     }
     static const float secs[kVoices] = { 0.3f, 0.5f, 2.0f, 2.0f, 0.4f, 0.1f, 0.6f, 0.6f, 0.5f, 1.5f, 1.4f, 1.4f, 1.2f, 1.2f, 2.2f, 2.2f };
     ringFor[voice] = (int)(rate * secs[voice] / (float)kMaxBlock) + 1;
@@ -196,12 +199,12 @@ void DrumKit::renderSimple(int v, float* out, int n)
     if (s.env < 0.0005f) s.env = 0.0f;
 }
 
-void DrumKit::render(float* left, float* right, int n)
+void DrumKit::render(float* left, float* right, float* sendReverb, float* sendDelay, int n)
 {
     if (activeFor <= 0) return;
     activeFor--;
-    float mixL[kMaxBlock], mixR[kMaxBlock];
-    for (int i = 0; i < n; i++) mixL[i] = mixR[i] = 0.0f;
+    float mixL[kMaxBlock], mixR[kMaxBlock], mixSendRev[kMaxBlock], mixSendDel[kMaxBlock];
+    for (int i = 0; i < n; i++) { mixL[i] = mixR[i] = 0.0f; mixSendRev[i] = mixSendDel[i] = 0.0f; }
     float a[kMaxBlock], t1[kMaxBlock], t2[kMaxBlock];
     bool run[kVoices];
     for (int v = 0; v < kVoices; v++) { run[v] = pending[v] || ringFor[v] > 0; if (ringFor[v] > 0) ringFor[v]--; }
@@ -213,7 +216,14 @@ void DrumKit::render(float* left, float* right, int n)
     auto add = [&](int v, const float* src, float gain) {
         const float g = gain * gainV[v];
         const float gl = g * panL[v], gr = g * panR[v];
-        for (int i = 0; i < n; i++) { mixL[i] += src[i] * gl; mixR[i] += src[i] * gr; }
+        // The Mixer's own sends (design M1): the same unpanned gain `g`, since a send bus is a
+        // mono tap before pan - matching how the melodic voices' own sends are tapped (Synth.cpp).
+        const float gRev = g * sendRevV[v], gDel = g * sendDelV[v];
+        for (int i = 0; i < n; i++)
+        {
+            mixL[i] += src[i] * gl; mixR[i] += src[i] * gr;
+            mixSendRev[i] += src[i] * gRev; mixSendDel[i] += src[i] * gDel;
+        }
     };
 
     // kick and kick alt: the alt is the other model, a little higher
@@ -315,6 +325,10 @@ void DrumKit::render(float* left, float* right, int n)
     {
         left[i] += clamp1(mixL[i] * 0.7f);
         right[i] += clamp1(mixR[i] * 0.7f);
+        // No 0.7/clamp here - these feed the shared SendFx unit, which does its own gain staging,
+        // not the final mix left/right already went through just above.
+        sendReverb[i] += mixSendRev[i];
+        sendDelay[i] += mixSendDel[i];
     }
 }
 } // namespace ft

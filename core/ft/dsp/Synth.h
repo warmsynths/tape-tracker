@@ -8,6 +8,7 @@
 #include "Drums.h"
 #include "seq/Sequencer.h"
 #include "SynthPatch.h"
+#include "SendFx.h"
 #include "plaits/dsp/fx/ensemble.h"
 #include "plaits/dsp/fx/overdrive.h"
 
@@ -56,7 +57,18 @@ class Synth
     // voice was mixed dead centre before this (render() just copied left into right), so unlike
     // cutoff/resonance this has no "shared patch default" to fall back to: 0.0f (centre) is simply
     // what a note gets when its instrument's own Mixer pan is centre too.
-    void noteOn(int note, int velocity, const float* cutoff = nullptr, const float* resonance = nullptr, float pan = 0.0f); // velocity 1 to 127
+    // `sendReverb`/`sendDelay` (0 to 1) are the Mixer's own send amounts into the shared SendFx
+    // unit set by setSendFx() below - 0.0f (dry) for any caller that doesn't pass them.
+    void noteOn(int note, int velocity, const float* cutoff = nullptr, const float* resonance = nullptr, float pan = 0.0f, float sendReverb = 0.0f, float sendDelay = 0.0f); // velocity 1 to 127
+    // The shared reverb/delay unit (design M1's Rev/Dly sends) - a single SendFx instance, not one
+    // per instrument: every voice (melodic or drum) sends into the same two buses by its own
+    // amount, same as a real mixer's aux sends. `memory` must outlive every call to render()
+    // afterward - the caller owns it (AudioPlaySynth, in its own external-RAM allocation, the same
+    // pattern the old Four-Track role's own FourTrackHal::fxMemory already uses, just a second,
+    // independent instance rather than sharing that one: the two engines' SendFx instances could
+    // genuinely be live at the same time, and sharing one memory block between two independently
+    // ticking delay lines/reverb tanks would corrupt both.
+    void setSendFx(SendFx* fx) { sendFx = fx; }
     void noteOff(int note);
     void allNotesOff();
     bool active() const;
@@ -107,11 +119,15 @@ class Synth
         // instead of the old flat mono-to-both-channels copy.
         float ovPan = 0.0f;
         float pendOvPan = 0.0f;
+        // The Mixer's own Reverb/Delay sends (design M1) - same shape as ovPan, read by render()
+        // to feed the shared SendFx unit by each voice's own amount.
+        float ovSendRev = 0.0f, ovSendDel = 0.0f;
+        float pendOvSendRev = 0.0f, pendOvSendDel = 0.0f;
         uint32_t age = 0;
         bool busy() const { return amp.stage != 0; }
     };
 
-    void startVoice(Voice& v, int note, int velocity, bool fltOverride = false, float ovCutoff = 0.5f, float ovReso = 0.0f, float pan = 0.0f);
+    void startVoice(Voice& v, int note, int velocity, bool fltOverride = false, float ovCutoff = 0.5f, float ovReso = 0.0f, float pan = 0.0f, float sendReverb = 0.0f, float sendDelay = 0.0f);
     void advance(Env& e, float attackRate, float decayK, float sustain, float releaseK, bool gate);
 
     SynthPatch p{};
@@ -134,6 +150,12 @@ class Synth
     // Two buffers, not one: every voice now pans (design M1's Mixer), so left and right can differ
     // from the very first mix step - sumR reuses what used to be an unused `outR` field.
     float sumL[kMaxBlock], sumR[kMaxBlock];
+    // The shared SendFx unit's own two mono send buses (design M1's Rev/Dly sliders) - every
+    // melodic voice (and, via drumHit's own opt, every drum voice too) adds its own amount into
+    // these before render() hands them to sendFx->process(), which mixes the wet return into
+    // left/right. Owned by the caller (AudioPlaySynth) - see setSendFx()'s own comment for why.
+    float sendRev[kMaxBlock], sendDel[kMaxBlock];
+    SendFx* sendFx = nullptr;
     static constexpr int kKsLen = 800;                // longest string loop: about 55 Hz
     int16_t ks[kVoices][kKsLen] = {};                 // the plucked strings, one loop each (16-bit, scaled by 16384)
     void initModal(Voice& v, int note, float vel);

@@ -217,6 +217,9 @@ class Hal
         int8_t tone = 0;    // percent, -100 to +100
         float level = 1.0f; // gain multiplier, independent of velocity
         float pan = 0.0f;   // -1 to +1
+        // The Mixer's own Reverb/Delay sends (design M1), 0 to 1 - how much of this hit feeds the
+        // shared SendFx unit, on top of (not instead of) the dry signal pan already carries.
+        float sendReverb = 0.0f, sendDelay = 0.0f;
     };
 
     // Notes from the chord pads and the synth. `note` is a MIDI note. A sample plays pitched from
@@ -228,7 +231,10 @@ class Hal
     // this existed - every other caller (Chord synth, the old role-based pads) is unaffected.
     // `pan` (-1 left to +1 right) is the Mixer's own pan (design M1) - every melodic voice used to
     // be mixed dead centre; 0.0f (the default) keeps that for any caller that doesn't pass one.
-    virtual void synthNote(int /*note*/, int /*velocity*/, bool /*on*/, const float* /*cutoff*/ = nullptr, const float* /*resonance*/ = nullptr, float /*pan*/ = 0.0f) {}
+    // `sendReverb`/`sendDelay` (0 to 1) are the Mixer's own send amounts into the shared SendFx
+    // unit - 0.0f (the default) keeps a caller that doesn't pass them dry, same as before these
+    // existed.
+    virtual void synthNote(int /*note*/, int /*velocity*/, bool /*on*/, const float* /*cutoff*/ = nullptr, const float* /*resonance*/ = nullptr, float /*pan*/ = 0.0f, float /*sendReverb*/ = 0.0f, float /*sendDelay*/ = 0.0f) {}
     virtual void synthAllOff() {}
     virtual void synthDrum(int /*voice*/, int /*velocity*/, const SynthOpt* /*opt*/ = nullptr) {}   // a drum hit, voice 0 to 15, velocity 1 to 127
     virtual void synthSetKit(int /*kit*/) {}

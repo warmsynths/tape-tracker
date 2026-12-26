@@ -19,7 +19,10 @@ class AudioPlaySynth : public AudioStream
     void begin(float sampleRate);
     void setPatch(const ft::SynthPatch& patch);
     void setLevelDb10(int db10) { levelAmp = ft::synthLevelAmp(db10); }
-    void noteOn(int note, int velocity, const float* cutoff = nullptr, const float* resonance = nullptr, float pan = 0.0f);
+    void noteOn(int note, int velocity, const float* cutoff = nullptr, const float* resonance = nullptr, float pan = 0.0f, float sendReverb = 0.0f, float sendDelay = 0.0f);
+    // The shared reverb/delay unit (design M1) - see Synth::setSendFx's own comment for why this
+    // is its own, independent instance rather than reusing the old Four-Track role's.
+    void setSendFx(ft::SendFx* fx) { synth.setSendFx(fx); }
     void noteOff(int note);
     void allNotesOff();
     void drum(int voice, int velocity, const ft::DrumKit::Opt* opt = nullptr);

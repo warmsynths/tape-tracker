@@ -652,16 +652,17 @@ class App
     void songPad(int pad, bool down);
     void songJog(int delta); // edits the cursor row's focused field: Pattern, Repeats or Label (Mutes is Shift + B1 to B8, not the jog)
     void drawSong(class Pen& p) const;
-    // ---- Mixer (InstrumentPages.cpp, design M1): level, pan, mute and solo are real - level scales
-    // the velocity of every note or hit as it triggers (instrumentAdvanceOne), pan splits a
-    // melodic voice's output across left/right at the synth itself (Synth::render, design M1's
-    // first real DSP routing beyond Mono's own Filter page) or, for Drum kit, stacks on top of
-    // each voice's own Sound-page pan, mute silences it outright and cuts anything already
-    // sounding immediately, solo silences everyone else the same way (Copy + a key - see
-    // seq::Instrument::solo for why). The reverb/delay sends are drawn as the design shows them
-    // but aren't wired to real DSP yet - see the comment where instrumentMixKey is defined.
+    // ---- Mixer (InstrumentPages.cpp, design M1): level, pan, the reverb/delay sends, mute and
+    // solo are all real - level scales the velocity of every note or hit as it triggers
+    // (instrumentAdvanceOne), pan splits a melodic voice's output across left/right at the synth
+    // itself (Synth::render, design M1's first real DSP routing beyond Mono's own Filter page) or,
+    // for Drum kit, stacks on top of each voice's own Sound-page pan; the sends feed a second,
+    // independent SendFx unit (FourTrackHal::connectRecorder's own comment explains why it isn't
+    // the old Four-Track role's) the same way, mute silences an instrument outright and cuts
+    // anything already sounding immediately, solo silences everyone else the same way (Copy + a
+    // key - see seq::Instrument::solo for why).
     int mixFocus = 0; // which instrument's key is lit / which the jog changes
-    int mixField = 0; // 0: Level, 1: Pan - Left/Right switch which one the jog edits, same shape as every other screen's page-switch
+    int mixField = 0; // 0: Level, 1: Pan, 2: Reverb send, 3: Delay send - Left/Right cycle which one the jog edits, same shape as every other screen's page-switch
     void instrumentToggleMute(int slot); // Shift + a key, on Home and the Mixer
     void instrumentToggleSolo(int slot); // Copy, then a key, on Home and the Mixer (see its own comment for why Copy)
     bool soloArmed = false; // Copy was just pressed - the next key toggles that instrument's solo

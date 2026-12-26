@@ -23,6 +23,18 @@ extern int16_t externalRamSampleMemory[];
 
 static FourTrackHal* gHal = nullptr;
 
+// The Instrument Sequencer's own Reverb/Delay sends (design M1) - a second, independent SendFx
+// instance with its own ~300 KB memory, not a reuse of fxMemoryStore (declared further down,
+// FourTrackHal::fxMemory's own): that one belongs to the old Four-Track role's own FxPages, which
+// can genuinely be live (reverb/delay toggled on, a project still open) at the same time as this
+// one, and two SendFx instances sharing one delay line/reverb tank would corrupt both. Fixed,
+// sensible defaults - there's no separate on/off or tone/size/time control anywhere in this
+// design, only each instrument's own 0-100 send amount (instrumentAdvanceOne), so this unit is
+// simply always on at a reasonable setting. Declared up here, ahead of connectRecorder() below,
+// which sets it up - C++ needs the declaration before the first use in the same file.
+__NOINIT(EXTERNAL_RAM) static ft::SendFxMemory instSeqFxMemory;
+static ft::SendFx instSeqFx;
+
 uint32_t FourTrackHal::sampleRate() const { return kFourTrackSampleRate; }
 
 int16_t* FourTrackHal::region(int track)
@@ -44,6 +56,14 @@ void FourTrackHal::connectRecorder()
         gHal->startPosition = engine.getLoopPlayer()->position();
         gHal->startKnown = true;
     });
+    // The Instrument Sequencer's own Reverb/Delay sends (design M1) - see instSeqFxMemory's own
+    // comment for why this is a second, independent SendFx rather than a reuse of fxMemoryStore.
+    instSeqFx.init(&instSeqFxMemory);
+    instSeqFx.cfg.reverbOn = true;
+    instSeqFx.cfg.delayOn = true;
+    instSeqFx.cfg.delayDiv = 5; // 1/8, the delayDivName table's own middle-of-the-road default
+    instSeqFx.cfg.delayFrames = 11025; // a fixed ~250ms slapback - there's no single project tempo to sync to under design N2's polymeter, see the note on instrumentAdvanceOne's own sends
+    engine.getSynthPlayer()->setSendFx(&instSeqFx);
 }
 
 void FourTrackHal::tick()
@@ -316,9 +336,9 @@ void FourTrackHal::padLight(int pad, int level)
 
 // The chord pads: the synth, or the pad sample pitched (the sample's own pitch is note 60)
 void FourTrackHal::synthSetPatch(const ft::SynthPatch& patch) { engine.getSynthPlayer()->setPatch(patch); }
-void FourTrackHal::synthNote(int note, int velocity, bool on, const float* cutoff, const float* resonance, float pan)
+void FourTrackHal::synthNote(int note, int velocity, bool on, const float* cutoff, const float* resonance, float pan, float sendReverb, float sendDelay)
 {
-    if (on) engine.getSynthPlayer()->noteOn(note, velocity, cutoff, resonance, pan);
+    if (on) engine.getSynthPlayer()->noteOn(note, velocity, cutoff, resonance, pan, sendReverb, sendDelay);
     else engine.getSynthPlayer()->noteOff(note);
 }
 void FourTrackHal::synthSetLevelDb10(int db10) { engine.getSynthPlayer()->setLevelDb10(db10); }
@@ -332,6 +352,8 @@ void FourTrackHal::synthDrum(int voice, int velocity, const ft::Hal::SynthOpt* o
     o.tone = opt->tone;
     o.level = opt->level;
     o.pan = opt->pan;
+    o.sendReverb = opt->sendReverb;
+    o.sendDelay = opt->sendDelay;
     engine.getSynthPlayer()->drum(voice, velocity, &o);
 }
 void FourTrackHal::synthMod(float bend, float vibrato) { engine.getSynthPlayer()->setMod(bend, vibrato); }
