@@ -60,6 +60,7 @@ struct SongRow
     uint8_t mutes = 0;  // bit i: instrument i is silenced just for this row (design G2's Mutes)
     int8_t transpose = 0;  // design G2's per-row Transpose: added on top of (not instead of) the pattern's own Transpose, same shape as Mutes stacking on top of an instrument's own mute
     uint8_t fillPattern = 255;  // design G2's fill-on-last-bar: a bank slot (0-31) that plays, in full, in place of this row's own pattern for its last repeat only; 255 means no fill is set, so the row's last repeat plays the same as every other one
+    bool rampTempo = false;  // design G2's "tempo with a ramp to the next row": during this row's last repeat, the governing instrument's own tempo glides from this row's bpm to the next row's, landing exactly as the row ends - Shift + B7 toggles it (B7 plain is Transpose's own focus key)
     char customLabel[12] = {};
 };
 } // namespace seq

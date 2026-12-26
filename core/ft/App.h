@@ -60,10 +60,10 @@ enum class Screen : uint8_t
     InstrumentMix,  // the mixer (design M1) - reached with Master from anywhere in the Instrument Sequencer
     Song            // the song arranger (design G1) - reached with File from anywhere in the Instrument Sequencer.
                     // Real for: a list of rows (pattern + repeats + label + mutes + transpose +
-                    // fill), moving the cursor, tapping a pattern pad to cue the cursor row,
-                    // Insert/Delete, G3's range select/loop, and real auto-advance during playback
-                    // (songCueRow/songAdvanceRow - see their own comments for "how long is a row").
-                    // Not yet real: a tempo ramp into the next row.
+                    // fill + a tempo ramp into the next row), moving the cursor, tapping a pattern
+                    // pad to cue the cursor row, Insert/Delete, G3's range select/loop, G4's
+                    // windowing past 32 rows, and real auto-advance during playback (songCueRow/
+                    // songAdvanceRow - see their own comments for "how long is a row").
 };
 
 enum class Popup : uint8_t
@@ -595,7 +595,6 @@ class App
     // and loops back to the first row at the end rather than stopping. Reached with File from
     // anywhere in the Instrument Sequencer (the physical Song key is already spent one level up,
     // same situation as Instr - see the note where File is bound in App::key()).
-    // What's NOT built this pass, honestly: a tempo ramp into the next row.
     // "How long is a row" (the thing that was blocking auto-advance, since a row's instruments can
     // already have different lengths from each other via N2's polymeter): a row lasts as long as
     // its own longest-configured instrument's pattern, repeated Repeats times - every shorter
@@ -630,6 +629,17 @@ class App
     void songAdvanceRow(); // called from instrumentAdvanceOne when the governing instrument wraps and repeats run out: moves to the next row, looping back to the first at the end
     void songResyncClocks(); // shared by songCueRow/songEnterFinalRepeat: restart every instrument's clock and re-pick the governing one after switching which pattern slot is actually playing
     bool songEnterFinalRepeat(); // design G2's fill-on-last-bar: swaps in the active row's Fill pattern (if it has one) for its last repeat; returns whether it actually did, so callers know whether this slot's clock was just reset out from under them
+    int songNextRow(int from) const; // pure: which row comes after `from`, honouring the loop range (G3) - shared by songAdvanceRow and the tempo ramp's own peek at the upcoming row's bpm
+    // Design G2's "tempo with a ramp to the next row": only the governing instrument's own tempo
+    // ramps (not every instrument independently - a defensible, bounded scope given the real risk
+    // in getting several instruments' clocks drifting against each other mid-ramp), linearly, over
+    // the row's last repeat, landing exactly on the next row's own bpm as it ends. Set up once, in
+    // songEnterFinalRepeat, when the active row's own rampTempo is on; read every tick in
+    // instrumentTickAll (only for i == songGoverningSlot) to override that one instrument's stepMs
+    // for the wait computation; songRampStepsDone advances in instrumentAdvanceOne, in the same
+    // place the governing instrument's own step-completion is already tracked.
+    bool songRamping = false;
+    int songRampFromBpm = 120, songRampToBpm = 120, songRampStepsTotal = 0, songRampStepsDone = 0;
     // Design G3's range select/loop: the same gesture the Trig page's own range select uses
     // (Shift + a row starts it, Shift + another extends it, Shift + the only selected row again
     // lets go - songPad). When set, songAdvanceRow wraps within [songLoopStart, songLoopEnd]

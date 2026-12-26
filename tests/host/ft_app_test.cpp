@@ -4117,6 +4117,74 @@ int main()
         CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() != seq::Rest, "the window followed the cursor back to row 0's own block - pad 0 now cues row 0's own pattern again");
         CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][4].strength() == seq::Rest, "and not row 32's, now that the window has moved on from it");
     }
+    {   // Song's tempo ramp (design G2, the last piece of it): during a ramping row's final repeat,
+        // the governing instrument's own tempo glides from that row's own bpm to the next row's,
+        // landing close to it by the time the row ends - checked by timing real note triggers
+        // across the whole repeat, not by reading the ramp's internal fields directly, so this
+        // actually proves the engine's tempo changed, not just that some state got set.
+        auto buildRampSong = [](FakeHal& hal, App& app, bool ramp)
+        {
+            app.enter();
+            app.setShift(true); app.key(kInstr); app.setShift(false);
+            app.key(kB1); app.key(kB3); app.key(kB8); // slot 1: Mono synth
+            for (int i = 0; i < 32; i++) { app.pad(seq::stepToPad(i), true); app.pad(seq::stepToPad(i), false); } // every one of its 32 steps hit, so every step boundary fires a note - the ramp needs that to show up as a timing gap between consecutive notes, not just once per loop
+            app.key(kB8); // Home - pattern index 0 stays at its default 120bpm
+
+            // Pattern index 1: never actually played here, only used as "the next row's own
+            // pattern" for the ramp to peek its bpm from - switching to it (a tap, not a hold)
+            // resets slot 1's steps to that pattern's own (empty) copy, which is fine, since this
+            // test never advances far enough to reach it.
+            app.key(kPattern);
+            app.pad(1, true); app.pad(1, false); // switch to pattern index 1
+            app.key(kB8); // Home, now showing pattern index 1
+            app.jog(120); // this pattern's own tempo: 120 -> 240
+            CHECK(hal.patternBankStore[1].bpm == 240, "pattern index 1's own saved tempo is really 240");
+            app.key(kPattern);
+            app.pad(0, true); app.pad(0, false); // back to pattern index 0 (its own 32 hits, still 120bpm)
+            app.key(kB8); // Home
+
+            app.key(kFile); // Song
+            app.key(kB1); // Insert row 0: pattern index 0, Repeats 1 (the default)
+            if (ramp) { app.setShift(true); app.key(kB7); app.setShift(false); } // row 0's rampTempo on
+            app.key(kB1); // Insert row 1 right after the cursor (row 0) - lands at row 1
+            app.key(kB3); app.jog(1); // row 1's Pattern: 0 -> 1
+        };
+        auto noteGapsMs = [](FakeHal& hal) -> std::vector<uint32_t>
+        {
+            std::vector<uint32_t> gaps;
+            for (size_t i = 1; i < hal.noteOnLog.size(); i++) gaps.push_back(hal.noteOnLog[i].atMs - hal.noteOnLog[i - 1].atMs);
+            return gaps;
+        };
+
+        FakeHal hal;
+        App app(hal, palette());
+        buildRampSong(hal, app, true);
+        hal.logNoteOns = true;
+        app.key(kPlay); // on Song: cues row 0 (Repeats 1, so its only repeat is also its last - the ramp starts immediately, in songCueRow's own call to songEnterFinalRepeat)
+        hal.advance(app, 4200u * 128u / 3u); // comfortably past even a flat-120bpm pass of all 32 steps (4000ms) - row 1 has no steps of its own, so overshooting into it logs nothing more
+        app.key(kStop);
+        CHECK(hal.noteOnLog.size() == 32, "all 32 of pattern index 0's steps fired exactly once each");
+        const std::vector<uint32_t> rampedGaps = noteGapsMs(hal);
+        uint32_t rampedTotal = 0; for (uint32_t g : rampedGaps) rampedTotal += g;
+        CHECK(rampedGaps.front() > 110, "the very first gap (barely into the ramp) is still close to 120bpm's own 125ms");
+        CHECK(rampedGaps.back() < 90, "the very last gap (near the end of the repeat) has sped up well past 125ms, toward 240bpm's own ~62ms");
+        CHECK(rampedTotal > 2200 && rampedTotal < 3800, "the whole repeat's real elapsed time landed between a flat 120bpm pass (3875ms over these 31 gaps) and a flat 240bpm one (1953ms) - a genuine glide, not a snap to either end");
+
+        // The control: the exact same song, minus the Shift + B7 that turns rampTempo on. Without
+        // it, every gap should sit flat at 120bpm's own ~125ms throughout - proving the result
+        // above is really the ramp's own doing, not some other timing artifact of this setup.
+        FakeHal hal2;
+        App app2(hal2, palette());
+        buildRampSong(hal2, app2, false);
+        hal2.logNoteOns = true;
+        app2.key(kPlay);
+        hal2.advance(app2, 4200u * 128u / 3u);
+        app2.key(kStop);
+        CHECK(hal2.noteOnLog.size() == 32, "all 32 steps fired here too");
+        const std::vector<uint32_t> flatGaps = noteGapsMs(hal2);
+        CHECK(flatGaps.front() > 110 && flatGaps.front() < 140, "no ramp: the first gap is flat 120bpm");
+        CHECK(flatGaps.back() > 110 && flatGaps.back() < 140, "no ramp: the last gap is still flat 120bpm, not sped up the way the ramping row's was");
+    }
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }

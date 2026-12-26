@@ -1604,6 +1604,10 @@ void App::songCueRow(int row)
     songFollowRow(row);
     songRepeatsLeft = songRows[row].repeats;
     songResyncClocks();
+    // A fresh row never starts ramping - songEnterFinalRepeat (below, or from instrumentAdvanceOne
+    // once Repeats counts down to 1) is the only place a ramp turns on, so a previous row's ramp
+    // never bleeds into one that isn't configured for it.
+    songRamping = false;
     // A 1-repeat row's only repeat is also its last one - swap straight to its Fill (if it has one)
     // rather than playing the row's own pattern first and switching away from it a step later.
     if (songRepeatsLeft == 1) songEnterFinalRepeat();
@@ -1619,37 +1623,66 @@ bool App::songEnterFinalRepeat()
 {
     if (songActiveRow < 0 || songActiveRow >= songRowCount) return false;
     const seq::SongRow& row = songRows[songActiveRow];
-    if (row.fillPattern >= seq::kPatternSlots) return false; // 255 (or anything else out of range): no fill set
-    patternSwitch(row.fillPattern);
-    songResyncClocks();
-    return true;
+    bool loadedFill = false;
+    if (row.fillPattern < seq::kPatternSlots)
+    {
+        patternSwitch(row.fillPattern);
+        songResyncClocks();
+        loadedFill = true;
+    }
+    // Design G2's tempo ramp: set up AFTER any Fill swap above, so a ramping row with a Fill ramps
+    // against the Fill's own governing instrument and step count (songResyncClocks already
+    // recomputed both), not the row's original pattern's - the final repeat really does play the
+    // Fill, so that's what "how far through this repeat" has to mean.
+    if (row.rampTempo && songGoverningSlot >= 0)
+    {
+        const seq::Instrument& gov = instrumentAt(songGoverningSlot);
+        const int fromBpm = gov.machine == seq::Machine::Drum ? gov.drum.bpm : gov.lane.bpm;
+        const int nextRowIdx = songNextRow(songActiveRow);
+        const seq::BankPattern* nextBp = hal.patternBank(songRows[nextRowIdx].pattern);
+        songRampFromBpm = fromBpm > 0 ? fromBpm : 120;
+        songRampToBpm = (nextBp != nullptr && nextBp->bpm > 0) ? (int)nextBp->bpm : 120;
+        songRampStepsTotal = instrumentSteps(gov);
+        songRampStepsDone = 0;
+        songRamping = songRampStepsTotal > 0;
+    }
+    else songRamping = false;
+    return loadedFill;
 }
 
 // Called from instrumentAdvanceOne right as the governing instrument wraps back to step 0 - i.e.
 // it just finished one full loop of the active row's pattern. Counts that loop against Repeats;
 // once they're used up, moves to the next row, looping back to the first row at the end rather
 // than stopping (a song plays through, it doesn't just run out).
-void App::songAdvanceRow()
+// Pure: what row comes after `from`, honouring the loop range (design G3) the same way
+// songAdvanceRow actually moves to it - factored out so songEnterFinalRepeat can peek at the
+// upcoming row's own tempo (design G2's ramp) without actually switching to it yet.
+int App::songNextRow(int from) const
 {
-    if (songRowCount == 0) return;
-    int next = songActiveRow + 1;
+    if (songRowCount == 0) return 0;
+    int next = from + 1;
     const bool haveLoop = songLoopStart >= 0 && songLoopEnd >= 0 && songLoopStart < songRowCount && songLoopEnd < songRowCount;
     const int lo = haveLoop ? (songLoopStart < songLoopEnd ? songLoopStart : songLoopEnd) : -1;
     const int hi = haveLoop ? (songLoopStart < songLoopEnd ? songLoopEnd : songLoopStart) : -1;
-    if (haveLoop && songActiveRow >= lo && songActiveRow <= hi)
+    if (haveLoop && from >= lo && from <= hi)
     {
-        // Already inside the loop range (design G3): wrap within it instead of the whole song.
+        // Already inside the loop range: wrap within it instead of the whole song.
         if (next > hi) next = lo;
     }
     else if (next < 0 || next >= songRowCount)
     {
-        // No loop range, or the active row was outside it and playback just ran off the real end
-        // of the song: wrap to the start of the whole song, same as before G3 existed. A range
-        // doesn't forcibly pull playback into it - it only redirects a wrap that happens from
-        // within it.
+        // No loop range, or `from` was outside it and this would run off the real end of the
+        // song: wrap to the start of the whole song, same as before G3 existed. A range doesn't
+        // forcibly pull playback into it - it only redirects a wrap that happens from within it.
         next = 0;
     }
-    songCueRow(next);
+    return next;
+}
+
+void App::songAdvanceRow()
+{
+    if (songRowCount == 0) return;
+    songCueRow(songNextRow(songActiveRow));
 }
 
 // Releases whatever `slot` currently has sounding - only Chord/Mono ever hold a note open; a Drum
@@ -1713,6 +1746,11 @@ void App::instrumentAdvanceOne(int slot)
         // NOT return here - nothing changed, and this step's own note still needs to trigger below.
         if (songRepeatsLeft == 1 && songEnterFinalRepeat()) return;
     }
+    // Design G2's tempo ramp: one more governing step has completed - instrumentTickAll reads this
+    // count, against songRampStepsTotal, to interpolate the current effective bpm. Placed after the
+    // block above (not before) so a tick that just reset the ramp (a fresh final repeat starting,
+    // via songEnterFinalRepeat) counts from that reset's own 0, not one step ahead of it.
+    if (songPlaying && songRamping && slot == songGoverningSlot) songRampStepsDone++;
     if (st.muteQueuedTo >= 0 && st.lastStep % 16 == 0)
     {
         // A mute or unmute queued for "the next bar" (design H2) applies right as a new one starts,
@@ -1827,6 +1865,18 @@ void App::instrumentTickAll()
         const seq::Instrument& ins = instrumentAt(i);
         if (ins.machine == seq::Machine::Empty) continue;
         InstPlayState& st = instPlay[i];
+        // Design G2's tempo ramp: only the governing instrument's own effective stepMs is
+        // overridden here, per tick, from the interpolated bpm - st.stepMs itself (the "base"
+        // tempo, reapplied fresh at every row/clock restart) is left alone so nothing has to
+        // remember to undo this once the ramp ends; it just stops being computed.
+        uint32_t effStepMs = st.stepMs;
+        if (songPlaying && songRamping && i == songGoverningSlot && songRampStepsTotal > 0)
+        {
+            const int scaleIdx = ins.machine == seq::Machine::Drum ? ins.drum.scaleIdx : ins.lane.scaleIdx;
+            const float frac = clampv(songRampStepsDone, 0, songRampStepsTotal) / (float)songRampStepsTotal;
+            const int curBpm = songRampFromBpm + (int)((songRampToBpm - songRampFromBpm) * frac);
+            effStepMs = stepMsFor(curBpm, scaleIdx);
+        }
         // Swing (design N1/N2's own field, instrumentHomeJog's Shift + jog): delays every other
         // 16th note by a share of the step, and gives back the same amount right after it so the
         // pair's total duration - and the tempo - doesn't drift. 50 is straight (no delay);
@@ -1837,9 +1887,9 @@ void App::instrumentTickAll()
         const int nextStep = steps > 0 ? (st.lastStep + 1) % steps : 0;
         const bool prevOdd = st.lastStep >= 0 && (st.lastStep & 1) != 0;
         const int swing = ins.machine == seq::Machine::Drum ? ins.drum.swing : ins.lane.swing;
-        const int32_t extra = (int32_t)st.stepMs * (swing - 50) / 50;
+        const int32_t extra = (int32_t)effStepMs * (swing - 50) / 50;
         const int32_t adj = (nextStep & 1) ? extra : (prevOdd ? -extra : 0);
-        const uint32_t wait = (uint32_t)((int32_t)st.stepMs + adj);
+        const uint32_t wait = (uint32_t)((int32_t)effStepMs + adj);
         if (now - st.lastStepAt < wait) continue;
         st.lastStepAt += wait;
         instrumentAdvanceOne(i);
@@ -2415,6 +2465,15 @@ void App::songKey(int k)
         refresh(true);
         return;
     }
+    // Design G2's tempo ramp toggle, on the cursor row - Shift + B7 rather than plain B7 since B7
+    // (no Shift) already focuses Transpose's own tile for jogging, same reasoning as every other
+    // Shift-modified key on this screen.
+    if (shift && k == kB7 && songRowCount > 0)
+    {
+        songRows[songCursor].rampTempo = !songRows[songCursor].rampTempo;
+        refresh(true);
+        return;
+    }
     // Shift + B5 opens Custom text entry for the cursor row's Label, from any tile - B5 itself
     // (no Shift) just focuses Label, same shape as Shift + B1 opening a pattern's Name elsewhere.
     if (shift && k == kB5 && songRowCount > 0)
@@ -2607,9 +2666,12 @@ void App::drawSong(Pen& p) const
         // Design G2's per-row Transpose - stacks on top of (not instead of) the pattern's own
         // Transpose at the two note-trigger sites in instrumentAdvanceOne, the same additive
         // relationship this row's Mutes has to an instrument's own Home-screen mute.
-        char trLine[32];
-        if (row.transpose == 0) fmt(trLine, sizeof trLine, "Transpose: none for this row");
-        else fmt(trLine, sizeof trLine, "Transpose: %+d", row.transpose);
+        // Shift + B7 (this same tile's key) toggles rampTempo - shown as a suffix here rather than
+        // its own line, since there's no vertical room left above the button row for a sixth line.
+        char trLine[64];
+        const char* rampSuffix = row.rampTempo ? " - ramping tempo to next row" : "";
+        if (row.transpose == 0) fmt(trLine, sizeof trLine, "Transpose: none for this row%s", rampSuffix);
+        else fmt(trLine, sizeof trLine, "Transpose: %+d%s", row.transpose, rampSuffix);
         p.text(16, 388, trLine, F14B, songFocus == 4 ? c.text : c.dim);
 
         // Design G2's fill-on-last-bar - a separate, fully authored pattern that plays in place of
