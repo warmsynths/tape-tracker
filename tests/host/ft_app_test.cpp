@@ -3050,6 +3050,60 @@ int main()
         std::printf("Mixer, all 8 populated: %d bytes\n", bytes());
         CHECK(bytes() < 8172, "the mixer screen with all 8 slots filled is under the display chip's limit too");
     }
+    {   // Design A5: "Ghost notes are a faded fill" - a step's own strength (Rest/Ghost/Hit/Accent,
+        // already real and editable from the held-step Trig page) should actually show on the grid
+        // itself, not just read back correctly from the held-step editor. Catches a real regression:
+        // every non-Rest step used to render in the exact same color regardless of strength.
+        struct RecordGfx : Gfx
+        {
+            uint32_t cur = 0;
+            uint32_t colorStep0 = 0xdeadbeef, colorStep2 = 0xdeadbeef;
+            bool sawStep0 = false, sawStep2 = false;
+            void color(uint32_t c) override { cur = c; }
+            void rect(int, int, int, int) override {}
+            void roundRect(int x, int y, int, int, int) override
+            {
+                if (x == 16 && y == 62) { colorStep0 = cur; sawStep0 = true; } // step 0 (col 0, row 0)
+                if (x == 138 && y == 62) { colorStep2 = cur; sawStep2 = true; } // step 2 (col 2, row 0)
+            }
+            void line(int, int, int, int) override {}
+            void dot(int, int, int) override {}
+            void text(int, int, const char*, int) override {}
+            int textWidth(const char* s, int) override { return (int)std::strlen(s) * 8; }
+            void bars(int, int, int, int, const uint8_t*, int) override {}
+        };
+        FakeHal hal;
+        App app(hal, palette());
+        NullGfx measure;
+        app.setMeasure(&measure);
+        app.enter();
+        auto drawAll = [&](Gfx& g)
+        {
+            for (int layer = 0; layer < 6; layer++)
+                if (app.layerVisible(layer))
+                    for (int st = 0; st < app.stagesOf(layer); st++) app.draw(layer, st, g);
+        };
+
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty
+
+        app.pad(0, true); app.pad(0, false); // step 0: a quick tap places a Hit
+        app.pad(0, true);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35)); // a genuine hold - Velocity is focused by default
+        app.jog(-1); // Hit -> Ghost
+        app.pad(0, false);
+
+        app.pad(2, true); app.pad(2, false); // step 2: a quick tap, left as a plain Hit
+
+        RecordGfx rec;
+        drawAll(rec);
+        CHECK(rec.sawStep0 && rec.sawStep2, "both steps actually drew a rounded tile to record a color from");
+        CHECK(rec.colorStep0 != rec.colorStep2, "a Ghost step (0) renders in a visibly different color than a Hit step (2) on the same voice");
+
+        // Deliberate-break sanity: without the fix, both steps shared mainline's instrument color -
+        // this assertion is the one that would have failed before the fix in drawInstrumentSeq.
+        CHECK(rec.colorStep2 != 0xdeadbeef, "the Hit step's own color was actually captured");
+    }
     {   // The beat library (design I2/I3): Drum kit's Next lands here first, not on an empty grid.
         FakeHal hal;
         App app(hal, palette());

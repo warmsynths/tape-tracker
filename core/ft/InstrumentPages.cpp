@@ -729,11 +729,11 @@ void App::drawInstrumentSeq(Pen& p) const
     {
         const int col = step & 7, row = step >> 3, x = stepX(col), y = kStepY0 + row * (kStepH + 6);
         if (step >= ownSteps) { p.round(x, y, kStepW, kStepH, mixColor(c.bg, c.panel, 50), 12); continue; } // outside this instrument's own loop length
-        bool on = false; const char* label = nullptr; char sliceBuf[8];
-        if (ins.machine == seq::Machine::Drum) on = ins.drum.part[seq::Main].steps[seqVoiceSel][step].strength() != seq::Rest;
+        bool on = false; const char* label = nullptr; char sliceBuf[8]; seq::Strength st = seq::Rest;
+        if (ins.machine == seq::Machine::Drum) { st = ins.drum.part[seq::Main].steps[seqVoiceSel][step].strength(); on = st != seq::Rest; }
         else
         {
-            on = ins.lane.part[seq::Main].steps[step].strength() != seq::Rest;
+            st = ins.lane.part[seq::Main].steps[step].strength(); on = st != seq::Rest;
             if (on)
             {
                 // Each step holds its own chord, note or slice now (StepNote in seq/Instrument.h),
@@ -745,8 +745,13 @@ void App::drawInstrumentSeq(Pen& p) const
                 else { fmt(sliceBuf, sizeof sliceBuf, "S%d", n.value + 1); label = sliceBuf; } // Sampler: which slice, 1-based for display
             }
         }
-        p.round(x, y, kStepW, kStepH, on ? m : c.panel, 12);
-        if (on && label) p.textMid(x, kStepW, y + (kStepH - 18) / 2, label, F14B, c.bg);
+        // Design A5: "Ghost notes are a faded fill" - a step's own strength (Rest/Ghost/Hit/Accent,
+        // already real and editable from the held-step Trig page) now actually shows on the grid,
+        // not just in that editor.
+        const bool ghostFill = st == seq::Ghost;
+        const uint32_t fill = ghostFill ? mixColor(c.panel, m, 45) : (on ? m : c.panel);
+        p.round(x, y, kStepW, kStepH, fill, 12);
+        if (on && label) p.textMid(x, kStepW, y + (kStepH - 18) / 2, label, F14B, ghostFill ? c.text : c.bg);
         else if (!on && step % 4 == 0) { char b[8]; fmt(b, sizeof b, "%d.%d", (step >> 4) + 1, ((step >> 2) & 3) + 1); p.text(x + 6, y + 4, b, F12, c.dim); }
         if (step == playStep) p.rect(x + 10, y + kStepH - 7, kStepW - 20, 3, on ? c.bg : c.text);
         if (step == heldStep) p.ring(x, y, kStepW, kStepH, c.text);
