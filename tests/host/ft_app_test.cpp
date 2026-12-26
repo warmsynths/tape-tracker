@@ -2799,14 +2799,14 @@ int main()
         app.key(kB2); app.key(kB3); app.key(kB8); // slot 2: Mono synth
         CHECK(hal.instrumentStore[1].follows == -1, "a fresh instrument doesn't follow anything - there was never a way to set it before now");
 
-        app.key(kRight); // Trig -> Key
+        app.key(kLeft); // Trig -> Key (wraps backward past Filter - design A10 keeps Key/Follow last)
         app.key(kB3); app.jog(1); // Follows (tile 2): Off -> the first Chord synth it finds (slot 1)
         CHECK(hal.instrumentStore[1].follows == 0, "the jog actually sets Follows, for the first time");
         app.jog(-1);
         CHECK(hal.instrumentStore[1].follows == -1, "and the other direction goes back to Off");
         app.jog(1);
 
-        app.key(kLeft); // Key -> Trig
+        app.key(kRight); // Key -> Trig (wraps forward past Filter)
         app.pad(0, true); app.pad(0, false); // the root, on step 1
         hal.logNoteOns = true;
         app.key(kPlay);
@@ -2997,10 +2997,10 @@ int main()
         app.pad(0, true); app.pad(0, false);
         std::printf("Instrument Seq, Mono synth: %d bytes\n", bytes());
         CHECK(bytes() < 8172, "Mono synth's sequencer screen is under the display chip's limit");
-        app.key(kRight);
+        app.key(kLeft); // design A10 keeps Key/Follow last here too - one Left wraps straight to it, past Filter
         std::printf("Instrument Seq, Mono synth, Key page: %d bytes\n", bytes());
         CHECK(bytes() < 8172, "Mono synth's Key page is under the display chip's limit");
-        app.key(kLeft);
+        app.key(kRight); // wraps back to Trig
         app.key(kB8);
 
         // fill every remaining slot too, alternating machines - an all-populated Home is the worst case
@@ -3667,15 +3667,15 @@ int main()
         app.setShift(true); app.key(kInstr); app.setShift(false);
         app.key(kB1); app.key(kB3); app.key(kB8); // slot 1: Mono synth
         app.pad(0, true); app.pad(0, false); // the root, on step 1
-        app.key(kRight); app.key(kRight); // Trig -> Key -> Filter
+        app.key(kRight); // Trig -> Filter (design A10 puts Filter right after Trig, Key/Follow last)
         app.key(kB1); app.jog(1); app.jog(1); // Cutoff (tile 0, the default focus): 50 -> 60 (+5 a step, same coarse/fine convention as Drum kit's VoiceCfg - Shift+jog would move by 1)
         app.key(kB2); app.jog(-1); // Resonance (tile 1): 20 -> 15
         CHECK(hal.instrumentStore[0].lane.filter.cutoff == 60, "Filter page, no step held: the jog changes the instrument's own Cutoff");
         CHECK(hal.instrumentStore[0].lane.filter.resonance == 15, "and its own Resonance, independently");
 
-        app.key(kLeft); app.key(kLeft); // Filter -> Key -> Trig
+        app.key(kLeft); // Filter -> Trig
         CHECK(app.screen() == Screen::InstrumentSeq, "still on the sequencer throughout - only the page changed");
-        app.key(kRight); app.key(kRight); // back to Filter
+        app.key(kRight); // back to Filter
         app.pad(0, true); // hold step 1 (the one with the root, so there's something real to lock)
         hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35));
         app.key(kB1); app.jog(1); // lock Cutoff on step 1: +5 (the same coarse step as above)
@@ -3719,7 +3719,7 @@ int main()
         app.setShift(true); app.key(kInstr); app.setShift(false);
         app.key(kB1); app.key(kB3); app.key(kB8); // slot 1: Mono synth
         app.pad(0, true); app.pad(0, false); // the root, on step 1
-        app.key(kRight); app.key(kRight); // Trig -> Key -> Filter
+        app.key(kRight); // Trig -> Filter
         app.key(kB1); for (int i = 0; i < 6; i++) app.jog(1); // Cutoff: 50 -> 80 (each jog moves 5, the coarse step without Shift)
         app.key(kB2); for (int i = 0; i < 4; i++) app.jog(-1); // Resonance: 20 -> 0
         CHECK(hal.instrumentStore[0].lane.filter.cutoff == 80 && hal.instrumentStore[0].lane.filter.resonance == 0, "both set to known, exact values before playing");
