@@ -97,7 +97,7 @@ struct Instrument
     Machine machine = Machine::Empty;
     char name[16] = {};
     uint8_t hue = 0; // which of the 8 instrument colours (HK in the design source)
-    int8_t levelDb = 0; // the Mixer's fader (design M1), -24 to 0, applied to every note/hit as it triggers
+    int16_t levelDb10 = 0; // the Mixer's fader (design M1), in tenths of a dB, -240 to 0 - applied to every note/hit as it triggers. Tenths, not whole dB, so the design's "Jog: Level. Shift + jog: 0.1 dB" has real fine precision to give, the same shape as the old Mixer's own TrackCfg::levelDb10.
     // The Mixer's pan (design M1), -100 left to +100 right. Drum kit already has its own per-voice
     // pan (the Sound page's VoiceCfg::pan) - this stacks additively on top of that, the same
     // relationship Transpose/Mutes already have between a pattern/instrument's own value and a

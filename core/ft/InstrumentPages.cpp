@@ -254,12 +254,19 @@ void buildShapedChord(int8_t* tones, int& count, int shape, int degree, const ui
 
 // The Mixer's fader (design M1): -24 to 0 dB, applied to a step's own velocity as it triggers. A
 // fixed-point table (gain * 128, unity at levelDb 0) rather than powf() - exact, and doesn't pull
-// a libm call into the per-step trigger path for what is only ever one of 25 values.
-int applyLevel(int vel, int levelDb)
+// a libm call into the per-step trigger path for what is only ever one of 25 whole-dB values.
+// levelDb10 is stored in tenths (design M1's "Shift + jog: 0.1 dB") - linearly interpolated here
+// between the two adjacent whole-dB table entries rather than growing the table tenfold; dB is
+// already a log scale, so a straight line between two adjacent 1 dB points is a close enough
+// approximation of the true curve over that small a step, same spirit as a dB meter's own ballistics.
+int applyLevel(int vel, int levelDb10)
 {
     static const uint8_t kGain128[25] = { 8, 9, 10, 11, 13, 14, 16, 18, 20, 23, 26, 29, 32, 36, 40, 45, 51, 57, 64, 72, 81, 91, 102, 114, 128 };
-    const int i = levelDb < -24 ? 0 : (levelDb > 0 ? 24 : levelDb + 24);
-    const int v = (vel * kGain128[i] + 64) / 128;
+    const int clamped = levelDb10 < -240 ? -240 : (levelDb10 > 0 ? 0 : levelDb10);
+    const int whole = -clamped / 10, frac = -clamped % 10; // whole dB below 0, and the tenths past it
+    const int iLo = whole > 24 ? 24 : whole, iHi = whole + 1 > 24 ? 24 : whole + 1;
+    const int gain128 = kGain128[24 - iLo] + (kGain128[24 - iHi] - kGain128[24 - iLo]) * frac / 10;
+    const int v = (vel * gain128 + 64) / 128;
     return v < 1 ? 1 : (v > 127 ? 127 : v); // never fully silent from the fader alone - that's Mute's job
 }
 
@@ -413,7 +420,7 @@ void App::drawInstrumentHome(Pen& p) const
 
             // A simple level indicator (design H1's "a level meter"): the Mixer's own fader position.
             p.text(x + 10, 236, "Level", F12, c.dim);
-            p.bar(x + 10, 252, 72, 6, (ins.levelDb + 24) * 100 / 24, m, mixColor(c.bg, c.text, 10));
+            p.bar(x + 10, 252, 72, 6, (ins.levelDb10 + 240) * 100 / 240, m, mixColor(c.bg, c.text, 10));
         }
         p.round(x + 10, 354, 34, 22, ins.muted ? c.text : mixColor(c.bg, c.text, 8), 11);
         p.textMid(x + 10, 34, 356, "M", F14B, ins.muted ? c.bg : c.text);
@@ -1839,13 +1846,13 @@ void App::instrumentAdvanceOne(int slot)
             opt.sendReverb = (float)ins.sendReverb / 100.0f;
             opt.sendDelay = (float)ins.sendDelay / 100.0f;
             opt.level = level < 0.0f ? 0.0f : level;
-            hal.synthDrum(v, applyLevel(s.strength() == seq::Accent ? 118 : (s.strength() == seq::HitStep ? 92 : 38), ins.levelDb), &opt);
+            hal.synthDrum(v, applyLevel(s.strength() == seq::Accent ? 118 : (s.strength() == seq::HitStep ? 92 : 38), ins.levelDb10), &opt);
         }
         return;
     }
     const seq::Step& s = ins.lane.part[seq::Main].steps[st.lastStep];
     if (s.strength() == seq::Rest) return;
-    const int vel = applyLevel(s.strength() == seq::Accent ? 118 : (s.strength() == seq::HitStep ? 92 : 38), ins.levelDb);
+    const int vel = applyLevel(s.strength() == seq::Accent ? 118 : (s.strength() == seq::HitStep ? 92 : 38), ins.levelDb10);
     const seq::StepNote& n = ins.lane.part[seq::Main].note[st.lastStep]; // which chord or note this step chose
     if (ins.machine == seq::Machine::Chord && n.value < ins.chordCount)
     {
@@ -3166,8 +3173,11 @@ void App::instrumentMixJog(int delta)
         refresh(true);
         return;
     }
-    int db = ins->levelDb + (delta > 0 ? 1 : -1);
-    ins->levelDb = (int8_t)(db < -24 ? -24 : (db > 0 ? 0 : db));
+    // design M1's "Jog: Level. Shift + jog: 0.1 dB" - same coarse/fine shape and step sizes as the
+    // old Mixer's own TrackCfg::levelDb10 (Pages.cpp's mxField == 0 jog), just a narrower range.
+    const int step = shift ? 1 : 5;
+    int db10 = ins->levelDb10 + (delta > 0 ? step : -step);
+    ins->levelDb10 = (int16_t)(db10 < -240 ? -240 : (db10 > 0 ? 0 : db10));
     refresh(true);
 }
 
@@ -3197,10 +3207,11 @@ void App::drawInstrumentMix(Pen& p) const
 
         const bool levelFocused = i == mixFocus && mixField == 0, panFocused = i == mixFocus && mixField == 1;
         const bool revFocused = i == mixFocus && mixField == 2, dlyFocused = i == mixFocus && mixField == 3;
-        const int fh = 168, fill = fh * (24 + ins.levelDb) / 24;
+        const int fh = 168, fill = fh * (240 + ins.levelDb10) / 240;
         p.round(x + 14, 92, 14, fh, mixColor(c.bg, c.text, levelFocused ? 20 : 12), 7);
         p.round(x + 14, 92 + fh - fill, 14, fill, d, 7);
-        char db[8]; fmt(db, sizeof db, "%d", ins.levelDb);
+        char db[12]; // design M1's "Shift + jog: 0.1 dB" - the same tenths display as the old Mixer's own dbText10
+        { const int a = ins.levelDb10 < 0 ? -ins.levelDb10 : ins.levelDb10; fmt(db, sizeof db, "%s%d.%d", ins.levelDb10 < 0 ? "-" : "", a / 10, a % 10); }
         p.text(x + 44, 92, db, F17B, c.text);
         p.text(x + 44, 112, "dB", F12, c.dim);
 

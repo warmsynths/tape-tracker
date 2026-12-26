@@ -3358,17 +3358,54 @@ int main()
 
         app.key(kMaster);
         CHECK(app.screen() == Screen::InstrumentMix, "Master opens the mixer");
-        for (int i = 0; i < 12; i++) app.jog(-1); // instrument 1 is already in focus (mixFocus starts at 0): drive its level well down
-        CHECK(hal.instrumentStore[0].levelDb == -12, "the jog actually changed the focused instrument's level");
+        for (int i = 0; i < 12; i++) app.jog(-1); // instrument 1 is already in focus (mixFocus starts at 0): drive its level well down - 0.5 dB a jog without Shift
+        CHECK(hal.instrumentStore[0].levelDb10 == -60, "the jog actually changed the focused instrument's level");
         app.key(kB2); // focus slot 2 instead
         for (int i = 0; i < 3; i++) app.jog(-1);
-        CHECK(hal.instrumentStore[1].levelDb == -3 && hal.instrumentStore[0].levelDb == -12, "B1 to B8 focus which instrument the jog changes - slot 1's level is untouched");
+        CHECK(hal.instrumentStore[1].levelDb10 == -15 && hal.instrumentStore[0].levelDb10 == -60, "B1 to B8 focus which instrument the jog changes - slot 1's level is untouched");
 
         app.key(kPlay); // Play is global transport, reachable from the mixer itself - no need to leave first
         hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
         CHECK(hal.drumHits == 1 && hal.lastDrum == seq::Kick, "the Kick still sounds with the fader pulled down");
         CHECK(hal.lastDrumVel > 0 && hal.lastDrumVel < 92, "but at a lower velocity than the plain HitStep value (92), because of the fader");
         app.key(kStop);
+    }
+    {   // Design M1's "Jog: Level. Shift + jog: 0.1 dB" - real fine precision, not just a bigger
+        // number: levelDb10 is stored in tenths, and applyLevel linearly interpolates between its
+        // two adjacent whole-dB gain values rather than snapping to the nearest one, so a 0.5 dB
+        // step actually lands strictly between the 0 dB and -1 dB velocities, not equal to either.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty
+        app.pad(0, true); app.pad(0, false); // a Hit (not Accent/Ghost) on step 1 - base velocity 92
+        app.key(kB8); // Home
+        app.key(kMaster);
+
+        app.key(kPlay);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
+        CHECK(hal.lastDrumVel == 92, "unity level (0 dB, the default) reaches the synth as the plain HitStep velocity");
+        app.key(kStop);
+
+        app.setShift(true); app.jog(-1); app.setShift(false); // 0 -> -1 (tenths): Shift's own fine step
+        CHECK(hal.instrumentStore[0].levelDb10 == -1, "Shift + jog moves by 1 tenth, not 5");
+        for (int i = 0; i < 9; i++) { app.setShift(true); app.jog(-1); app.setShift(false); } // -1 -> -10 tenths = -1.0 dB exactly
+        CHECK(hal.instrumentStore[0].levelDb10 == -10, "nine more fine steps reach exactly -1.0 dB");
+        app.key(kPlay);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
+        const int velAt1dB = hal.lastDrumVel;
+        app.key(kStop);
+        CHECK(velAt1dB == 82, "a whole -1 dB reaches the synth at the exact interpolated-table velocity");
+
+        app.setShift(true); for (int i = 0; i < 5; i++) app.jog(1); app.setShift(false); // -10 -> -5 tenths = -0.5 dB, the actual interpolated midpoint
+        CHECK(hal.instrumentStore[0].levelDb10 == -5, "back up to exactly -0.5 dB");
+        app.key(kPlay);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15));
+        const int velAtHalfDB = hal.lastDrumVel;
+        app.key(kStop);
+        CHECK(velAtHalfDB == 87, "the fractional dB produces its own real, interpolated velocity");
+        CHECK(velAtHalfDB > velAt1dB && velAtHalfDB < 92, "strictly between -1 dB and 0 dB, not equal to either - proving this is a real interpolation, not a snap to the nearest whole dB");
     }
     {   // Solo (drawn on Home and the Mixer, but never given a gesture in the design source): Copy,
         // then a key, solos that instrument - silencing every other one that isn't itself soloed,
@@ -4352,8 +4389,8 @@ int main()
         app.key(kMaster); // Mixer
         CHECK(hal.instrumentStore[0].pan == 0, "slot 1's own Mixer pan starts centred");
         app.key(kB1); // focus slot 1 (already the default, but match every other test's own explicit style)
-        app.jog(-1); // still on Level (the default field) - this must move levelDb, NOT pan
-        CHECK(hal.instrumentStore[0].levelDb == -1, "plain jog with Level focused still moves the fader by its own usual 1dB, unaffected by Pan existing now");
+        app.jog(-1); // still on Level (the default field) - this must move levelDb10, NOT pan
+        CHECK(hal.instrumentStore[0].levelDb10 == -5, "plain jog with Level focused still moves the fader by its own usual 0.5 dB, unaffected by Pan existing now");
         CHECK(hal.instrumentStore[0].pan == 0, "and did not touch pan");
 
         app.key(kRight); // focus Pan
@@ -4368,8 +4405,8 @@ int main()
         app.jog(1); // one click back off the clamp: -100 -> -95 - clearly nonzero and clearly negative for the trigger check below
 
         app.key(kLeft); // back to Level
-        app.jog(-1); // -1 (from above) -> -2
-        CHECK(hal.instrumentStore[0].levelDb == -2, "Left really did switch the jog back onto Level - if it hadn't, this would have moved Pan's own clamped -100 instead, not changed levelDb at all");
+        app.jog(-1); // -5 (from above) -> -10
+        CHECK(hal.instrumentStore[0].levelDb10 == -10, "Left really did switch the jog back onto Level - if it hadn't, this would have moved Pan's own clamped -100 instead, not changed levelDb10 at all");
         app.key(kMaster); // leave the Mixer back to Main
 
         // Slot 2 (Chord) and slot 3 (Mono): set each one's own Mixer pan directly on the bank data,
