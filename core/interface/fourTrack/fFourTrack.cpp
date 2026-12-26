@@ -57,7 +57,9 @@ static void ftMidiNote(uint8_t pitch, uint8_t velocity, bool on)
 static void functSampleRec() { functKey(ft::kSampleRec); } // resample the mix
 static void functSampleLoad() { functKey(ft::kSampleLoad); } // load samples from the card
 static void functNote() { functKey(ft::kNote); } // chords and scale notes on the pads
-static void functInstr() { functKey(ft::kInstr); } // the sound of the chord pads
+// Reports both press and release, like B1-B4 and Shift above: design H3 needs to know when Instr
+// is let go (holding it inside the Instrument Sequencer turns B1-B8 into direct instrument jumps).
+static void functInstr(uint8_t state) { if (state == buttonPress) functKey(ft::kInstr); else if (state == buttonRelease) FT->application().keyUp(ft::kInstr); } // the sound of the chord pads
 static void functFx1() { functKey(ft::kFx1); } // reverb and delay sends
 static void functFx2() { functKey(ft::kFx2); } // live filter
 static void functEncoder(int16_t value) { FT->application().jog(value); }
@@ -118,7 +120,7 @@ void cFourTrack::start(uint32_t options)
     ip->setButtonObj(interfaceButtonCopy, buttonPress, functCopy);
     ip->setButtonObj(interfaceButtonDelete, buttonPress, functDelete);
     ip->setButtonObj(interfaceButtonNote, buttonPress, functNote);
-    ip->setButtonObj(interfaceButtonInstr, buttonPress, functInstr);
+    ip->setButtonObj(interfaceButtonInstr, functInstr);
     ip->setButtonObj(interfaceButtonFx1, buttonPress, functFx1);
     ip->setButtonObj(interfaceButtonFx2, buttonPress, functFx2);
     ip->setButtonObj(interfaceButtonPattern, buttonPress, functPattern);

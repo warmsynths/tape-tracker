@@ -200,6 +200,7 @@ void App::keyUp(int k)
         hal.bank().cfg[gTrack].held[k - kB1] = false;
         refresh(true);
     }
+    if (k == kInstr && instrHeld) { instrHeld = false; refresh(true); } // design H3: letting go restores the page keys
 }
 
 //--------------------------------------------------------------------------------------------

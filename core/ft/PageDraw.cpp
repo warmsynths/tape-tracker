@@ -112,6 +112,7 @@ void App::buildPage()
         case Screen::Device: if (fwUpdating) drawFirmwareUpdate(p); else drawDevice(p); break;
         default: break;
     }
+    if (instrHeld && inInstrumentWorld()) drawInstrHeldOverlay(p); // design H3
     if (popupKind != Popup::None)
     {
         popupPage.clear();

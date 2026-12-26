@@ -256,6 +256,9 @@
     ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', r: 'Rec', R: 'Rec', ' ': 'Play', s: 'Stop', S: 'Stop' };
   window.addEventListener('keyup', (e) => {
     if (e.key === 'Shift') { setShift(false); return; }
+    // 't' (Instr) reports release too, same as Shift above: design H3's hold-to-jump needs to know
+    // when it's let go. Every other letter-mapped key below is a plain one-shot press.
+    if (e.key === 't') { release(K.Instr); return; }
     const k = KEYMAP[e.key];
     if (k) release(K[k]);
   });

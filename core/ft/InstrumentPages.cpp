@@ -3238,9 +3238,12 @@ void App::instrumentLights()
         for (int pad = 0; pad < 48; pad++)
         {
             int lv = 0;
-            const int row = seq::padToStep(pad); // left hand: rows 0 to 31 (design G4's windowing past 32 isn't built yet)
-            if (row >= 0)
+            const int padRow = seq::padToStep(pad); // left hand: whichever 32-row block songWindowStart currently shows (design G4)
+            if (padRow >= 0)
+            {
+                const int row = padRow + songWindowStart;
                 lv = row == songCursor ? 31 : (row < songRowCount ? 14 : 3);
+            }
             else if (seq::padIsRightHand(pad))
             {
                 const int patIdx = seq::rightHandRow(pad) * 4 + seq::rightHandCol(pad); // all 16 right-hand pads: patterns A01-A16
@@ -3255,5 +3258,26 @@ void App::instrumentLights()
     // Home, the machine picker, the Mixer: B1 to B8 are hardware keys on these screens, not pads -
     // nothing real for the pads themselves to show.
     for (int pad = 0; pad < 48; pad++) if (lightSent[pad] != 0) { lightSent[pad] = 0; hal.padLight(pad, 0); }
+}
+
+// Design H3: drawn over whatever screen is already showing while Instr is held, so B1-B8's
+// temporary meaning (jump to that instrument) is visible instead of silent. A thin strip, not a
+// full popup - the screen underneath stays exactly as it was, same as Home's own mute chip (H2)
+// staying light-touch over H1 rather than replacing it.
+void App::drawInstrHeldOverlay(Pen& p) const
+{
+    const Palette& c = pal;
+    p.rect(0, 0, 800, 34, c.panel);
+    p.rect(0, 33, 800, 1, c.dim);
+    p.text(10, 9, "Instr held - B1 to B8 jumps, Shift + key mutes", F12, c.dim);
+    const int w = 94;
+    for (int i = 0; i < seq::kInstruments; i++)
+    {
+        const seq::Instrument& ins = instrumentAt(i);
+        const int x = 800 - (seq::kInstruments - i) * w;
+        char label[20];
+        fmt(label, sizeof label, "%d %s", i + 1, ins.empty() ? "-" : ins.name);
+        p.textMid(x, w - 4, 11, label, F12, i == instSelected ? c.text : c.ih[i]);
+    }
 }
 } // namespace ft

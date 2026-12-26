@@ -134,6 +134,22 @@ void App::key(int k)
         popupKey(k);
         return;
     }
+    // Design H3: Instr held + B1-B8 jumps straight to that instrument's screen (or mutes it, with
+    // Shift) from anywhere already inside the Instrument Sequencer. instrHeld is only ever armed
+    // while inInstrumentWorld() (see where it's set, just below), so this never fires outside it.
+    if (instrHeld && k >= kB1 && k <= kB8)
+    {
+        const int i = k - kB1;
+        if (shift) instrumentToggleMute(i);
+        else { instSelected = i; open(Screen::InstrumentSeq); }
+        return;
+    }
+    if (k == kInstr && !shift && inInstrumentWorld())
+    {
+        instrHeld = true;
+        refresh(true);
+        return;
+    }
     if (k == kPattern && shift && current == Screen::Main && job == Job::None && session.mode() != FourTrackSession::Mode::ChoosingBars)
     {
         seqOpen(); // Shift + Pattern: the drum sequencer

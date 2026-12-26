@@ -154,6 +154,8 @@ class App
     Popup popup() const { return popupKind; }
     const Settings& settings() const { return set; }
     Settings& settingsForTest() { return set; }
+    int instSelectedForTest() const { return instSelected; } // which instrument's sequencer is open (design H3's jump target)
+    bool instrHeldForTest() const { return instrHeld; }
     int chordEventCount() const { return chordEvCount; }
     uint32_t chordEventFrame(int i) const { return chordEv[i].frame; }
     bool waiting() const { return waitingSound; }
@@ -477,6 +479,11 @@ class App
     // for Chord/Mono/Sampler, are a later increment - those machines have no VoiceCfg-like
     // per-instrument setting yet, so there is nothing real yet to build a page on.
     int seqPage = 0;        // 0 Trig, 1 the machine's second page: Sound (Drum kit) or Key (Chord/Mono synth)
+    // Design H3: holding Instr anywhere inside the Instrument Sequencer turns B1-B8 into direct
+    // jumps to that instrument's own screen (Instr + Shift + key mutes it instead). Armed only
+    // while inInstrumentWorld() is already true, so a plain Instr press elsewhere keeps its old
+    // four-track meaning (the Sound role) - this never changes what Instr does outside that world.
+    bool instrHeld = false;
     int heldStep = -1;     // the step currently held on an instrument's own sequencer, or -1
     int heldTileFocus = 0; // which of the current page's 5 tiles the jog edits while a step is held, or a range is selected
     int soundFocus = 0;    // which of the Sound page's 5 tiles the jog edits when no step is held
@@ -707,6 +714,7 @@ class App
     uint32_t patternDurationMs(int slot) const; // one loop of that bank slot's own longest-configured instrument, at its own tempo/scale - peeks the bank for any slot but the current one, which reads live data instead (the bank's own copy of it is only as fresh as the last save)
     void instrumentExportKey(int k);
     void drawInstrumentExport(class Pen& p) const;
+    void drawInstrHeldOverlay(class Pen& p) const; // design H3: the B1-B8-as-instruments strip while Instr is held
     void exportStart(); // B8 on X1
     void exportCancel(); // B8 on X2: stop and delete the half-written file
     void exportFinish(); // called by exportTick once the natural end (plus any tail) is reached

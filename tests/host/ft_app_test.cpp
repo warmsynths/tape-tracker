@@ -3115,6 +3115,47 @@ int main()
         hal.advance(app, (uint32_t)(FakeHal::kRate * 0.5));
         CHECK(hal.drumHits == hitsWhileOff, "and stops the moment it's toggled off");
     }
+    {   // Design H3: holding Instr anywhere inside the Instrument Sequencer turns B1-B8 into direct
+        // jumps to that instrument's own screen, on whatever page is already open; Instr + Shift +
+        // a key mutes instead of jumping. Outside the Instrument Sequencer, Instr keeps its old
+        // meaning (opens the Sound role) - instrHeld never arms there.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty
+        app.key(kB8); // Home
+        app.key(kB2); app.key(kB2); app.key(kB8); // slot 2: Chord synth
+        CHECK(app.screen() == Screen::InstrumentSeq && app.instSelectedForTest() == 1, "landed on slot 2's own sequencer");
+
+        app.key(kInstr); // hold, no shift: arm the jump
+        CHECK(app.instrHeldForTest(), "Instr held is armed inside the Instrument Sequencer");
+        CHECK(app.screen() == Screen::InstrumentSeq, "holding Instr alone doesn't change the screen yet");
+        app.key(kB1); // jump to slot 1 while still held
+        CHECK(app.screen() == Screen::InstrumentSeq && app.instSelectedForTest() == 0, "Instr + B1 jumped straight to slot 1's sequencer");
+
+        app.setShift(true);
+        app.key(kB2); // Instr + Shift + B2: mute slot 2 instead of jumping there
+        app.setShift(false);
+        CHECK(hal.instrumentStore[1].muted, "Instr + Shift + B2 muted slot 2");
+        CHECK(app.instSelectedForTest() == 0, "and did not jump - muting consumed the key instead");
+
+        app.keyUp(kInstr);
+        CHECK(!app.instrHeldForTest(), "letting go of Instr disarms the jump");
+        app.key(kB2); // now a plain page key again (Trig page tile focus), not a jump
+        CHECK(app.instSelectedForTest() == 0, "B2 no longer jumps once Instr is released");
+
+    }
+    {   // The same check from Main, which never entered the Instrument Sequencer at all - there is
+        // no way back out to Main from inside it yet (a known, deliberate gap of this staged
+        // rebuild - see App::key()'s own comment on the Shift + Instr binding), so this needs a
+        // fresh App rather than trying to leave the one above.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.key(kInstr); // plain Instr from Main: its old four-track meaning, not the jump overlay
+        CHECK(!app.instrHeldForTest() && app.screen() == Screen::Sound, "outside the Instrument Sequencer, Instr still opens the Sound role");
+    }
     {   // Mute is real: Shift + a key silences an instrument outright, on Home and on the Mixer,
         // and cuts anything already sounding immediately rather than waiting for its next step
         FakeHal hal;
