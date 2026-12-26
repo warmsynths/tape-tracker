@@ -1585,11 +1585,23 @@ void App::songResyncClocks()
     }
 }
 
+// Design G4: keeps the 32-pad window (songWindowStart) over whichever 32-row block contains
+// `row` - called everywhere songCursor or songActiveRow changes, so the window always follows
+// without a separate manual scroll/follow gesture (see the field comment in App.h for why this
+// architecture doesn't have the design's own jog-scrolls-the-window gesture).
+void App::songFollowRow(int row)
+{
+    if (row < 0 || row >= seq::kMaxSongRows) return;
+    const int ws = (row / 32) * 32;
+    if (ws != songWindowStart) songWindowStart = ws;
+}
+
 void App::songCueRow(int row)
 {
     if (row < 0 || row >= songRowCount) return;
     patternSwitch(songRows[row].pattern);
     songActiveRow = row;
+    songFollowRow(row);
     songRepeatsLeft = songRows[row].repeats;
     songResyncClocks();
     // A 1-repeat row's only repeat is also its last one - swap straight to its Fill (if it has one)
@@ -2423,6 +2435,7 @@ void App::songKey(int k)
             songRows[at].pattern = (uint8_t)currentPatternSlot;
             songRowCount++;
             songCursor = at;
+            songFollowRow(songCursor);
         }
         refresh(true);
         return;
@@ -2434,6 +2447,7 @@ void App::songKey(int k)
             for (int i = songCursor; i < songRowCount - 1; i++) songRows[i] = songRows[i + 1];
             songRowCount--;
             if (songCursor >= songRowCount) songCursor = songRowCount > 0 ? songRowCount - 1 : 0;
+            songFollowRow(songCursor);
         }
         refresh(true);
         return;
@@ -2444,15 +2458,17 @@ void App::songKey(int k)
     if (k == kB6) { songFocus = 3; refresh(true); return; } // Mutes
     if (k == kB7) { songFocus = 4; refresh(true); return; } // Transpose
     if (k == kB8) { songFocus = 5; refresh(true); return; } // Fill
-    if (k == kUp) { if (songCursor > 0) songCursor--; refresh(true); return; }
-    if (k == kDown) { if (songCursor < songRowCount - 1) songCursor++; refresh(true); return; }
+    if (k == kUp) { if (songCursor > 0) { songCursor--; songFollowRow(songCursor); } refresh(true); return; }
+    if (k == kDown) { if (songCursor < songRowCount - 1) { songCursor++; songFollowRow(songCursor); } refresh(true); return; }
 }
 
 void App::songPad(int pad, bool down)
 {
     if (!down) return;
-    const int row = seq::padToStep(pad);
-    if (row < 0 || row >= songRowCount) return;
+    const int padRow = seq::padToStep(pad);
+    if (padRow < 0) return;
+    const int row = padRow + songWindowStart; // design G4: the pad's own row offset by whichever 32-row block is currently windowed into view
+    if (row >= songRowCount) return;
     if (shift)
     {
         // Design G3's range select/loop: the exact same gesture the Trig page's own range select
@@ -2524,6 +2540,14 @@ void App::drawSong(Pen& p) const
     p.text(16, 9, "Song", F17B, c.text);
     if (songRowCount == 0)
         p.text(16, 42, "Empty. B1 (Insert) adds a row using the pattern you're currently on.", F12, c.text);
+    else if (songRowCount > 32)
+    {
+        // Design G4: past 32 rows, say which block the pads are currently showing - the design's
+        // own heading ("rows 33 to 64"), since there's no finer per-row scroll position to report
+        // with this architecture's block-paged window (songWindowStart).
+        char hdr[64]; fmt(hdr, sizeof hdr, "Rows %d to %d. Tap a row to cue it, Shift + a row for a loop range.", songWindowStart + 1, songWindowStart + 32);
+        p.text(16, 42, hdr, F12, c.text);
+    }
     else
         p.text(16, 42, "Tap a row to cue it, Shift + a row to set a loop range. B3-B8 pick a field for the jog.", F12, c.text);
     // Design G3's loop range (songLoopStart/End, set via Shift + a row in songPad) - drawn as a
@@ -2532,9 +2556,10 @@ void App::drawSong(Pen& p) const
     const bool haveLoopRange = songLoopStart >= 0 && songLoopEnd >= 0;
     const int loopLo = haveLoopRange ? (songLoopStart < songLoopEnd ? songLoopStart : songLoopEnd) : -1;
     const int loopHi = haveLoopRange ? (songLoopStart < songLoopEnd ? songLoopEnd : songLoopStart) : -1;
-    for (int row = 0; row < seq::kMaxSongRows; row++)
+    for (int pad = 0; pad < 32; pad++)
     {
-        const int col = row & 7, r = row >> 3, x = stepX(col), y = kStepY0 + r * (kStepH + 6);
+        const int row = pad + songWindowStart; // design G4: the pad's own row, offset by the windowed block
+        const int col = pad & 7, r = pad >> 3, x = stepX(col), y = kStepY0 + r * (kStepH + 6);
         const bool has = row < songRowCount;
         const bool cur = row == songCursor && songRowCount > 0;
         p.round(x, y, kStepW, kStepH, cur ? c.text : (has ? mixColor(c.bg, c.text, 16) : c.panel), 12);

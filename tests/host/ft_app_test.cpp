@@ -4085,6 +4085,38 @@ int main()
         std::printf("Instrument Seq, Sampler, Sample page: %d bytes\n", bytes());
         CHECK(bytes() < 8172, "the Sampler Sample page is under the display chip's limit too");
     }
+    {   // Song's windowing past 32 rows (design G4): the 32 pads become a window onto up to 64
+        // rows, following whichever row actually matters (the cursor here) so a pad always means
+        // "the row under it right now," never a stale row from a window that didn't move.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty
+        app.pad(0, true); app.pad(0, false); // pattern index 0: Kick on step 1
+        app.key(kB8); // Home
+
+        app.key(kPattern);
+        app.pad(1, true); app.pad(1, false); // pattern index 1
+        app.key(kB8); app.key(kB1);
+        app.pad(seq::stepToPad(4), true); app.pad(seq::stepToPad(4), false); // Kick on step 5
+        app.key(kB8); app.key(kPattern);
+        app.pad(0, true); app.pad(0, false); // back to pattern index 0
+        app.key(kB8); // Home
+
+        app.key(kFile); // Song
+        for (int i = 0; i < 33; i++) app.key(kB1); // Insert 33 rows - row 0, then 32 more after it, cursor ends on row 32 (the 33rd)
+        app.key(kB3); app.jog(1); // row 32 (the cursor): pattern index 0 -> pattern index 1
+
+        app.pad(0, true); app.pad(0, false); // tap the first pad of whatever window is currently showing
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][4].strength() != seq::Rest, "the window followed the cursor to row 32's own block - pad 0 cued row 32's own pattern (Kick on step 5), not row 0's");
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() == seq::Rest, "row 0's own pattern was not what pad 0 cued here");
+
+        for (int i = 0; i < 32; i++) app.key(kUp); // back up to row 0
+        app.pad(0, true); app.pad(0, false); // tap the first pad again, now that the window should have followed back
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() != seq::Rest, "the window followed the cursor back to row 0's own block - pad 0 now cues row 0's own pattern again");
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][4].strength() == seq::Rest, "and not row 32's, now that the window has moved on from it");
+    }
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }

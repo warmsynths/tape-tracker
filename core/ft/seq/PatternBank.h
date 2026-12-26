@@ -41,9 +41,10 @@ struct BankPattern
 
 // The song arranger (design G1): a row just points at a pattern bank slot and says how many times
 // to repeat it - tiny on purpose, since the actual content lives in the pattern it points to.
-// Capped at 32 for this first pass (design G4's windowing for a longer song isn't built yet) -
-// 32 rows is 64 bytes total, nowhere near a memory concern the way BankPattern itself is.
-constexpr int kMaxSongRows = 32;
+// 64 rows (design G4's own "a long song: rows 33 to 64"), shown through a 32-pad window that
+// pages between the first half (0-31) and the second (32-63) - see songWindowStart in App.h. The
+// whole array is a few hundred bytes, nowhere near a memory concern the way BankPattern itself is.
+constexpr int kMaxSongRows = 64;
 // A row's own Label (design G2) - a quick section type rather than free text for every row, since
 // typing a name for each one would be slow to use live; index kRowLabelCount - 1 is "Custom",
 // which reads `customLabel` instead. The 7 presets are a reasonable, revisable guess at the most

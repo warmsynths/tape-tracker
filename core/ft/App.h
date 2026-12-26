@@ -595,9 +595,7 @@ class App
     // and loops back to the first row at the end rather than stopping. Reached with File from
     // anywhere in the Instrument Sequencer (the physical Song key is already spent one level up,
     // same situation as Instr - see the note where File is bound in App::key()).
-    // What's NOT built this pass, honestly: a tempo ramp into the next row. (G4's windowing past 32
-    // rows was never actually a gap - kMaxSongRows is 32, the same as the pad grid showing it, so
-    // every row the song can ever have already fits on screen at once; there's nothing to window.)
+    // What's NOT built this pass, honestly: a tempo ramp into the next row.
     // "How long is a row" (the thing that was blocking auto-advance, since a row's instruments can
     // already have different lengths from each other via N2's polymeter): a row lasts as long as
     // its own longest-configured instrument's pattern, repeated Repeats times - every shorter
@@ -606,6 +604,15 @@ class App
     seq::SongRow songRows[seq::kMaxSongRows];
     uint8_t songRowCount = 0;
     int songCursor = 0; // which row Up/Down/Insert/Delete and a pattern-pad tap act on
+    // Design G4: past 32 rows, the 32 pads become a window onto a longer song - songWindowStart is
+    // the first row currently showing (always 0 or 32, a block the size of the pad grid itself,
+    // not the design's own finer 8-row scroll, since that assumes a free "jog with nothing held"
+    // gesture this B-key architecture doesn't have). songFollowRow keeps whichever row actually
+    // matters (the cursor; the active row too, while playing) inside the visible block, called
+    // from every place that moves either one, so the window always follows without a separate
+    // manual scroll/follow gesture to operate.
+    int songWindowStart = 0;
+    void songFollowRow(int row);
     int songFocus = 0; // which of the cursor row's own fields the jog edits: 0 Pattern (B3), 1 Repeats (B4), 2 Label (B5), 3 Mutes (B6), 4 Transpose (B7), 5 Fill (B8)
     // Which row is actually "live" right now - instrumentAdvanceOne reads this row's own Mutes.
     // Set when a row's pattern is genuinely cued (songPad's tap, Play cueing row 0, or auto-advance
