@@ -569,11 +569,13 @@ class App
     void patternBankKey(int k);
     void patternBankPad(int pad, bool down);
     void drawPatternBank(class Pen& p) const;
-    // Holding a slot (design N2) opens its settings: B1 Name, B3 Lengths, B5 Scale, B6 Transpose
-    // are real. Fill pattern and In song, N2's remaining two, need a Fill-trigger mechanism and the
-    // Song screen's own row data respectively - still not built this pass. Same hold/tap mechanism
-    // as instrumentSeqPad/instrumentSeqHoldTick, kept separate since this is a different screen with
-    // its own slots, not steps.
+    // Holding a slot (design N2) opens its settings: B1 Name, B3 Lengths, B5 Scale, B6 Transpose,
+    // B7 In song (read-only - which Song rows use this slot, from Song's own row data) are real.
+    // Fill pattern, N2's one remaining setting, is a different idea from Song's own row-level
+    // fill-on-last-bar (G2) - it needs a live fill-trigger mechanism this pattern bank doesn't have
+    // at all, and still isn't built. Same hold/tap mechanism as instrumentSeqPad/
+    // instrumentSeqHoldTick, kept separate since this is a different screen with its own slots,
+    // not steps.
     int patternHeldSlot = -1;
     int pendingHoldPatternPad = -1;
     uint32_t pendingHoldPatternAt = 0;
@@ -587,6 +589,17 @@ class App
     void patternLengthsJog(int dir); // toggles the focused instrument's bars between 1 and 2
     void patternScaleJog(int dir); // cycles the held slot's own step size: design N2's "Scale"
     void patternTransposeJog(int dir); // design N2's "Transpose" (B6): the held slot's own semitone shift
+    // Design N4's "Arranging live - Rec in Pattern view": Rec, pressed on this screen (not
+    // holding a slot), starts recording every pattern you cue as a growing set of Song rows -
+    // each tap becomes the next row, its own Repeats counted from how many full loops you stayed
+    // on it before cueing the next one. Writes directly into songRows/songRowCount (below) -
+    // this is a second way to build that same data, not a separate store of its own.
+    bool patRecActive = false;
+    int patRecGoverningSlot = -1; // recomputed each time a new row starts - see currentGoverningSlot()
+    void patRecToggle(); // the Rec key, on this screen, not holding a slot
+    void patRecCloseRow(); // floors the row being built at Repeats 1 if no full loop of it ever completed
+    void patRecAppendRow(int pattern); // closes out the row being built and starts a new one for `pattern`
+    int currentGoverningSlot() const; // pure: the longest-configured instrument among all 8 right now - songResyncClocks' own search, without its clock-restart side effect, since this is read outside any Song-driven playback
     // ---- Song (InstrumentPages.cpp, design G1/G2): the Pattern bank is one undifferentiated pool
     // of 32 slots; Song is the separate section where you pick slots from that pool one at a time
     // (Insert) and arrange them in order (a real row list: pattern, repeats, a quick Label, and

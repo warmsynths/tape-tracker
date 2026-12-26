@@ -1571,17 +1571,30 @@ void App::instrumentStopAll()
 // is "governing" (the longest), since the newly-loaded pattern's own instrument lengths can differ
 // from whatever was playing before it (N2's polymeter) - a row's Fill pattern is a real, separately
 // authored pattern, so there's no guarantee it shares the row's own pattern's lengths.
-void App::songResyncClocks()
+// Pure: which of the 8 slots is configured and has the longest loop, right now - the same search
+// songResyncClocks does, factored out so design N4's live pattern-cue recorder (patternBankKey's
+// own Rec handling) can read it without that function's own clock-restart side effect, since N4
+// isn't driven by Song's own row-cueing machinery at all.
+int App::currentGoverningSlot() const
 {
-    songGoverningSlot = -1;
-    int maxSteps = -1;
+    int best = -1, maxSteps = -1;
     for (int i = 0; i < seq::kInstruments; i++)
     {
         const seq::Instrument& ins = instrumentAt(i);
         if (ins.machine == seq::Machine::Empty) continue;
-        if (instAllPlaying) instrumentStartClock(i); // already playing: restart cleanly at step 0 instead of continuing mid-pattern from wherever things left off
         const int steps = instrumentSteps(ins);
-        if (steps > maxSteps) { maxSteps = steps; songGoverningSlot = i; }
+        if (steps > maxSteps) { maxSteps = steps; best = i; }
+    }
+    return best;
+}
+
+void App::songResyncClocks()
+{
+    songGoverningSlot = currentGoverningSlot();
+    for (int i = 0; i < seq::kInstruments; i++)
+    {
+        if (instrumentAt(i).machine == seq::Machine::Empty) continue;
+        if (instAllPlaying) instrumentStartClock(i); // already playing: restart cleanly at step 0 instead of continuing mid-pattern from wherever things left off
     }
 }
 
@@ -1751,6 +1764,17 @@ void App::instrumentAdvanceOne(int slot)
     // block above (not before) so a tick that just reset the ramp (a fresh final repeat starting,
     // via songEnterFinalRepeat) counts from that reset's own 0, not one step ahead of it.
     if (songPlaying && songRamping && slot == songGoverningSlot) songRampStepsDone++;
+    // Design N4: one more full loop of the pattern being live-recorded just completed - count it
+    // against the row currently being built. Independent of songPlaying (N4 isn't Song's own
+    // playback - it's plain Play, started directly by patRecToggle), so this has to use its own
+    // patRecGoverningSlot rather than songGoverningSlot, which the Song screen's row data doesn't
+    // own anything about here. completedLoop, not just "this slot ticked" - this counts loops, not
+    // steps (the ramp-steps-done increment just above is the one that wants every step).
+    if (patRecActive && slot == patRecGoverningSlot && completedLoop && songRowCount > 0)
+    {
+        uint8_t& rep = songRows[songRowCount - 1].repeats;
+        if (rep < 255) rep++;
+    }
     if (st.muteQueuedTo >= 0 && st.lastStep % 16 == 0)
     {
         // A mute or unmute queued for "the next bar" (design H2) applies right as a new one starts,
@@ -2116,6 +2140,9 @@ void App::patternBankKey(int k)
     // same note on instrumentHomeKey about why Play is a real toggle and kStop a harmless synonym.
     if (k == kPlay) { if (instAllPlaying) instrumentStopAll(); else instrumentPlayAll(); refresh(true); return; }
     if (k == kStop) { instrumentStopAll(); refresh(true); return; }
+    // Design N4: Rec, on the plain pattern grid (not holding a slot's own settings), starts or
+    // stops recording every pattern cued from here as a growing set of Song rows.
+    if (k == kRec && patternHeldSlot < 0) { patRecToggle(); return; }
     if (patternHeldSlot >= 0)
     {
         // Holding a slot (design N2): B1 Name and B3 Lengths are the two of its eight settings
@@ -2288,7 +2315,47 @@ void App::patternBankPad(int pad, bool down)
     patternSwitch(slot);
     songActiveRow = -1; // picking a pattern directly here means you're not following a song row anymore
     songPlaying = false; // ...and the song shouldn't keep auto-advancing out from under a manual choice either
+    if (patRecActive) patRecAppendRow(slot); // design N4: every cue while recording becomes the next row, even a repeat of the same pattern as before - this is a literal record of what was played
     refresh(true);
+}
+
+// Design N4's "Arranging live - Rec in Pattern view": Rec on the plain pattern grid. Starting
+// also starts playback if nothing is playing yet - there is no beat to record cues against
+// otherwise - and begins the first row from whatever pattern is already current. Stopping only
+// stops the recording itself; playback keeps running, same as a record-arm toggle never implying
+// a transport stop.
+void App::patRecToggle()
+{
+    if (patRecActive)
+    {
+        patRecCloseRow(); // floor the row being built at Repeats >= 1 before letting go of it
+        patRecActive = false;
+        refresh(true);
+        return;
+    }
+    if (!instAllPlaying) instrumentPlayAll();
+    patRecActive = true;
+    patRecAppendRow(currentPatternSlot);
+}
+
+// Ends whatever row is currently being built: a row that never saw one full loop complete still
+// gets Repeats 1 (it was cued and presumably meant to play at least once), rather than being left
+// at a meaningless 0 that songCueRow/instrumentAdvanceOne were never designed to handle.
+void App::patRecCloseRow()
+{
+    if (songRowCount > 0 && songRows[songRowCount - 1].repeats == 0) songRows[songRowCount - 1].repeats = 1;
+}
+
+void App::patRecAppendRow(int pattern)
+{
+    patRecCloseRow();
+    if (songRowCount >= seq::kMaxSongRows) return; // full - the cue still switched the pattern (patternSwitch already ran), it just isn't recorded as a new row
+    songRows[songRowCount] = seq::SongRow();
+    songRows[songRowCount].pattern = (uint8_t)pattern;
+    songRows[songRowCount].repeats = 0; // design N4: counted up live as full loops complete (instrumentAdvanceOne's own patRecActive check), floored to 1 by patRecCloseRow if none ever do
+    songRowCount++;
+    songFollowRow(songRowCount - 1); // design G4: keep the window on the row actually being built
+    patRecGoverningSlot = currentGoverningSlot();
 }
 
 // Called every App::tick(): promotes a slot pad that's been down past the hold threshold into a
@@ -2423,14 +2490,36 @@ void App::drawPatternBank(Pen& p) const
         p.buttons(labels, (uint8_t)(1 << (patternHeldFocus == 1 ? 4 : (patternHeldFocus == 2 ? 5 : (patternHeldFocus == 3 ? 6 : 2)))));
         return;
     }
-    char hint1[80];
+    if (patRecActive)
     {
-        const seq::BankPattern* cur = hal.patternBank(currentPatternSlot);
-        if (cur != nullptr && cur->name[0]) fmt(hint1, sizeof hint1, "Pattern %d, \"%s\", is current. Press a pad to switch.", currentPatternSlot + 1, cur->name);
-        else fmt(hint1, sizeof hint1, "Pattern %d is current. Press a pad to switch to it.", currentPatternSlot + 1);
+        // Design N4: "the growing edge and the chip are the only red" - a small red dot plus
+        // REC, and a strip of the rows built so far (the last 16, to keep this screen's own
+        // byte budget bounded regardless of how long a song grows), the newest one in red.
+        p.dot(20, 306, 10, c.rec);
+        p.text(34, 300, "REC - recording the song", F14B, c.rec);
+        const int shown = songRowCount < 16 ? songRowCount : 16;
+        const int firstShown = songRowCount - shown;
+        for (int i = 0; i < shown; i++)
+        {
+            const int row = firstShown + i;
+            const bool newest = row == songRowCount - 1;
+            p.round(20 + i * 20, 326, 16, 16, newest ? c.rec : mixColor(c.bg, c.text, 16), 4);
+        }
+        char hint1[80]; fmt(hint1, sizeof hint1, "%d row%s so far. Tap a pad to cue the next one.", songRowCount, songRowCount == 1 ? "" : "s");
+        p.text(16, 396, hint1, F14B, c.text);
+        p.text(16, 418, "Rec again to stop recording - playback keeps going either way.", F12, c.dim);
     }
-    p.text(16, 396, hint1, F14B, c.text);
-    p.text(16, 418, "B8 goes back to the instruments. Copy: copy this pattern to another slot. Hold a slot: name, lengths.", F12, c.dim);
+    else
+    {
+        char hint1[80];
+        {
+            const seq::BankPattern* cur = hal.patternBank(currentPatternSlot);
+            if (cur != nullptr && cur->name[0]) fmt(hint1, sizeof hint1, "Pattern %d, \"%s\", is current. Press a pad to switch.", currentPatternSlot + 1, cur->name);
+            else fmt(hint1, sizeof hint1, "Pattern %d is current. Press a pad to switch to it.", currentPatternSlot + 1);
+        }
+        p.text(16, 396, hint1, F14B, c.text);
+        p.text(16, 418, "B8 goes back to the instruments. Copy: copy this pattern to another slot. Hold a slot: name, lengths. Rec: record the song live.", F12, c.dim);
+    }
     const char* labels[8] = { "", "", "", "", "", "", "", "Home" };
     p.buttons(labels);
 }

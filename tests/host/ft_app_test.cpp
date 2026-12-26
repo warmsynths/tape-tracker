@@ -4300,6 +4300,74 @@ int main()
         CHECK(hal.lastDrumHadOpt && hal.lastDrumOpt.sendReverb > 0.49f && hal.lastDrumOpt.sendReverb < 0.51f, "the Mixer's Reverb send (50) reached the real trigger as 0.5");
         CHECK(hal.lastDrumOpt.sendDelay > 0.19f && hal.lastDrumOpt.sendDelay < 0.21f, "and Delay send (20) as 0.2, independently");
     }
+    {   // Design N4's "arranging live - Rec in Pattern view": Rec, on the plain pattern grid,
+        // records every pattern cued from there as a growing set of Song rows, each one's own
+        // Repeats counted from how many full loops it actually played. Checked entirely through
+        // later playback (the Song screen's own, already-proven row-advance), not by reading the
+        // recorded rows directly - there's no public way to do that, by design, same as every
+        // other Song test in this file.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty
+        app.pad(0, true); app.pad(0, false); // pattern index 0: Kick on step 1
+        app.key(kB8); // Home
+
+        app.key(kPattern);
+        app.pad(1, true); app.pad(1, false); // pattern index 1
+        app.key(kB8); app.key(kB1);
+        app.pad(seq::stepToPad(4), true); app.pad(seq::stepToPad(4), false); // pattern index 1: Kick on step 5
+        app.key(kB8); app.key(kPattern);
+        app.pad(0, true); app.pad(0, false); // back to pattern index 0
+        app.key(kB8); // Home
+
+        app.key(kPattern); // Pattern bank, plain grid - pattern index 0 current
+        CHECK(app.screen() == Screen::PatternBank, "Pattern opens the bank");
+
+        auto advanceMs = [&](uint32_t ms) { hal.advance(app, ms * 128u / 3u); };
+        app.key(kRec); // starts recording AND starts playback - there's nothing to record against otherwise
+        advanceMs(4250); // pattern index 0's own first loop (its wrap is detected at 4125ms, same quirk as every other timing test in this file)
+        advanceMs(4250); // its second loop - row 0 (once built) should end up with Repeats 2
+
+        app.pad(seq::stepToPad(1), true); app.pad(seq::stepToPad(1), false); // cue pattern index 1 - closes row 0 at whatever it actually counted, starts row 1
+        advanceMs(2000); // comfortably short of pattern index 1's own 4125ms wrap - row 1 must NOT get a real completed loop
+        app.key(kRec); // stop recording - row 1 should be floored to Repeats 1, since it never saw one
+
+        const int hitsAtRecStop = hal.drumHits;
+        advanceMs(4250); // a full loop - pattern index 1's only Kick (step 5) is guaranteed to be reached at least once in this span, wherever lastStep happened to be when it was cued (switching patterns mid-performance doesn't reset the step position)
+        CHECK(hal.drumHits > hitsAtRecStop, "stopping the recording did not stop playback - it kept ticking right through this");
+        app.key(kStop);
+
+        app.key(kFile); // Song - row 0: pattern 0 x2, row 1: pattern 1 x1, built live by the recording above
+        app.key(kPlay); // cues row 0 fresh
+        advanceMs(4250); // one loop of row 0's pattern - with Repeats really 2, this alone must not be enough to move on
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() != seq::Rest, "still row 0 (pattern index 0's own Kick on step 1) after only one loop - Repeats 2 means one loop isn't enough");
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][4].strength() == seq::Rest, "row 1 (pattern index 1) hasn't started yet");
+        advanceMs(4250); // the second loop - NOW row 0's two repeats are used up
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][4].strength() != seq::Rest, "row 0's real Repeats (2, counted live by the recording) are used up - now on row 1 (pattern index 1's own Kick on step 5)");
+        advanceMs(4250); // row 1's own one loop - if its Repeats is really floored to 1 (not left at 0, and not something higher), exactly one loop should be enough to move on
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() != seq::Rest, "row 1's Repeats really is 1 (floored, since it never completed a loop while being recorded) - one loop was enough to wrap back to row 0 (there is no row 2)");
+        app.key(kStop);
+
+        app.key(kFile); // Home (leaving Song)
+        app.key(kPattern); // back to the Pattern bank to check its own recording display
+        app.key(kRec); // a fresh, short recording just to exercise the screen's own REC display with a nonzero row count
+        advanceMs(200);
+        NullGfx gfx;
+        app.setMeasure(&gfx);
+        auto bytes = [&]()
+        {
+            int total = 0;
+            for (int layer = 0; layer < 6; layer++)
+                if (app.layerVisible(layer))
+                    for (int st = 0; st < app.stagesOf(layer); st++) { Canvas c; c.setMeasure(&gfx); app.draw(layer, st, c); total += c.estimatedBytes(); }
+            return total;
+        };
+        std::printf("Pattern bank, recording (design N4): %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "the recording display is under the display chip's limit too");
+        app.key(kRec);
+    }
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }
