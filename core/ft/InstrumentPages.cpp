@@ -367,10 +367,11 @@ void App::drawInstrumentHome(Pen& p) const
         p.round(x, 44, 92, 342, ins.muted ? c.panel : l, 16);
         if (instPlay[i].muteQueuedTo >= 0)
         {
-            // A mute or unmute waiting for the next bar (design H2): a deep outline, and what it's
-            // waiting to become - distinct from the plain Muted/unmuted look so it reads as pending.
+            // A mute or unmute waiting for the next bar (design H2): a deep outline in the
+            // instrument's OWN hue (design: "if (cue) B(x, 44, 92, 342, d, 2, 16)"), not flat ink -
+            // distinct from the plain Muted/unmuted look so it reads as pending.
             // Two short lines, not one long one - the column is only 92px wide.
-            p.ring(x, 44, 92, 342, c.text);
+            p.ring(x, 44, 92, 342, d);
             p.text(x + 10, 322, instPlay[i].muteQueuedTo ? "Mute" : "Unmute", F12, c.text);
             p.text(x + 10, 338, "next bar", F12, c.text);
         }
@@ -528,7 +529,8 @@ void App::drawInstrumentPick(Pen& p) const
 {
     const Palette& c = pal;
     char title[48]; fmt(title, sizeof title, "Instrument %d is empty. What should it be?", instSelected + 1);
-    p.text(16, 9, "Choose a machine", F17B, c.text);
+    char hdr[32]; fmt(hdr, sizeof hdr, "%d - Choose a machine", instSelected + 1); // design I1: "8 . Choose a machine"
+    p.text(16, 9, hdr, F17B, c.text);
     p.text(16, 46, title, F17B, c.text);
     p.text(16, 70, "The machine decides its sound pages and what the pads play in Play mode.", F14, c.dim);
 
@@ -680,8 +682,8 @@ void App::drawInstrumentLibrary(Pen& p) const
     p.round(240, 70, 300, 232, c.panel, 16);
     p.text(256, 86, "Amen, Brother", F17B, c.text);
     p.text(256, 108, "The Winstons - 1969", F14, c.dim);
-    p.text(256, 136, "136 BPM, plays at 115", F14B, c.text);
-    p.text(256, 156, "Swung - 2 bars, 32 steps", F12, c.dim);
+    p.text(256, 136, "136 BPM - plays at 115", F14B, c.text);
+    p.text(256, 156, "Swung 58% - 2 bars, 32 steps", F12, c.dim); // design I2: the beat's own authored swing, not the instrument's current one
     p.text(256, 186, "Kick on 1 and the and-of-3,", F14, c.text);
     p.text(256, 204, "ghost snares around 2 and 4.", F14, c.text);
     p.text(256, 232, libHearing ? "Hearing it now" : "Hear to preview it", F12, libHearing ? c.text : c.dim);
