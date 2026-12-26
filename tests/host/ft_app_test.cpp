@@ -2751,14 +2751,14 @@ int main()
         app.key(kB1); app.key(kB2); app.key(kB8); // slot 1: Chord synth
         CHECK(hal.instrumentStore[0].key == 0 && hal.instrumentStore[0].scale == 0, "a fresh instrument starts at C major, same as always");
 
-        app.key(kRight); // Trig -> Key
+        app.key(kRight); app.key(kRight); // Trig -> Voicing -> Key (design A10 keeps Harmony/Key last)
         app.jog(1); app.jog(1); // Key (tile 0, the default focus): C -> D
         app.key(kB2); app.jog(1); // Scale (tile 1): Major -> Minor
         CHECK(hal.instrumentStore[0].key == 2, "the jog actually moves the Key");
         CHECK(hal.instrumentStore[0].scale == 1, "and independently the Scale");
         CHECK(hal.instrumentStore[0].chords[0].tones[1] == 3, "changing Scale rebuilds the chord table - chord I's third is now minor (3 semitones), not major (4)");
 
-        app.key(kLeft); // Key -> Trig
+        app.key(kRight); // Key -> Trig (the 3-page cycle wraps straight back round)
         app.pad(0, true); app.pad(0, false); // a quick tap on Trig: still places chord I, as always
         CHECK(hal.instrumentStore[0].lane.part[seq::Main].steps[0].strength() == seq::HitStep, "back on Trig, a tap means what it always did - the page really switched back");
     }
@@ -2772,7 +2772,7 @@ int main()
         const seq::ChordDef& i = hal.instrumentStore[0].chords[0];
         CHECK(i.count == 4 && i.tones[0] == 0 && i.tones[1] == 4 && i.tones[2] == 7 && i.tones[3] == 11, "Close (the default): a plain stacked seventh, root to top");
 
-        app.key(kRight); app.key(kRight); // Trig -> Key -> Voicing
+        app.key(kRight); // Trig -> Voicing (design A10: Voicing sits right after Trig)
         app.jog(1); // Close -> Open
         CHECK(i.tones[0] == 0 && i.tones[1] == 7 && i.tones[2] == 11 && i.tones[3] == 16, "Open: the third (4) moves up an octave (16) and the chord re-sorts around it");
 
@@ -2782,7 +2782,7 @@ int main()
         app.jog(1); // Drop2 -> Close, wrapping
         CHECK(i.tones[0] == 0 && i.tones[1] == 4 && i.tones[2] == 7 && i.tones[3] == 11, "cycling past Drop2 wraps back to Close");
 
-        app.key(kRight); // Voicing -> Trig
+        app.key(kLeft); // Voicing -> Trig
         app.pad(0, true); app.pad(0, false); // a quick tap on Trig: still works, unaffected by Voicing
         CHECK(hal.instrumentStore[0].lane.part[seq::Main].steps[0].strength() == seq::HitStep, "Trig still works after cycling through every page");
     }
@@ -2793,7 +2793,7 @@ int main()
         app.enter();
         app.setShift(true); app.key(kInstr); app.setShift(false);
         app.key(kB1); app.key(kB2); app.key(kB8); // slot 1: Chord synth, key D (so Follow has something real to borrow)
-        app.key(kRight); app.jog(1); app.jog(1); app.key(kLeft); // Key -> D, back to Trig
+        app.key(kRight); app.key(kRight); app.jog(1); app.jog(1); app.key(kRight); // Trig -> Voicing -> Key -> D, back to Trig (wraps)
         app.key(kB8); // back to Home
 
         app.key(kB2); app.key(kB3); app.key(kB8); // slot 2: Mono synth
@@ -2984,13 +2984,13 @@ int main()
         app.key(kB8); // leaving clears the selection
         app.key(kB2); // slot 2 again (already Chord synth - B2 alone reopens it directly, Trig page)
 
-        app.key(kRight);
-        std::printf("Instrument Seq, Chord synth, Key page: %d bytes\n", bytes());
-        CHECK(bytes() < 8172, "Chord synth's Key page is under the display chip's limit");
-        app.key(kRight);
+        app.key(kRight); // design A10: Voicing sits right after Trig now
         std::printf("Instrument Seq, Chord synth, Voicing page: %d bytes\n", bytes());
         CHECK(bytes() < 8172, "Chord synth's Voicing page is under the display chip's limit");
-        app.key(kRight); // back to Trig
+        app.key(kRight); // and Key/Harmony is kept last
+        std::printf("Instrument Seq, Chord synth, Key page: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "Chord synth's Key page is under the display chip's limit");
+        app.key(kRight); // back to Trig (the 3-page cycle wraps)
         app.key(kB8);
 
         app.key(kB3); app.key(kB3); app.key(kB8); // slot 3: Mono synth
