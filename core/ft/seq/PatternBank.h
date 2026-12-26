@@ -35,6 +35,12 @@ struct BankPattern
     uint8_t swing = 50;
     uint8_t scaleIdx = 1; // design N2's "Scale": step size - see seq::Pattern::scaleIdx's own comment
     int8_t transpose = 0; // design N2's "Transpose" (B6) - see seq::LanePattern::transpose's own comment
+    // design N2's "which pattern plays on fills" (B4) - a bank slot (0-31), or 255 for none. This
+    // is a per-PATTERN default, distinct from a Song row's own fillPattern (design G2's B8): it's
+    // read once, as the starting value, whenever a new row pointing at this pattern is created
+    // (Song's own Insert and the live Rec-in-Pattern-view arranger both read it) - after that, a
+    // row's own fill can be changed independently without touching this default.
+    uint8_t fillPattern = 255;
     bool used = false; // false: nothing has ever been saved into this slot
     BankTrack track[kInstruments];
 };

@@ -3042,6 +3042,9 @@ int main()
         app.key(kB7); // In song focus
         std::printf("Pattern bank, slot held - In song: %d bytes\n", bytes());
         CHECK(bytes() < 8172, "the held-slot In song panel is under the display chip's limit too");
+        app.key(kB4); // Fill focus
+        std::printf("Pattern bank, slot held - Fill: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "the held-slot Fill panel is under the display chip's limit too");
         app.pad(0, false);
 
         app.key(kPattern); // back to Home (Pattern from the bank itself leaves to Main - go via Home instead)
@@ -3049,6 +3052,47 @@ int main()
         app.key(kMaster);
         std::printf("Mixer, all 8 populated: %d bytes\n", bytes());
         CHECK(bytes() < 8172, "the mixer screen with all 8 slots filled is under the display chip's limit too");
+    }
+    {   // Design N2's Fill (B4): a pattern's own default fill, read as the starting value whenever
+        // a new Song row is created to point at it - by Insert (songKey). Verified behaviourally,
+        // the same way the existing row-level Fill test below does (songRows is private, with no
+        // test access) - a freshly-inserted row's default Repeats is 1, and a Repeats == 1 row
+        // plays its Fill from the very first bar, so if the row's own fillPattern was never
+        // explicitly touched yet still shows the Fill pattern's steps, the default really worked.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty
+        app.pad(0, true); app.pad(0, false); // pattern index 0 (current): Kick on step 1
+        app.key(kB8); // Home
+
+        app.key(kPattern); // Pattern bank
+        CHECK(hal.patternBankStore[0].fillPattern == 255, "a fresh pattern has no fill set");
+        app.pad(1, true); app.pad(1, false); // pattern index 1 (will be the Fill): Kick on step 5
+        app.key(kB8); app.key(kB1);
+        app.pad(seq::stepToPad(4), true); app.pad(seq::stepToPad(4), false);
+        app.key(kB8); app.key(kPattern);
+        app.pad(0, true); app.pad(0, false); // back to pattern index 0 (current)
+        app.key(kB8); // Home
+
+        app.key(kPattern); // Pattern bank
+        app.pad(0, true); hal.advance(app, (uint32_t)(FakeHal::kRate * 0.35)); // hold slot 0 (current pattern)
+        app.key(kB4); app.jog(1); // Fill focus: Off -> pattern index 1 (0 is skipped - can't fill with itself)
+        CHECK(hal.patternBankStore[0].fillPattern == 1, "the jog sets this pattern's own default Fill to pattern 2");
+        app.pad(0, false);
+        app.key(kB8); // Home (kPattern from the bank itself, with nothing held, leaves all the way to Main instead)
+
+        app.key(kFile); // Song, directly (design G1's "File opens this, always")
+        CHECK(app.screen() == Screen::Song, "File opens Song");
+        app.key(kB1); // Insert: a new row pointing at the current pattern (index 0), default Repeats 1 - never touched B8/jog on this row at all
+
+        auto advanceMs = [&](uint32_t ms) { hal.advance(app, ms * 128u / 3u); };
+        app.key(kPlay);
+        advanceMs(130);
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][4].strength() != seq::Rest, "a Repeats-1 row plays its Fill from the start - proving the row's own fillPattern really defaulted to pattern 2, not off");
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() == seq::Rest, "not pattern 0's own Kick - this really is the Fill pattern loaded, not a coincidence");
+        app.key(kStop);
     }
     {   // Design A5: "Ghost notes are a faded fill" - a step's own strength (Rest/Ghost/Hit/Accent,
         // already real and editable from the held-step Trig page) should actually show on the grid

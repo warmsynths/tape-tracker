@@ -605,11 +605,12 @@ class App
     int pendingExitSlot = -1;
     uint32_t pendingExitSlotAt = 0;
     int patternLengthsInst = 0; // which of the 8 instruments Up/Down has focused in the Lengths editor
-    int patternHeldFocus = 0; // which of the held slot's own tiles the jog edits: 0 Lengths (B3), 1 Scale (B5), 2 Transpose (B6)
+    int patternHeldFocus = 0; // which of the held slot's own tiles the jog edits: 0 Lengths (B3), 1 Scale (B5), 2 Transpose (B6), 3 In song (B7), 4 Fill (B4)
     void patternBankHoldTick();
     void patternLengthsJog(int dir); // toggles the focused instrument's bars between 1 and 2
     void patternScaleJog(int dir); // cycles the held slot's own step size: design N2's "Scale"
     void patternTransposeJog(int dir); // design N2's "Transpose" (B6): the held slot's own semitone shift
+    void patternFillJog(int dir); // design N2's "Fill" (B4): the held slot's own default fillPattern
     // Design N4's "Arranging live - Rec in Pattern view": Rec, pressed on this screen (not
     // holding a slot), starts recording every pattern you cue as a growing set of Song rows -
     // each tap becomes the next row, its own Repeats counted from how many full loops you stayed

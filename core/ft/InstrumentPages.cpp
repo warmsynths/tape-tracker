@@ -2173,6 +2173,7 @@ void App::patternBankKey(int k)
             return;
         }
         if (k == kB3) { patternHeldFocus = 0; refresh(true); return; }
+        if (k == kB4) { patternHeldFocus = 4; refresh(true); return; } // design N2's Fill
         if (k == kB5) { patternHeldFocus = 1; refresh(true); return; }
         if (k == kB6) { patternHeldFocus = 2; refresh(true); return; }
         if (k == kB7) { patternHeldFocus = 3; refresh(true); return; } // design N2's "In song" (B8 there, but B8 is every screen's own "leave" here - see the note where Transpose picked B6 for the same reason)
@@ -2279,6 +2280,35 @@ void App::patternTransposeJog(int dir)
     refresh(true);
 }
 
+// A pattern's own Fill (design N2's B4): which bank slot, if any, becomes the default fill for a
+// new Song row created to point at this pattern (songKey's Insert, and patRecAppendRow for the
+// live arranger) - not itself a live behaviour, just a starting value a row can still override.
+// Cycles Off (255, same sentinel SongRow::fillPattern already uses) then every other used-or-
+// current slot, skipping this pattern itself - same shape as nextFollowTarget just above.
+void App::patternFillJog(int dir)
+{
+    if (patternHeldSlot < 0) return;
+    seq::BankPattern* bp = hal.patternBank(patternHeldSlot);
+    if (bp == nullptr) return;
+    int v = bp->fillPattern == 255 ? -1 : (int)bp->fillPattern;
+    for (int tries = 0; tries < seq::kPatternSlots + 2; tries++)
+    {
+        v += dir;
+        if (v < -1) v = seq::kPatternSlots - 1;
+        if (v >= seq::kPatternSlots) v = -1;
+        if (v == -1) { bp->fillPattern = 255; bp->used = true; refresh(true); return; }
+        if (v == patternHeldSlot) continue;
+        const seq::BankPattern* cand = hal.patternBank(v);
+        if ((cand != nullptr && cand->used) || v == currentPatternSlot)
+        {
+            bp->fillPattern = (uint8_t)v;
+            bp->used = true;
+            refresh(true);
+            return;
+        }
+    }
+}
+
 void App::patternBankPad(int pad, bool down)
 {
     const int slot = seq::padToStep(pad); // the left hand's 32 pads map onto the 32 slots directly
@@ -2368,6 +2398,9 @@ void App::patRecAppendRow(int pattern)
     if (songRowCount >= seq::kMaxSongRows) return; // full - the cue still switched the pattern (patternSwitch already ran), it just isn't recorded as a new row
     songRows[songRowCount] = seq::SongRow();
     songRows[songRowCount].pattern = (uint8_t)pattern;
+    // design N2's Fill: a row made live this way starts with its pattern's own default too
+    const seq::BankPattern* fillBp = hal.patternBank(pattern);
+    songRows[songRowCount].fillPattern = fillBp != nullptr ? fillBp->fillPattern : 255;
     songRows[songRowCount].repeats = 0; // design N4: counted up live as full loops complete (instrumentAdvanceOne's own patRecActive check), floored to 1 by patRecCloseRow if none ever do
     songRowCount++;
     songFollowRow(songRowCount - 1); // design G4: keep the window on the row actually being built
@@ -2407,7 +2440,8 @@ void App::drawPatternBank(Pen& p) const
         p.text(16, 42, patternHeldFocus == 1 ? "B3: back to Lengths. The jog sets this pattern's Scale (step size)." :
             patternHeldFocus == 2 ? "B3: back to Lengths. The jog sets this pattern's Transpose (Chord/Mono only)." :
             patternHeldFocus == 3 ? "B3: back to Lengths. Which song rows play this pattern - read-only." :
-            "Shift + B1: name it. B5: Scale. B6: Transpose. B7: In song. Up, Down pick an instrument for Lengths; the jog sets it.", F12, c.text);
+            patternHeldFocus == 4 ? "B3: back to Lengths. The jog sets which pattern this one defaults to filling with." :
+            "Shift + B1: name it. B4: Fill. B5: Scale. B6: Transpose. B7: In song. Up, Down pick an instrument for Lengths; the jog sets it.", F12, c.text);
     else if (patternPasteConfirm >= 0)
     {
         char hdr[64]; fmt(hdr, sizeof hdr, "Pattern %d has steps. Press it again to overwrite it.", patternPasteConfirm + 1);
@@ -2485,6 +2519,17 @@ void App::drawPatternBank(Pen& p) const
             }
             p.text(16, 324, line, F17B, c.text);
         }
+        else if (patternHeldFocus == 4)
+        {
+            // design N2's Fill (B4): a default, not a live behaviour - see patternFillJog's own comment.
+            const seq::BankPattern* bp = hal.patternBank(patternHeldSlot);
+            const int fp = bp != nullptr ? bp->fillPattern : 255;
+            char line[48];
+            if (fp == 255) fmt(line, sizeof line, "Fill: off");
+            else fmt(line, sizeof line, "Fill: pattern %d", fp + 1);
+            p.text(16, 324, line, F17B, c.text);
+            p.text(16, 348, "A new Song row made from this pattern starts with this as its own fill.", F12, c.dim);
+        }
         else for (int i = 0; i < seq::kInstruments; i++)
         {
             const seq::Instrument& ins = instrumentAt(i);
@@ -2502,8 +2547,8 @@ void App::drawPatternBank(Pen& p) const
             p.text(16 + col * 254, 314 + row * 20, line, i == patternLengthsInst ? F14B : F12, i == patternLengthsInst ? c.text : c.dim);
         }
         p.text(16, 418, "Let go to stop. B8 goes back to the instruments.", F12, c.dim);
-        const char* labels[8] = { "Name", "", "Lengths", "", "Scale", "Transpose", "In song", "Home" };
-        p.buttons(labels, (uint8_t)(1 << (patternHeldFocus == 1 ? 4 : (patternHeldFocus == 2 ? 5 : (patternHeldFocus == 3 ? 6 : 2)))));
+        const char* labels[8] = { "Name", "", "Lengths", "Fill", "Scale", "Transpose", "In song", "Home" };
+        p.buttons(labels, (uint8_t)(1 << (patternHeldFocus == 1 ? 4 : (patternHeldFocus == 2 ? 5 : (patternHeldFocus == 3 ? 6 : (patternHeldFocus == 4 ? 3 : 2))))));
         return;
     }
     if (patRecActive)
@@ -2607,6 +2652,9 @@ void App::songKey(int k)
             for (int i = songRowCount; i > at; i--) songRows[i] = songRows[i - 1];
             songRows[at] = seq::SongRow();
             songRows[at].pattern = (uint8_t)currentPatternSlot;
+            // design N2's Fill: a new row starts with its pattern's own default, not always "off"
+            const seq::BankPattern* bp = hal.patternBank(currentPatternSlot);
+            songRows[at].fillPattern = bp != nullptr ? bp->fillPattern : 255;
             songRowCount++;
             songCursor = at;
             songFollowRow(songCursor);

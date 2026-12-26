@@ -396,6 +396,7 @@ void App::jogScreen(int delta)
             if (patternHeldFocus == 1) patternScaleJog(delta);
             else if (patternHeldFocus == 2) patternTransposeJog(delta);
             else if (patternHeldFocus == 3) { /* "In song" (B7) is read-only - nothing to jog */ }
+            else if (patternHeldFocus == 4) patternFillJog(delta);
             else patternLengthsJog(delta);
             break;
         case Screen::Tempo:
