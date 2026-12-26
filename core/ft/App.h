@@ -55,7 +55,7 @@ enum class Screen : uint8_t
     InstrumentHome, // the Instrument Sequencer rebuild's Home screen (design H1/H2), reached for now from Main with Shift + Instr - a staged preview, not yet the real entry point
     InstrumentPick, // choosing a machine for an empty slot (design I1)
     BeatLibrary,    // Drum kit's own next step after I1 - pick a built-in beat to start from, or Empty (design I2)
-    InstrumentSeq,  // one instrument's own sequencer - Drum kit, Chord synth and Mono synth are real (design A1 to A7); Sampler shows a plain placeholder until its stage lands
+    InstrumentSeq,  // one instrument's own sequencer - all four machines are real (design A1 to A7): Drum kit, Chord synth, Mono synth, Sampler (design A6 - slices are this instrument's own loaded pad-sample slot, start/end narrowed per slice at trigger time, no new audio data or Hal method)
     PatternBank,    // the pattern bank (design N1/N2) - reached with Pattern from anywhere in the Instrument Sequencer
     InstrumentMix,  // the mixer (design M1) - reached with Master from anywhere in the Instrument Sequencer
     Song            // the song arranger (design G1) - reached with File from anywhere in the Instrument Sequencer.
@@ -438,6 +438,7 @@ class App
     int chordFocus = 0;      // Chord synth sequencer: which of the instrument's chords a pad places (0 to 6)
     int monoDegreeFocus = 0; // Mono synth sequencer: which scale degree a pad places (0 to 7, 7 is the root an octave up)
     int monoOctFocus = 0;    // Mono synth sequencer: the octave shift a pad places along with the degree (-2 to 2)
+    int samplerSliceFocus = 0; // Sampler sequencer: which slice (0 to sliceCount - 1) a pad places
     // Chord synth and Mono synth's Key page (design A9's "the machine's own page"): Key and Scale -
     // every chord (Chord synth) or note (Mono synth) is drawn from these; Mono synth adds Follows,
     // which borrows another instrument's Key outright (monoNoteFor) but leaves Scale alone, since

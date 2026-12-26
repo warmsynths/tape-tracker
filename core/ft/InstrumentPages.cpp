@@ -3,13 +3,15 @@
 // frames H1/H2, I1, S1, S2). Reached from Main with Shift + Instr (App::key()) - confirmed free on
 // real hardware (fFourTrack.cpp's button registration), unlike the Song key this used before.
 //
-// Staged: Drum kit, Chord synth and Mono synth are real - a slot can be set to any of them, and
-// its steps actually hold data and really play. Chord and Mono steps each carry their own chord
-// or note (StepNote in seq/Instrument.h) - Up/Down (and, for Mono, Left/Right for octave) change
-// which one a pad places next; a lit step keeps showing what it was actually given. Sampler can be
-// picked (the data model already supports it) but its own sequencer isn't built yet, so opening one
-// shows a plain placeholder. Home's "now"/level/sound-name rows aren't drawn yet either - they need
-// real synth integration (a later stage); the step count shown instead is real, computed from the
+// All four machines are real - a slot can be set to any of them, and its steps actually hold data
+// and really play. Chord, Mono and Sampler steps each carry their own chord, note or slice
+// (StepNote in seq/Instrument.h) - Up/Down (and, for Mono, Left/Right for octave) change which one
+// a pad places next; a lit step keeps showing what it was actually given. Sampler's own "slice" is
+// its loaded pad-sample slot (Hal's existing PadSample, shared global storage) with start/end
+// narrowed to that slice's share of the range right before each trigger - no new audio data, no
+// new Hal method, just the same start/end fields the old pad-sample screens already read and
+// write. Home's "now"/level/sound-name rows aren't drawn yet either - they need real synth
+// integration (a later stage); the step count shown instead is real, computed from the
 // instrument's own data.
 #include "App.h"
 #include "Chords.h"
@@ -419,7 +421,7 @@ void App::drawInstrumentHome(Pen& p) const
     }
 
     p.text(16, 396, soloArmed ? "Solo armed - press a key to solo that instrument, or Copy again to cancel." :
-        (instAllPlaying ? "Playing. Drum kit, Chord synth and Mono synth all run together." : "Stopped. Drum kit, Chord synth and Mono synth are real; Sampler comes next."), F14B, c.text);
+        (instAllPlaying ? "Playing. All four machines run together." : "Stopped. All four machines - Drum kit, Chord synth, Mono synth, Sampler - are real."), F14B, c.text);
     p.text(16, 418, "Shift + key: mute/unmute (twice: now). Copy, then key: solo. B1 to B8 open an instrument.", F12, c.dim);
 
     const char* labels[8];
@@ -502,7 +504,7 @@ void App::instrumentHomeKey(int k)
         if (k != kB1 + i) continue;
         instSelected = i;
         if (instrumentAt(i).empty()) { pickFocus = 0; open(Screen::InstrumentPick); }
-        else { seqVoiceSel = seq::Kick; chordFocus = 0; monoDegreeFocus = 0; monoOctFocus = 0; heldStep = -1; pendingHoldPad = -1; seqPage = 0; soundFocus = 0; rangeStart = -1; rangeEnd = -1; open(Screen::InstrumentSeq); }
+        else { seqVoiceSel = seq::Kick; chordFocus = 0; monoDegreeFocus = 0; monoOctFocus = 0; samplerSliceFocus = 0; heldStep = -1; pendingHoldPad = -1; seqPage = 0; soundFocus = 0; rangeStart = -1; rangeEnd = -1; open(Screen::InstrumentSeq); }
         return;
     }
 }
@@ -573,7 +575,7 @@ void App::instrumentPickKey(int k)
         // real to choose per step right away.
         if (ins != nullptr && ins->machine == seq::Machine::Chord) buildDiatonicChords(*ins);
         seqVoiceSel = seq::Kick;
-        chordFocus = 0; monoDegreeFocus = 0; monoOctFocus = 0; heldStep = -1; pendingHoldPad = -1; seqPage = 0; soundFocus = 0; rangeStart = -1; rangeEnd = -1;
+        chordFocus = 0; monoDegreeFocus = 0; monoOctFocus = 0; samplerSliceFocus = 0; heldStep = -1; pendingHoldPad = -1; seqPage = 0; soundFocus = 0; rangeStart = -1; rangeEnd = -1;
         // Drum kit's Next opens the beat library first (design I1/I2) instead of landing straight
         // on an empty grid - Load/Empty there is what finally takes you to the sequencer, so the
         // clock-join-if-already-playing step (below) happens there instead of here for Drum.
@@ -581,8 +583,7 @@ void App::instrumentPickKey(int k)
         // If playback is already running, this freshly-configured instrument needs to join in with
         // a real clock right away - otherwise it sits with a zero stepMs and floods instrumentTickAll
         // (now - lastStepAt < 0 is never true, so it would "advance" on every single tick forever).
-        if (instAllPlaying && ins != nullptr && ins->machine != seq::Machine::Sampler)
-            instrumentStartClock(instSelected);
+        if (instAllPlaying && ins != nullptr) instrumentStartClock(instSelected);
         open(Screen::InstrumentSeq);
         return;
     }
@@ -710,10 +711,10 @@ void App::drawInstrumentSeq(Pen& p) const
     char title[32]; fmt(title, sizeof title, "%d %s - %s", instSelected + 1, ins.name, seq::Instrument::machineName(ins.machine));
     p.text(16, 9, title, F17B, c.text);
 
-    if (ins.machine != seq::Machine::Drum && ins.machine != seq::Machine::Chord && ins.machine != seq::Machine::Mono)
+    if (ins.machine == seq::Machine::Empty)
     {
-        p.text(16, 48, "This machine's sequencer isn't built yet.", F17B, c.text);
-        p.text(16, 72, "The slot is really set to it - come back once this stage lands.", F14, c.dim);
+        p.text(16, 48, "This slot is empty.", F17B, c.text);
+        p.text(16, 72, "Go back and press B8 to pick a machine for it.", F14, c.dim);
         const char* labels[8] = { "", "", "", "", "", "", "", "Home" };
         p.buttons(labels);
         return;
@@ -726,17 +727,20 @@ void App::drawInstrumentSeq(Pen& p) const
     {
         const int col = step & 7, row = step >> 3, x = stepX(col), y = kStepY0 + row * (kStepH + 6);
         if (step >= ownSteps) { p.round(x, y, kStepW, kStepH, mixColor(c.bg, c.panel, 50), 12); continue; } // outside this instrument's own loop length
-        bool on = false; const char* label = nullptr;
+        bool on = false; const char* label = nullptr; char sliceBuf[8];
         if (ins.machine == seq::Machine::Drum) on = ins.drum.part[seq::Main].steps[seqVoiceSel][step].strength() != seq::Rest;
         else
         {
             on = ins.lane.part[seq::Main].steps[step].strength() != seq::Rest;
             if (on)
             {
-                // Each step holds its own chord or note now (StepNote in seq/Instrument.h), not one
-                // fixed value for the whole pattern - so the label comes from that step's own data.
+                // Each step holds its own chord, note or slice now (StepNote in seq/Instrument.h),
+                // not one fixed value for the whole pattern - so the label comes from that step's
+                // own data.
                 const seq::StepNote& n = ins.lane.part[seq::Main].note[step];
-                label = ins.machine == seq::Machine::Chord ? kChordLabel[n.value % 7] : kNoteNames[((monoNoteFor(ins, n.value, n.octave) % 12) + 12) % 12];
+                if (ins.machine == seq::Machine::Chord) label = kChordLabel[n.value % 7];
+                else if (ins.machine == seq::Machine::Mono) label = kNoteNames[((monoNoteFor(ins, n.value, n.octave) % 12) + 12) % 12];
+                else { fmt(sliceBuf, sizeof sliceBuf, "S%d", n.value + 1); label = sliceBuf; } // Sampler: which slice, 1-based for display
             }
         }
         p.round(x, y, kStepW, kStepH, on ? m : c.panel, 12);
@@ -1013,6 +1017,37 @@ void App::drawInstrumentSeq(Pen& p) const
         char hint1[80]; fmt(hint1, sizeof hint1, "Chords. Pads 1 to 32 place %s on that step; press again to remove or replace it.", kChordLabel[cf]);
         p.text(16, 396, hint1, F14B, c.text);
     }
+    else if (ins.machine == seq::Machine::Sampler && seqPage == 1)
+    {
+        // Sampler's own Sample page (design A6's own settings): which loaded sample this
+        // instrument plays, and how many equal slices it's cut into - the two things a step's own
+        // slice index (StepNote::value) needs to mean anything. No per-step lock here: a slice
+        // choice is already per-step (the note itself), there's nothing further to override.
+        p.text(16, 42, "Which loaded sample this plays, and how many slices it's cut into.", F12, c.dim);
+        char tiles[2][32];
+        char name[24];
+        if (ins.sampleSlot < 48 && hal.sampleName(ins.sampleSlot, name, sizeof name)) fmt(tiles[0], sizeof tiles[0], "Sample: %d %s", ins.sampleSlot + 1, name);
+        else if (ins.sampleSlot < 48) fmt(tiles[0], sizeof tiles[0], "Sample: %d", ins.sampleSlot + 1);
+        else fmt(tiles[0], sizeof tiles[0], "Sample: none loaded");
+        fmt(tiles[1], sizeof tiles[1], "Slices: %d", ins.sliceCount);
+        for (int i = 0; i < 2; i++) p.text(16, 260 + i * 20, tiles[i], i == soundFocus ? F14B : F12, i == soundFocus ? c.text : c.dim);
+        p.text(16, 396, "Left: Trig page. Load or Resample a sound first (Sample Load/Rec).", F12, c.dim);
+        p.text(16, 418, "Play/Stop play every instrument together. B8 goes back to the instruments.", F12, c.dim);
+        const char* labels[8] = { tiles[0], tiles[1], "", "", "", "", "", "Home" };
+        p.buttons(labels, (uint8_t)(1 << soundFocus));
+        return;
+    }
+    else if (ins.machine == seq::Machine::Sampler)
+    {
+        char hdr[64]; fmt(hdr, sizeof hdr, "Steps 1 to %d - each can hold its own slice", instrumentSteps(ins));
+        p.text(16, 42, hdr, F12, c.dim);
+        char sn[32]; fmt(sn, sizeof sn, "Slice to place: %d of %d", samplerSliceFocus + 1, ins.sliceCount);
+        p.text(16, 300, sn, F14B, c.text);
+        p.text(16, 320, "Up/Down change which slice a pad places. Right: Sample page. Hold a step to edit it.", F12, c.dim);
+        p.text(16, 356, "Shift + a step, then another: select a range to edit together.", F12, c.dim);
+        char hint1[80]; fmt(hint1, sizeof hint1, "Chops. Pads 1 to 32 place slice %d on that step; press again to remove or replace it.", samplerSliceFocus + 1);
+        p.text(16, 396, hint1, F14B, c.text);
+    }
     else if (seqPage == 1)
     {
         // Mono synth's own Key page (design A9): Key, Scale and Follows - the first place any of
@@ -1092,11 +1127,11 @@ void App::instrumentSeqKey(int k)
     // not a step is held, same as the design's "Hold step + Up, Down: page through its settings" -
     // except on Chord/Mono synth, which have nothing step-specific on their Key page, so a held
     // step is released rather than carried across (there is nothing there to keep editing).
-    if ((ins.machine == seq::Machine::Drum || ins.machine == seq::Machine::Chord || ins.machine == seq::Machine::Mono) && (k == kLeft || k == kRight))
+    if (ins.machine != seq::Machine::Empty && (k == kLeft || k == kRight))
     {
         // Chord synth has three pages (Trig, Key, Voicing - design A10's Harmony and Voicing);
-        // Mono synth has three too now (Trig, Key, Filter - design A3/A4); Drum kit has two
-        // (Trig and Sound).
+        // Mono synth has three too now (Trig, Key, Filter - design A3/A4); Drum kit and Sampler
+        // have two each (Trig and Sound, Trig and Sample).
         const int pages = (ins.machine == seq::Machine::Chord || ins.machine == seq::Machine::Mono) ? 3 : 2;
         seqPage = (seqPage + (k == kRight ? 1 : -1) + pages) % pages;
         heldTileFocus = 0;
@@ -1228,6 +1263,14 @@ void App::instrumentSeqKey(int k)
         // honest to put on B3 to B8 until that exists.
         for (int i = 0; i < 2; i++) if (k == kB1 + i) { soundFocus = i; break; }
     }
+    else if (ins.machine == seq::Machine::Sampler && seqPage == 0 && (k == kUp || k == kDown) && ins.sliceCount > 0)
+    {
+        samplerSliceFocus = (samplerSliceFocus + (k == kUp ? ins.sliceCount - 1 : 1)) % ins.sliceCount;
+    }
+    else if (ins.machine == seq::Machine::Sampler && seqPage == 1)
+    {
+        for (int i = 0; i < 2; i++) if (k == kB1 + i) { soundFocus = i; break; }
+    }
     refresh(true);
 }
 
@@ -1240,7 +1283,7 @@ seq::Step* App::stepPtrAt(seq::Instrument* ins, int voice, int step) const
 {
     if (ins == nullptr || step < 0) return nullptr;
     if (ins->machine == seq::Machine::Drum) return &ins->drum.part[seq::Main].steps[voice][step];
-    if (ins->machine == seq::Machine::Chord || ins->machine == seq::Machine::Mono) return &ins->lane.part[seq::Main].steps[step];
+    if (ins->machine == seq::Machine::Chord || ins->machine == seq::Machine::Mono || ins->machine == seq::Machine::Sampler) return &ins->lane.part[seq::Main].steps[step];
     return nullptr;
 }
 
@@ -1319,6 +1362,31 @@ void App::instrumentSeqJog(int delta)
             case 0: ins->lane.filter.cutoff = (uint8_t)clampv((int)ins->lane.filter.cutoff + dir * (shift ? 1 : 5), 0, 100); break;
             case 1: ins->lane.filter.resonance = (uint8_t)clampv((int)ins->lane.filter.resonance + dir * (shift ? 1 : 5), 0, 100); break;
             default: break;
+        }
+        refresh(true);
+        return;
+    }
+    if (heldStep < 0 && ins->machine == seq::Machine::Sampler && seqPage == 1)
+    {
+        // Sampler's own Sample page: which loaded sample (B1), and how many equal slices it's cut
+        // into (B2, one of 4/8/16/32 only - not a free range, since a step's own slice index has
+        // to stay meaningful). Changing Slices clamps the dialed-in slice (samplerSliceFocus) back
+        // into range if it shrinks past it - existing steps keep whatever slice number they already
+        // hold, even if that number is now past the new, smaller count (same "don't silently rewrite
+        // a step's own data" rule Lengths/polymeter already follows elsewhere).
+        if (soundFocus == 0)
+        {
+            int v = (ins->sampleSlot >= 48 ? -1 : (int)ins->sampleSlot) + dir;
+            ins->sampleSlot = (uint8_t)(v < 0 ? 255 : (v > 47 ? 47 : v));
+        }
+        else if (soundFocus == 1)
+        {
+            static const uint8_t opts[4] = { 4, 8, 16, 32 };
+            int i = 0; for (; i < 4; i++) if (opts[i] == ins->sliceCount) break;
+            if (i >= 4) i = 1; // a sliceCount that's never matched one of the four options defaults near the middle
+            i = (i + dir + 4) % 4;
+            ins->sliceCount = opts[i];
+            if (samplerSliceFocus >= ins->sliceCount) samplerSliceFocus = ins->sliceCount - 1;
         }
         refresh(true);
         return;
@@ -1479,7 +1547,7 @@ void App::instrumentPlayAll()
     for (int i = 0; i < seq::kInstruments; i++)
     {
         const seq::Instrument& ins = instrumentAt(i);
-        if (ins.machine == seq::Machine::Empty || ins.machine == seq::Machine::Sampler) continue;
+        if (ins.machine == seq::Machine::Empty) continue;
         instrumentStartClock(i);
     }
     instAllPlaying = true;
@@ -1510,7 +1578,7 @@ void App::songResyncClocks()
     for (int i = 0; i < seq::kInstruments; i++)
     {
         const seq::Instrument& ins = instrumentAt(i);
-        if (ins.machine == seq::Machine::Empty || ins.machine == seq::Machine::Sampler) continue;
+        if (ins.machine == seq::Machine::Empty) continue;
         if (instAllPlaying) instrumentStartClock(i); // already playing: restart cleanly at step 0 instead of continuing mid-pattern from wherever things left off
         const int steps = instrumentSteps(ins);
         if (steps > maxSteps) { maxSteps = steps; songGoverningSlot = i; }
@@ -1710,6 +1778,29 @@ void App::instrumentAdvanceOne(int slot)
         hal.synthNote(monoNoteFor(ins, n.value, n.octave) + ins.lane.transpose + rowTranspose, vel, true, &cutoffF, &resonanceF);
         st.noteOn = true;
     }
+    else if (ins.machine == seq::Machine::Sampler && ins.sampleSlot < 48 && n.value < ins.sliceCount)
+    {
+        // A "slice" is this instrument's own loaded sample (Hal's existing global pad-sample
+        // slot - no new audio data, no new Hal method) with its start/end narrowed to this one
+        // slice's own share of whatever range is already set, right before triggering it -
+        // reusing the exact same real engine fields the pad-sample screens already read and
+        // write (FourTrackHal::setPadSample's startPoint/endPoint), proven out long before the
+        // Instrument Sequencer existed. A fixed, neutral trigger note (60): nothing here
+        // pitch-shifts - slicing is about position, not pitch.
+        PadSample ps;
+        if (hal.padSample(ins.sampleSlot, ps))
+        {
+            const uint32_t lo = ps.start;
+            const uint32_t hi = ps.end > ps.start ? (uint32_t)ps.end : (uint32_t)65535;
+            const uint32_t span = hi - lo;
+            PadSample slice = ps;
+            slice.start = (uint16_t)(lo + (uint64_t)n.value * span / ins.sliceCount);
+            slice.end = (uint16_t)(lo + (uint64_t)(n.value + 1) * span / ins.sliceCount);
+            slice.loop = false; // always a one-shot - looping would never let the next hit actually cut in
+            hal.setPadSample(ins.sampleSlot, slice);
+            hal.sampleNote(ins.sampleSlot, 60, vel, true);
+        }
+    }
 }
 
 // Called every App::tick(): advances every currently-playing instrument independently, each only
@@ -1722,7 +1813,7 @@ void App::instrumentTickAll()
     for (int i = 0; i < seq::kInstruments; i++)
     {
         const seq::Instrument& ins = instrumentAt(i);
-        if (ins.machine == seq::Machine::Empty || ins.machine == seq::Machine::Sampler) continue;
+        if (ins.machine == seq::Machine::Empty) continue;
         InstPlayState& st = instPlay[i];
         // Swing (design N1/N2's own field, instrumentHomeJog's Shift + jog): delays every other
         // 16th note by a share of the step, and gives back the same amount right after it so the
@@ -1801,14 +1892,16 @@ void App::instrumentSeqPad(int pad, bool down, int velocity)
         seq::Step& s = ins->drum.part[seq::Main].steps[seqVoiceSel][step];
         s.setStrength(s.strength() == seq::Rest ? seq::HitStep : seq::Rest);
     }
-    else if (ins->machine == seq::Machine::Chord || ins->machine == seq::Machine::Mono)
+    else if (ins->machine == seq::Machine::Chord || ins->machine == seq::Machine::Mono || ins->machine == seq::Machine::Sampler)
     {
         seq::LanePart& part = ins->lane.part[seq::Main];
         seq::Step& s = part.steps[step];
         const bool was = s.strength() != seq::Rest;
         const seq::StepNote want = ins->machine == seq::Machine::Chord
             ? seq::StepNote{ (uint8_t)chordFocus, 0 }
-            : seq::StepNote{ (uint8_t)monoDegreeFocus, (int8_t)monoOctFocus };
+            : ins->machine == seq::Machine::Mono
+                ? seq::StepNote{ (uint8_t)monoDegreeFocus, (int8_t)monoOctFocus }
+                : seq::StepNote{ (uint8_t)samplerSliceFocus, 0 };
         if (!was) { s.setStrength(seq::HitStep); part.note[step] = want; }
         else if (part.note[step].value == want.value && part.note[step].octave == want.octave) s.setStrength(seq::Rest);
         else part.note[step] = want; // already on with something else chosen - retarget it to the focus instead of clearing

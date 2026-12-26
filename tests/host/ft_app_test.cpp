@@ -4029,6 +4029,62 @@ int main()
         CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() != seq::Rest, "with the range cleared, Play starts from row 0 again, the whole-song default");
         app.key(kStop);
     }
+    {   // Sampler (design A6): the last of the four machines. A step holds a slice index
+        // (StepNote::value), set up via the Sample page (which loaded sample, how many equal
+        // slices) and placed the same way Chord/Mono's own Up/Down-cycles-the-value-to-place
+        // convention already works. Triggering a slice narrows that one loaded pad-sample slot's
+        // own start/end to the slice's own share of the range, right before playing it - no new
+        // audio data, no new Hal method, reusing exactly what the pad-sample screens already do.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        hal.sampleData[0].start = 0; hal.sampleData[0].end = 4000; // a known, clean range to slice
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB4); app.key(kB8); // slot 1: Sampler
+        CHECK(hal.instrumentStore[0].machine == seq::Machine::Sampler, "slot 1 is now a Sampler");
+        CHECK(hal.instrumentStore[0].sampleSlot >= 48, "a fresh Sampler instrument has no sample chosen yet");
+        CHECK(hal.instrumentStore[0].sliceCount == 8, "and its default slice count is 8");
+
+        app.key(kRight); // Trig -> Sample page
+        app.key(kB1); app.jog(1); // Sample: None -> sample slot 0
+        CHECK(hal.instrumentStore[0].sampleSlot == 0, "the Sample tile's jog actually picks a loaded sample slot");
+        app.key(kB2); app.jog(-1); // Slices: 8 -> 4 (the table cycles 4,8,16,32 - one step down from the default 8 reaches 4 exactly)
+        CHECK(hal.instrumentStore[0].sliceCount == 4, "the Slices tile's jog actually changes the slice count, to one of the four real options");
+        app.key(kLeft); // back to Trig
+
+        app.key(kDown); app.key(kDown); // slice to place: 0 -> 1 -> 2
+        app.pad(0, true); app.pad(0, false); // place slice 2 on step 1
+        const seq::StepNote& placed = hal.instrumentStore[0].lane.part[seq::Main].note[0];
+        CHECK(hal.instrumentStore[0].lane.part[seq::Main].steps[0].strength() != seq::Rest, "the step is really set");
+        CHECK(placed.value == 2, "and holds slice index 2, not a fixed value every step shares");
+        app.key(kB8); // Home
+
+        hal.sampleNotes = 0;
+        app.key(kPlay);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.15)); // step 0 fires
+        CHECK(hal.sampleNotes == 1, "the slice actually triggers a real sampleNote call, not a silent no-op");
+        // 4 slices over [0, 4000]: slice 2 is the third quarter, [2000, 3000].
+        CHECK(hal.sampleData[0].start == 2000 && hal.sampleData[0].end == 3000, "the triggered slice narrowed the loaded sample's own start/end to exactly slice 2's own share of the range - this is the real mechanism, not a label");
+        CHECK(hal.sampleData[0].loop == false, "a slice always triggers as a one-shot, never looping");
+        app.key(kStop);
+        app.key(kB1); // back onto slot 1's own sequencer (kPlay/kStop above were pressed from Home)
+        CHECK(app.screen() == Screen::InstrumentSeq, "really back on the sequencer, not still on Home - otherwise Left/Right below would hit Home's own keys instead of paging Sampler");
+
+        NullGfx gfx; app.setMeasure(&gfx);
+        auto bytes = [&]()
+        {
+            int total = 0;
+            for (int layer = 0; layer < 6; layer++)
+                if (app.layerVisible(layer))
+                    for (int st = 0; st < app.stagesOf(layer); st++) { Canvas c; c.setMeasure(&gfx); app.draw(layer, st, c); total += c.estimatedBytes(); }
+            return total;
+        };
+        std::printf("Instrument Seq, Sampler: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "the Sampler Trig page is under the display chip's limit");
+        app.key(kRight);
+        std::printf("Instrument Seq, Sampler, Sample page: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "the Sampler Sample page is under the display chip's limit too");
+    }
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }
