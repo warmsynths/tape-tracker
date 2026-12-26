@@ -226,7 +226,9 @@ class Hal
     // this one note's filter instead of the shared patch's - Mono synth's own Filter page (design
     // A4). Ignored when `on` is false. nullptr (the default): use the shared patch, same as before
     // this existed - every other caller (Chord synth, the old role-based pads) is unaffected.
-    virtual void synthNote(int /*note*/, int /*velocity*/, bool /*on*/, const float* /*cutoff*/ = nullptr, const float* /*resonance*/ = nullptr) {}
+    // `pan` (-1 left to +1 right) is the Mixer's own pan (design M1) - every melodic voice used to
+    // be mixed dead centre; 0.0f (the default) keeps that for any caller that doesn't pass one.
+    virtual void synthNote(int /*note*/, int /*velocity*/, bool /*on*/, const float* /*cutoff*/ = nullptr, const float* /*resonance*/ = nullptr, float /*pan*/ = 0.0f) {}
     virtual void synthAllOff() {}
     virtual void synthDrum(int /*voice*/, int /*velocity*/, const SynthOpt* /*opt*/ = nullptr) {}   // a drum hit, voice 0 to 15, velocity 1 to 127
     virtual void synthSetKit(int /*kit*/) {}

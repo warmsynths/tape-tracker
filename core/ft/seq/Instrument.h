@@ -98,6 +98,12 @@ struct Instrument
     char name[16] = {};
     uint8_t hue = 0; // which of the 8 instrument colours (HK in the design source)
     int8_t levelDb = 0; // the Mixer's fader (design M1), -24 to 0, applied to every note/hit as it triggers
+    // The Mixer's pan (design M1), -100 left to +100 right. Drum kit already has its own per-voice
+    // pan (the Sound page's VoiceCfg::pan) - this stacks additively on top of that, the same
+    // relationship Transpose/Mutes already have between a pattern/instrument's own value and a
+    // song row's. Chord and Mono synth have no voice-level pan of their own, so for them this is
+    // simply the instrument's whole pan.
+    int8_t pan = 0;
     bool muted = false; // Shift + a key mutes an instrument (design H1/H2, M1); silences it outright
     // Solo is drawn on Home and the Mixer (an "S" button beside Mute's "M") but the design source
     // never documents a gesture for it, unlike every other control - Copy + a key is the pick here

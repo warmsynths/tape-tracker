@@ -203,7 +203,8 @@ struct FakeHal : Hal
     std::vector<NoteOnLogEntry> noteOnLog;
     bool logNoteOns = false;
     float lastNoteCutoff = -1.0f, lastNoteResonance = -1.0f; // -1: the most recent "on" call carried no override
-    void synthNote(int note, int vel, bool on, const float* cutoff = nullptr, const float* resonance = nullptr) override
+    float lastNotePan = 0.0f; // the Mixer's own pan (design M1) - always a real value, no "no override" sentinel needed
+    void synthNote(int note, int vel, bool on, const float* cutoff = nullptr, const float* resonance = nullptr, float pan = 0.0f) override
     {
         notesOn += on ? 1 : -1; noteEvents++;
         if (on)
@@ -211,6 +212,7 @@ struct FakeHal : Hal
             lastNote = note; if (vel < vmin) vmin = vel; if (vel > vmax) vmax = vel; if (logNoteOns) noteOnLog.push_back({ nowMs, note });
             lastNoteCutoff = cutoff != nullptr ? *cutoff : -1.0f;
             lastNoteResonance = resonance != nullptr ? *resonance : -1.0f;
+            lastNotePan = pan;
         }
         else lastOffNote = note;
     }
@@ -4184,6 +4186,75 @@ int main()
         const std::vector<uint32_t> flatGaps = noteGapsMs(hal2);
         CHECK(flatGaps.front() > 110 && flatGaps.front() < 140, "no ramp: the first gap is flat 120bpm");
         CHECK(flatGaps.back() > 110 && flatGaps.back() < 140, "no ramp: the last gap is still flat 120bpm, not sped up the way the ramping row's was");
+    }
+    {   // The Mixer's own Pan (design M1): Left/Right pick Level or Pan (mixField, same shape as
+        // every other screen's page-switch), the jog edits whichever is focused, clamped to -100
+        // to +100 at 5 per click (1 with Shift) - the exact step sizes Drum kit's own Sound-page
+        // Pan already uses. Checked all the way to the real trigger, not just the stored field:
+        // Drum kit's own per-voice pan (VoiceCfg) and the Mixer's are two different numbers that
+        // have to add together at Hal::SynthOpt, while Chord and Mono synth have no voice-level
+        // pan of their own, so the Mixer's is simply the whole thing for them.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty
+        app.pad(0, true); app.pad(0, false); // Kick on step 1
+        app.key(kB8); // Home
+        app.key(kB2); app.key(kB2); app.key(kB8); // slot 2: Chord synth
+        app.pad(0, true); app.pad(0, false); // chord I on step 1
+        app.key(kB8); // Home
+        app.key(kB3); app.key(kB3); app.key(kB8); // slot 3: Mono synth
+        app.pad(0, true); app.pad(0, false); // root note on step 1
+        app.key(kB8); // Home
+
+        app.key(kMaster); // Mixer
+        CHECK(hal.instrumentStore[0].pan == 0, "slot 1's own Mixer pan starts centred");
+        app.key(kB1); // focus slot 1 (already the default, but match every other test's own explicit style)
+        app.jog(-1); // still on Level (the default field) - this must move levelDb, NOT pan
+        CHECK(hal.instrumentStore[0].levelDb == -1, "plain jog with Level focused still moves the fader by its own usual 1dB, unaffected by Pan existing now");
+        CHECK(hal.instrumentStore[0].pan == 0, "and did not touch pan");
+
+        app.key(kRight); // focus Pan
+        app.jog(1); // 0 -> 5
+        CHECK(hal.instrumentStore[0].pan == 5, "Right switched the jog onto Pan, and one click moved it by 5, same step Drum kit's own Sound-page Pan uses");
+        app.setShift(true); app.jog(1); app.setShift(false); // 5 -> 6, the fine step
+        CHECK(hal.instrumentStore[0].pan == 6, "Shift + jog steps by 1 instead, same as everywhere else this convention is used");
+        for (int i = 0; i < 30; i++) app.jog(1); // 30 clicks of +5 from 6 would overshoot to 156 unclamped
+        CHECK(hal.instrumentStore[0].pan == 100, "Pan clamps at +100 just like Drum kit's own Sound-page Pan does");
+        for (int i = 0; i < 50; i++) app.jog(-1); // 50 clicks of -5 from 100 would overshoot to -150 unclamped
+        CHECK(hal.instrumentStore[0].pan == -100, "and at -100 the other way");
+        app.jog(1); // one click back off the clamp: -100 -> -95 - clearly nonzero and clearly negative for the trigger check below
+
+        app.key(kLeft); // back to Level
+        app.jog(-1); // -1 (from above) -> -2
+        CHECK(hal.instrumentStore[0].levelDb == -2, "Left really did switch the jog back onto Level - if it hadn't, this would have moved Pan's own clamped -100 instead, not changed levelDb at all");
+        app.key(kMaster); // leave the Mixer back to Main
+
+        // Slot 2 (Chord) and slot 3 (Mono): set each one's own Mixer pan directly on the bank data,
+        // the same shortcut the Scale/Transpose/Lengths tests already use for a field with no
+        // interesting UI path left to re-prove here - Pan's own UI was already checked above on
+        // slot 1, this part is only about whether the number actually reaches the real trigger.
+        hal.instrumentStore[1].pan = 40;
+        hal.instrumentStore[2].pan = -60;
+
+        // Mute slot 1 and slot 3 from Home (Shift + a key, immediate since nothing is playing yet)
+        // so only slot 2's Chord synth can possibly fire - FakeHal's lastNotePan only remembers the
+        // most recent call, so this isolates which instrument's own pan it is actually recording.
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.setShift(true); app.key(kB1); app.key(kB3); app.setShift(false);
+        app.key(kPlay);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.14)); // just past step 0's 125ms firing point
+        app.key(kStop);
+        CHECK(hal.lastDrumHadOpt == false || hal.drumHits == 0, "slot 1 (Drum kit) was muted - nothing fired from it this time");
+        CHECK(hal.lastNotePan > 0.39f && hal.lastNotePan < 0.41f, "slot 2's Chord synth fired with its own Mixer pan (+40 -> 0.4) - it's the only unmuted instrument, so this is unambiguous");
+
+        // Swap which two are muted: now only slot 1 (Drum) and slot 3 (Mono) can fire.
+        app.setShift(true); app.key(kB1); app.key(kB2); app.key(kB3); app.setShift(false); // un-mute 1 and 3, mute 2
+        app.key(kPlay);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.14));
+        app.key(kStop);
+        CHECK(hal.lastDrumHadOpt && hal.lastDrumOpt.pan > -0.97f && hal.lastDrumOpt.pan < -0.93f, "slot 1's Drum kit: the voice's own pan (0, never touched) plus the Mixer's -95 reached the real trigger as -0.95, the only unmuted instrument here");
     }
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;

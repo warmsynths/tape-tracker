@@ -1792,6 +1792,10 @@ void App::instrumentAdvanceOne(int slot)
                 if (lk.set & seq::Lock::kLevel) level *= (100.0f + (float)lk.level) / 100.0f;
                 if (lk.set & seq::Lock::kPan) opt.pan += (float)lk.pan / 100.0f;
             }
+            // The Mixer's own pan (design M1) stacks on top of the voice's own, same relationship
+            // as every other "pattern/instrument value, song row adds to it" pair in this codebase
+            // - Drums.cpp's own trigger clamps the result to -1..1, so summing freely here is fine.
+            opt.pan += (float)ins.pan / 100.0f;
             opt.level = level < 0.0f ? 0.0f : level;
             hal.synthDrum(v, applyLevel(s.strength() == seq::Accent ? 118 : (s.strength() == seq::HitStep ? 92 : 38), ins.levelDb), &opt);
         }
@@ -1810,7 +1814,8 @@ void App::instrumentAdvanceOne(int slot)
         int8_t tones[5]; int count = 0;
         buildShapedChord(tones, count, n.shape, n.value, Chords::scaleSemis(ins.scale));
         applyVoicing(tones, count, ins.voicing);
-        for (int i = 0; i < count; i++) hal.synthNote(60 + ins.key + tones[i] + ins.lane.transpose + rowTranspose, vel, true);
+        const float panF = (float)ins.pan / 100.0f; // the Mixer's own pan (design M1) - Chord synth has no per-voice pan of its own, so this is simply the instrument's whole pan
+        for (int i = 0; i < count; i++) hal.synthNote(60 + ins.key + tones[i] + ins.lane.transpose + rowTranspose, vel, true, nullptr, nullptr, panF);
         st.noteOn = true;
     }
     else if (ins.machine == seq::Machine::Mono)
@@ -1825,7 +1830,8 @@ void App::instrumentAdvanceOne(int slot)
             if (lk.set & seq::FilterLock::kResonance) resonance += lk.resonance;
         }
         const float cutoffF = clampv(cutoff, 0, 100) / 100.0f, resonanceF = clampv(resonance, 0, 100) / 100.0f;
-        hal.synthNote(monoNoteFor(ins, n.value, n.octave) + ins.lane.transpose + rowTranspose, vel, true, &cutoffF, &resonanceF);
+        const float panF = (float)ins.pan / 100.0f; // the Mixer's own pan (design M1) - same reasoning as Chord synth's own, just above
+        hal.synthNote(monoNoteFor(ins, n.value, n.octave) + ins.lane.transpose + rowTranspose, vel, true, &cutoffF, &resonanceF, panF);
         st.noteOn = true;
     }
     else if (ins.machine == seq::Machine::Sampler && ins.sampleSlot < 48 && n.value < ins.sliceCount)
@@ -2690,9 +2696,10 @@ void App::drawSong(Pen& p) const
 }
 
 //--------------------------------------------------------------------------------------------
-// Mixer (design M1): level is real (see applyLevel above); pan and the reverb/delay sends are
-// drawn as the design shows them, fixed at their centre/zero defaults, since the synth has no
-// per-instrument routing for them yet - see the note on mixFocus in App.h.
+// Mixer (design M1): level and pan are real (see applyLevel above, and Synth::render's own panL/
+// panR); the reverb/delay sends are still drawn as the design shows them, fixed at zero, since
+// there's no per-instrument send bus wired to the shared SendFx unit yet - see the note on
+// mixField in App.h.
 
 void App::instrumentMixKey(int k)
 {
@@ -2701,6 +2708,8 @@ void App::instrumentMixKey(int k)
     // same note on instrumentHomeKey about why Play is a real toggle and kStop a harmless synonym.
     if (k == kPlay) { if (instAllPlaying) instrumentStopAll(); else instrumentPlayAll(); refresh(true); return; }
     if (k == kStop) { instrumentStopAll(); refresh(true); return; }
+    if (k == kLeft) { mixField = 0; refresh(true); return; } // Level
+    if (k == kRight) { mixField = 1; refresh(true); return; } // Pan
     if (shift)
     {
         for (int i = 0; i < seq::kInstruments; i++)
@@ -2769,6 +2778,16 @@ void App::instrumentMixJog(int delta)
 {
     seq::Instrument* ins = instrumentSlot(mixFocus);
     if (ins == nullptr) return;
+    if (mixField == 1)
+    {
+        // Same step sizes as Drum kit's own Sound-page Pan (instrumentSeqJog) - 5 per click, 1
+        // with Shift held, clamped to the same -100 to +100 range.
+        const int step = shift ? 1 : 5;
+        int pan = ins->pan + (delta > 0 ? step : -step);
+        ins->pan = (int8_t)(pan < -100 ? -100 : (pan > 100 ? 100 : pan));
+        refresh(true);
+        return;
+    }
     int db = ins->levelDb + (delta > 0 ? 1 : -1);
     ins->levelDb = (int8_t)(db < -24 ? -24 : (db > 0 ? 0 : db));
     refresh(true);
@@ -2798,18 +2817,25 @@ void App::drawInstrumentMix(Pen& p) const
         p.textMid(x + 10, 24, 57, n, F14B, ins.muted ? c.text : c.bg);
         p.text(x + 40, 57, ins.name, F14B, ins.muted ? c.dim : c.text);
 
+        const bool levelFocused = i == mixFocus && mixField == 0, panFocused = i == mixFocus && mixField == 1;
         const int fh = 168, fill = fh * (24 + ins.levelDb) / 24;
-        p.round(x + 14, 92, 14, fh, mixColor(c.bg, c.text, 12), 7);
+        p.round(x + 14, 92, 14, fh, mixColor(c.bg, c.text, levelFocused ? 20 : 12), 7);
         p.round(x + 14, 92 + fh - fill, 14, fill, d, 7);
         char db[8]; fmt(db, sizeof db, "%d", ins.levelDb);
         p.text(x + 44, 92, db, F17B, c.text);
         p.text(x + 44, 112, "dB", F12, c.dim);
 
-        // Pan and the sends: drawn at their fixed centre/zero defaults - not wired to real DSP yet.
-        p.round(x + 10, 278, 72, 6, mixColor(c.bg, c.text, 20), 3);
+        // Pan - real: splits a melodic voice's output across left/right at the synth itself
+        // (Synth::render), or stacks on Drum kit's own per-voice Sound-page pan. The sends below
+        // are still fixed at zero - see the note where instrumentMixKey is defined.
+        p.round(x + 10, 278, 72, 6, mixColor(c.bg, c.text, panFocused ? 28 : 20), 3);
         p.rect(x + 45, 273, 2, 16, c.dim);
-        p.dot(x + 46, 281, 6, d);
-        p.text(x + 10, 290, "centre", F12, c.dim);
+        const int panDotX = x + 10 + 3 + ((int)ins.pan + 100) * 66 / 200; // the track's own 72px width, inset 3px either side so the dot never clips its rounded ends
+        p.dot(panDotX, 281, 6, d);
+        char panLabel[12];
+        if (ins.pan == 0) fmt(panLabel, sizeof panLabel, "centre");
+        else fmt(panLabel, sizeof panLabel, ins.pan < 0 ? "L%d" : "R%d", ins.pan < 0 ? -ins.pan : ins.pan);
+        p.text(x + 10, 290, panLabel, F12, c.dim);
         p.text(x + 10, 310, "Rev", F12, c.dim);
         p.round(x + 38, 316, 44, 5, mixColor(c.bg, c.text, 20), 2);
         p.text(x + 10, 328, "Dly", F12, c.dim);
@@ -2821,8 +2847,8 @@ void App::drawInstrumentMix(Pen& p) const
         p.textMid(x + 48, 34, 358, "S", F14B, ins.solo ? c.bg : c.text);
     }
     if (soloArmed) p.text(16, 396, "Solo armed - press a key to solo that instrument, or Copy again to cancel.", F14B, c.text);
-    else { char hint1[80]; fmt(hint1, sizeof hint1, "Instrument %d is in focus. Turn the jog for its level.", mixFocus + 1); p.text(16, 396, hint1, F14B, c.text); }
-    p.text(16, 418, "B1 to B8 focus; Shift + key mutes, Copy then key solos. Pan and sends aren't real yet.", F12, c.dim);
+    else { char hint1[96]; fmt(hint1, sizeof hint1, "Instrument %d is in focus. Turn the jog for its %s.", mixFocus + 1, mixField == 1 ? "pan" : "level"); p.text(16, 396, hint1, F14B, c.text); }
+    p.text(16, 418, "B1 to B8 focus; Left/Right: Level or Pan; Shift + key mutes, Copy then key solos. Sends aren't real yet.", F12, c.dim);
     const char* labels[8];
     for (int i = 0; i < seq::kInstruments; i++) labels[i] = instrumentAt(i).empty() ? "Empty" : instrumentAt(i).name;
     p.buttons(labels, (uint8_t)(1 << mixFocus));

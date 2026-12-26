@@ -80,12 +80,13 @@ void Synth::setVoiceLimit(int n)
     }
 }
 
-void Synth::startVoice(Voice& v, int note, int velocity, bool fltOverride, float ovCutoff, float ovReso)
+void Synth::startVoice(Voice& v, int note, int velocity, bool fltOverride, float ovCutoff, float ovReso, float pan)
 {
     const bool wasBusy = v.busy();
     v.fltOverride = fltOverride;
     v.ovCutoff = ovCutoff;
     v.ovReso = ovReso;
+    v.ovPan = pan;
     v.midi = note;
     v.note = (float)note;
     if (!(p.mono && wasBusy)) v.pitch = (float)note; // a mono lead glides from the last note, the rest start on pitch
@@ -150,7 +151,7 @@ void Synth::initString(Voice& v, int note, float vel)
     v.ksP = li + 2;
 }
 
-void Synth::noteOn(int note, int velocity, const float* cutoff, const float* resonance)
+void Synth::noteOn(int note, int velocity, const float* cutoff, const float* resonance, float pan)
 {
     if (velocity < 1) { noteOff(note); return; }
     const bool ov = cutoff != nullptr;
@@ -158,7 +159,7 @@ void Synth::noteOn(int note, int velocity, const float* cutoff, const float* res
     const float ors = resonance != nullptr ? *resonance : 0.0f;
     if (p.mono)
     {
-        startVoice(voice[0], note, velocity, ov, oc, ors);
+        startVoice(voice[0], note, velocity, ov, oc, ors, pan);
         for (int i = 1; i < kVoices; i++) voice[i].gate = false, voice[i].amp.release();
         return;
     }
@@ -173,17 +174,17 @@ void Synth::noteOn(int note, int velocity, const float* cutoff, const float* res
         // taking over a sounding voice: it fades out over one block, then the new note starts on it
         pick->pendNote = note;
         pick->pendVel = velocity;
-        pick->pendFltOverride = ov; pick->pendOvCutoff = oc; pick->pendOvReso = ors;
+        pick->pendFltOverride = ov; pick->pendOvCutoff = oc; pick->pendOvReso = ors; pick->pendOvPan = pan;
         return;
     }
     if (pick->busy() && pick->pendNote != kNoPending)
     {
         pick->pendNote = note;
         pick->pendVel = velocity;
-        pick->pendFltOverride = ov; pick->pendOvCutoff = oc; pick->pendOvReso = ors;
+        pick->pendFltOverride = ov; pick->pendOvCutoff = oc; pick->pendOvReso = ors; pick->pendOvPan = pan;
         return;
     }
-    startVoice(*pick, note, velocity, ov, oc, ors);
+    startVoice(*pick, note, velocity, ov, oc, ors, pan);
 }
 
 void Synth::noteOff(int note)
@@ -261,7 +262,7 @@ void Synth::render(float* left, float* right, int n)
         SeqSink sink(this);
         sequencer.render((uint32_t)n, sink);
     }
-    for (int i = 0; i < n; i++) sum[i] = 0.0f;
+    for (int i = 0; i < n; i++) { sumL[i] = 0.0f; sumR[i] = 0.0f; }
 
     // block-rate values
     auto timeK = [&](float seconds) { const float s = seconds < 0.002f ? 0.002f : seconds; const float k = 4.6f / (s * rate); return k > 1.0f ? 1.0f : k; };
@@ -318,6 +319,11 @@ void Synth::render(float* left, float* right, int n)
 
         const float keyOct = (note - 60.0f) / 12.0f * p.keyTrack;
         const float velScale = 0.4f + 0.6f * v.vel;
+        // The Mixer's pan (design M1) - same equal-gain-per-side formula Drums.cpp's own pan
+        // already uses, applied here to split what used to be one mono sum into left and right.
+        const float panClamped = v.ovPan < -1.0f ? -1.0f : (v.ovPan > 1.0f ? 1.0f : v.ovPan);
+        const float panL = panClamped > 0.0f ? 1.0f - panClamped : 1.0f;
+        const float panR = panClamped < 0.0f ? 1.0f + panClamped : 1.0f;
         float y0 = v.y[0], y1 = v.y[1], y2 = v.y[2], y3 = v.y[3];
         float sub = v.subPhase;
         float phA = v.phA, phB = v.phB, g = v.g, gTarget = v.g;
@@ -409,7 +415,9 @@ void Synth::render(float* left, float* right, int n)
                 y3 += g * (y2 - y3);
 
                 fadeMul -= fadeStep;
-                sum[i] += y3 * v.amp.value * velScale * 0.5f * fadeMul;
+                const float voiceOut = y3 * v.amp.value * velScale * 0.5f * fadeMul;
+                sumL[i] += voiceOut * panL;
+                sumR[i] += voiceOut * panR;
             }
         };
         if (oscType == SynthOsc::Fm)
@@ -483,7 +491,7 @@ void Synth::render(float* left, float* right, int n)
             for (float& s : v.y) s = 0.0f;
             if (next >= 0)
             {
-                startVoice(v, next, vel, v.pendFltOverride, v.pendOvCutoff, v.pendOvReso);
+                startVoice(v, next, vel, v.pendFltOverride, v.pendOvCutoff, v.pendOvReso, v.pendOvPan);
                 if (released) { v.gate = false; v.amp.release(); v.flt.release(); }
             }
         }
@@ -494,12 +502,12 @@ void Synth::render(float* left, float* right, int n)
         // soft saturation: the gain goes up with the drive and is taken off again, so the level stays about the same
         const float g = 1.0f + p.drive + p.drive * p.drive * 7.0f;
         const float inv = 1.0f / g;
-        for (int i = 0; i < n; i++) sum[i] = stmlib::SoftClip(sum[i] * g) * inv;
+        for (int i = 0; i < n; i++) { sumL[i] = stmlib::SoftClip(sumL[i] * g) * inv; sumR[i] = stmlib::SoftClip(sumR[i] * g) * inv; }
     }
     for (int i = 0; i < n; i++)
     {
-        left[i] = sum[i] * p.level;
-        right[i] = left[i];
+        left[i] = sumL[i] * p.level;
+        right[i] = sumR[i] * p.level;
     }
     if (p.ensemble > 0.0f)
     {

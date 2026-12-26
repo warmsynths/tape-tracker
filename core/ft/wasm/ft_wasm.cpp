@@ -440,7 +440,7 @@ class EmuHal : public Hal
     // the chord pads: the synth, or the current sample pitched
     Synth synth;
     void synthSetPatch(const SynthPatch& patch) override { synth.setPatch(patch); }
-    void synthNote(int note, int velocity, bool on, const float* cutoff = nullptr, const float* resonance = nullptr) override { if (on) synth.noteOn(note, velocity, cutoff, resonance); else synth.noteOff(note); }
+    void synthNote(int note, int velocity, bool on, const float* cutoff = nullptr, const float* resonance = nullptr, float pan = 0.0f) override { if (on) synth.noteOn(note, velocity, cutoff, resonance, pan); else synth.noteOff(note); }
     float synthAmp = 1.0f;
     void synthAllOff() override { synth.allNotesOff(); }
     void synthDrum(int voice, int velocity, const ft::Hal::SynthOpt* opt) override

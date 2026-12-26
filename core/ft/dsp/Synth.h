@@ -52,7 +52,11 @@ class Synth
     // just the voice this note starts instead of the shared patch's - the first per-instrument
     // DSP setting (Mono synth's own Filter page, design A4). nullptr (the default): behaves exactly
     // as before this existed.
-    void noteOn(int note, int velocity, const float* cutoff = nullptr, const float* resonance = nullptr); // velocity 1 to 127
+    // `pan` (-1 left to +1 right) is the Instrument Sequencer's Mixer (design M1) - every melodic
+    // voice was mixed dead centre before this (render() just copied left into right), so unlike
+    // cutoff/resonance this has no "shared patch default" to fall back to: 0.0f (centre) is simply
+    // what a note gets when its instrument's own Mixer pan is centre too.
+    void noteOn(int note, int velocity, const float* cutoff = nullptr, const float* resonance = nullptr, float pan = 0.0f); // velocity 1 to 127
     void noteOff(int note);
     void allNotesOff();
     bool active() const;
@@ -98,11 +102,16 @@ class Synth
         float ovCutoff = 0.5f, ovReso = 0.0f;
         bool pendFltOverride = false;
         float pendOvCutoff = 0.5f, pendOvReso = 0.0f;
+        // The Mixer's own pan (design M1) - stored on the voice the same way as the filter
+        // override just above, read by render() to split this voice's output across left/right
+        // instead of the old flat mono-to-both-channels copy.
+        float ovPan = 0.0f;
+        float pendOvPan = 0.0f;
         uint32_t age = 0;
         bool busy() const { return amp.stage != 0; }
     };
 
-    void startVoice(Voice& v, int note, int velocity, bool fltOverride = false, float ovCutoff = 0.5f, float ovReso = 0.0f);
+    void startVoice(Voice& v, int note, int velocity, bool fltOverride = false, float ovCutoff = 0.5f, float ovReso = 0.0f, float pan = 0.0f);
     void advance(Env& e, float attackRate, float decayK, float sustain, float releaseK, bool gate);
 
     SynthPatch p{};
@@ -121,7 +130,10 @@ class Synth
     plaits::Overdrive overdrive;
     plaits::Ensemble ensemble;
     float ensembleBuffer[1024] = {};
-    float mixA[kMaxBlock], mixB[kMaxBlock], sum[kMaxBlock], outR[kMaxBlock];
+    float mixA[kMaxBlock], mixB[kMaxBlock];
+    // Two buffers, not one: every voice now pans (design M1's Mixer), so left and right can differ
+    // from the very first mix step - sumR reuses what used to be an unused `outR` field.
+    float sumL[kMaxBlock], sumR[kMaxBlock];
     static constexpr int kKsLen = 800;                // longest string loop: about 55 Hz
     int16_t ks[kVoices][kKsLen] = {};                 // the plucked strings, one loop each (16-bit, scaled by 16384)
     void initModal(Voice& v, int note, float vel);

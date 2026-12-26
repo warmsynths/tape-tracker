@@ -135,6 +135,37 @@ int main()
         // fltOverride/ovCutoff/ovReso from its own parameters on every call, with nothing anywhere
         // that could leave a stale value in place.
     }
+    {   // noteOn's own pan (the Mixer's pan, design M1) actually splits this voice's output across
+        // left and right - before this existed, render() just copied left into right outright, so
+        // a note hard-panned either way with a silent opposite channel is the real discriminator.
+        auto renderStereo = [](Synth& s, float seconds)
+        {
+            std::vector<float> l, r;
+            float lb[128], rb[128];
+            for (int done = 0; done < (int)(seconds * kRate); done += 128)
+            {
+                s.render(lb, rb, 128);
+                for (int i = 0; i < 128; i++) { l.push_back(lb[i]); r.push_back(rb[i]); }
+            }
+            return std::make_pair(l, r);
+        };
+        SynthPatch p = synthPreset(0);
+        p.ensemble = 0; p.drive = 0; // both would otherwise blur a clean left/right comparison
+        s.init(kRate); s.setPatch(p); s.noteOn(50, 110, nullptr, nullptr, -1.0f); // hard left
+        auto hardLeft = renderStereo(s, 0.3f);
+        CHECK(peakOf(hardLeft.first, 500, hardLeft.first.size()) > 0.05f, "hard left: the left channel still carries the note");
+        CHECK(peakOf(hardLeft.second, 500, hardLeft.second.size()) < 0.001f, "hard left: the right channel is silent, not the old flat mono copy");
+
+        s.init(kRate); s.setPatch(p); s.noteOn(50, 110, nullptr, nullptr, 1.0f); // hard right
+        auto hardRight = renderStereo(s, 0.3f);
+        CHECK(peakOf(hardRight.second, 500, hardRight.second.size()) > 0.05f, "hard right: the right channel carries the note");
+        CHECK(peakOf(hardRight.first, 500, hardRight.first.size()) < 0.001f, "hard right: the left channel is silent");
+
+        s.init(kRate); s.setPatch(p); s.noteOn(50, 110); // centre (the default, as before pan existed)
+        auto centre = renderStereo(s, 0.3f);
+        const float cl = peakOf(centre.first, 500, centre.first.size()), cr = peakOf(centre.second, 500, centre.second.size());
+        CHECK(cl > 0.05f && cr > 0.05f && cl / cr > 0.95f && cl / cr < 1.05f, "centre (pan 0, every caller before this existed): left and right still come out equal, same as the old mono-to-both copy");
+    }
     {   // the tweak knobs and the settings list
         const SynthPatch& base = synthPreset(0);
         SynthMacros none;
