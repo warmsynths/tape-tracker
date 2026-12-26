@@ -58,12 +58,26 @@ enum class Screen : uint8_t
     InstrumentSeq,  // one instrument's own sequencer - all four machines are real (design A1 to A7): Drum kit, Chord synth, Mono synth, Sampler (design A6 - slices are this instrument's own loaded pad-sample slot, start/end narrowed per slice at trigger time, no new audio data or Hal method)
     PatternBank,    // the pattern bank (design N1/N2) - reached with Pattern from anywhere in the Instrument Sequencer
     InstrumentMix,  // the mixer (design M1) - reached with Master from anywhere in the Instrument Sequencer
-    Song            // the song arranger (design G1) - reached with File from anywhere in the Instrument Sequencer.
+    Song,           // the song arranger (design G1) - reached with File from anywhere in the Instrument Sequencer.
                     // Real for: a list of rows (pattern + repeats + label + mutes + transpose +
                     // fill + a tempo ramp into the next row), moving the cursor, tapping a pattern
                     // pad to cue the cursor row, Insert/Delete, G3's range select/loop, G4's
                     // windowing past 32 rows, and real auto-advance during playback (songCueRow/
                     // songAdvanceRow - see their own comments for "how long is a row").
+    InstrumentExport // design X1-X3: render the song or the current pattern to a real WAV file on
+                     // the SD card, captured live through Hal's existing mixRecStart/mixRecRead
+                     // (the same tap the old Four-Track role's own export already used, now
+                     // reached while the Instrument Sequencer plays instead) - a second, separate
+                     // screen from the old Screen::Export, same reasoning as Song/PatternBank/
+                     // InstrumentMix each being their own screen rather than reusing the old
+                     // same-named one. Reached with Sample Rec (kSampleRec) - free within
+                     // inInstrumentWorld(), same kind of pragmatic pick as Instr/Pattern/Master/
+                     // File each were; design X1 says "File opens this" in its own idealized
+                     // key map, but File is already spent on Song here. Mix is real; design X1's
+                     // own per-instrument stems are a known, deliberate gap this pass - they'd
+                     // need N additional full-length real-time passes (one per instrument, each
+                     // muting every other one), and the scope here is already large enough
+                     // without that.
 };
 
 enum class Popup : uint8_t
@@ -665,6 +679,38 @@ class App
     void songPad(int pad, bool down);
     void songJog(int delta); // edits the cursor row's focused field: Pattern, Repeats or Label (Mutes is Shift + B1 to B8, not the jog)
     void drawSong(class Pen& p) const;
+    // ---- Export (InstrumentPages.cpp, design X1-X3): renders Song or the current Pattern to a
+    // real WAV file on the SD card, captured live through Hal's existing mixRecStart/mixRecRead
+    // while the Instrument Sequencer actually plays it - there's no offline/faster-than-real-time
+    // render path, so this takes exactly as long as the thing being exported does. The mix is
+    // real; design X1's own per-instrument stems are a known gap this pass (see the comment on
+    // Screen::InstrumentExport for why).
+    enum class ExportWhat : uint8_t { Pattern, Song };
+    ExportWhat exportWhat = ExportWhat::Pattern; // B1 on X1
+    bool exportTails = false; // B5 on X1: a few extra seconds of capture past the natural end, to let reverb/delay ring out
+    enum class ExportState : uint8_t { Idle, Rendering, Done };
+    ExportState exportState = ExportState::Idle;
+    uint32_t exportElapsedMs = 0, exportTotalMs = 0; // X2's progress bar
+    uint32_t exportLastTickMs = 0; // for the tail countdown's own delta-time
+    int exportTailMsLeft = 0;
+    bool exportTailsPending = false;
+    char exportPath[48] = {};
+    uint32_t exportFrames = 0; // frames actually written so far - the WAV header's own byte counts were computed from exportTotalMs up front, this is just for X3's file-size display
+    bool exportHearing = false; // B1 on X3: previewing the rendered file back
+    // The natural-end detector: Pattern watches its own governing instrument's step wrap once;
+    // Song watches songActiveRow reaching the last row, then wrapping back to row 0 - both read
+    // fresh each tick rather than hooking instrumentAdvanceOne, since this doesn't need to affect
+    // playback itself, only observe it.
+    int exportGoverningSlot = -1;
+    int exportLastSeenStep = -1;
+    bool exportSawLastRow = false;
+    uint32_t patternDurationMs(int slot) const; // one loop of that bank slot's own longest-configured instrument, at its own tempo/scale - peeks the bank for any slot but the current one, which reads live data instead (the bank's own copy of it is only as fresh as the last save)
+    void instrumentExportKey(int k);
+    void drawInstrumentExport(class Pen& p) const;
+    void exportStart(); // B8 on X1
+    void exportCancel(); // B8 on X2: stop and delete the half-written file
+    void exportFinish(); // called by exportTick once the natural end (plus any tail) is reached
+    void exportTick(); // called every App::tick() while Rendering
     // ---- Mixer (InstrumentPages.cpp, design M1): level, pan, the reverb/delay sends, mute and
     // solo are all real - level scales the velocity of every note or hit as it triggers
     // (instrumentAdvanceOne), pan splits a melodic voice's output across left/right at the synth
@@ -682,7 +728,7 @@ class App
     void instrumentMixKey(int k);
     void instrumentMixJog(int delta);
     void drawInstrumentMix(class Pen& p) const;
-    bool inInstrumentWorld() const { return current == Screen::InstrumentHome || current == Screen::InstrumentPick || current == Screen::BeatLibrary || current == Screen::InstrumentSeq || current == Screen::PatternBank || current == Screen::InstrumentMix || current == Screen::Song; }
+    bool inInstrumentWorld() const { return current == Screen::InstrumentHome || current == Screen::InstrumentPick || current == Screen::BeatLibrary || current == Screen::InstrumentSeq || current == Screen::PatternBank || current == Screen::InstrumentMix || current == Screen::Song || current == Screen::InstrumentExport; }
     // ---- Recording: the ready screen, what is heard while recording, the loop region (RecPages.cpp)
     struct RecUi
     {

@@ -171,6 +171,12 @@ void App::key(int k)
     // situation as Instr/Home; File was free here the same way Instr was) - pressed again from
     // Song itself, it falls through to songKey, which leaves to Home.
     if (k == kFile && inInstrumentWorld() && current != Screen::Song) { open(Screen::Song); return; }
+    // Design X1 says "File opens this," but File is already spent on Song here - Sample Rec
+    // (kSampleRec) was free within the Instrument Sequencer (it only means anything old-Four-
+    // Track-side, via the redirect table/Main's own switch further below, neither of which this
+    // check ever reaches). Pressed again from Export itself, it falls through to
+    // instrumentExportKey, which leaves to Home (same shape as every other screen here).
+    if (k == kSampleRec && inInstrumentWorld() && current != Screen::InstrumentExport) { open(Screen::InstrumentExport); return; }
     if (k == kPlay && shift && job == Job::None && !fwUpdating && current != Screen::NameEntry && current != Screen::Tempo)
     {
         // Shift + Play switches the click (metronome) on or off
@@ -1700,6 +1706,7 @@ void App::tick()
     if (latencyDirty && hal.millis() - latencyDirtyAt > 1500) { latencyDirty = false; latencySave(); loopCfgSave(); }
     seqPoll();
     instrumentTickAll();
+    exportTick();
     instrumentSeqHoldTick();
     patternBankHoldTick();
     instrumentLibraryTick();

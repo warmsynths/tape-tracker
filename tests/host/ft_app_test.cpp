@@ -4368,6 +4368,112 @@ int main()
         CHECK(bytes() < 8172, "the recording display is under the display chip's limit too");
         app.key(kRec);
     }
+    {   // Export (design X1-X3): renders the current pattern or the song to a real WAV file,
+        // captured live through Hal's existing mixRecStart/mixRecRead while the Instrument
+        // Sequencer actually plays it. FakeHal's own mixRecRead produces a fixed, finite amount
+        // of fake audio (128*40 = 5120 frames, ~116ms worth) regardless of how long the real
+        // render runs, so this checks what's actually checkable against that: the header lands
+        // correctly at the very start, the file keeps growing as audio arrives, Cancel really
+        // deletes it, and the state machine reaches Done off the real loop-completion signal -
+        // not the file's own final byte count, which this simulation can't produce.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty
+        app.pad(0, true); app.pad(0, false); // Kick on step 1
+        app.key(kB8); // Home
+
+        const uint32_t startedAtMs = hal.nowMs;
+        app.key(kSampleRec); // Export - X1
+        CHECK(app.screen() == Screen::InstrumentExport, "Sample Rec opens Export");
+        app.key(kB8); // Render - starts rendering the current pattern, mix only
+        char expectPath[48]; std::snprintf(expectPath, sizeof expectPath, "Exports/Export_pattern_%u.wav", (unsigned)startedAtMs); // this test file has no MiniFmt.h of its own (it's only ever reached App.h's other screens via Pen.h, never included here) - std::snprintf, not fmt, matching exactly what exportStart() itself builds. No leading slash - FakeHal's own fileWrite treats the path as a plain map key, same string exportStart() itself constructs
+        CHECK(hal.fileSize(expectPath) == 44, "the WAV header (44 bytes, nothing else yet) is written the instant rendering starts");
+
+        auto advanceMs = [&](uint32_t ms) { hal.advance(app, ms * 128u / 3u); };
+        advanceMs(50);
+        const uint32_t sizeSoonAfter = hal.fileSize(expectPath);
+        CHECK(sizeSoonAfter > 44, "real audio is already being appended past the header, this early in");
+        advanceMs(50);
+        CHECK(hal.fileSize(expectPath) >= sizeSoonAfter, "the file keeps growing (or has already received all 5120 of FakeHal's fake frames, in which case it simply stops short of shrinking - either way, it never goes backwards)");
+        app.key(kB1); // B1 does nothing while Rendering (only B8 Cancel is live) - confirms the one real control left
+        CHECK(!hal.previewing, "B1 is Cancel's screen's own B8, not Hear mix, while still rendering - this did nothing");
+
+        advanceMs(4250); // comfortably past one full loop (32 steps, wrap detected at 4125ms) - the pattern's own natural end
+        app.key(kB1); // now on X3 (Done, since the pattern wasn't Tails-equipped) - B1 is Hear mix here
+        CHECK(hal.previewing, "rendering reached Done off the real loop-completion signal, and B1 now previews the file - this only succeeds if the state machine actually transitioned");
+        app.key(kB1); // stop hearing it
+        CHECK(!hal.previewing, "B1 again stops the preview");
+
+        app.key(kB8); // Home
+        CHECK(app.screen() == Screen::InstrumentHome, "B8 on Done leaves back to Home");
+
+        // Cancel: start again, advance a little, cancel, and confirm the half-written file is
+        // genuinely gone, not just abandoned.
+        app.key(kSampleRec);
+        const uint32_t startedAtMs2 = hal.nowMs;
+        app.key(kB8);
+        char expectPath2[48]; std::snprintf(expectPath2, sizeof expectPath2, "Exports/Export_pattern_%u.wav", (unsigned)startedAtMs2);
+        CHECK(hal.fileSize(expectPath2) == 44, "second render's own header written");
+        advanceMs(100);
+        CHECK(hal.fileSize(expectPath2) > 0, "and it has real content by now");
+        app.key(kB8); // Cancel
+        CHECK(hal.fileSize(expectPath2) == 0, "Cancel deleted the half-written file outright - fileSize of a file that doesn't exist is 0");
+    }
+    {   // Export's Tails option (design X1's "let reverb and delay ring out past the end") - a
+        // real few extra seconds of capture after the natural end is detected, not just a label.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7);
+        app.pad(0, true); app.pad(0, false);
+        app.key(kB8);
+
+        auto advanceMs = [&](uint32_t ms) { hal.advance(app, ms * 128u / 3u); };
+        app.key(kSampleRec);
+        app.key(kB5); // Tails on
+        app.key(kB8); // Render
+        advanceMs(4250); // past the natural end of one loop
+        app.key(kB1); // if Done already, this is Hear mix and starts previewing; if still Rendering (Tails pending), this does nothing
+        CHECK(!hal.previewing, "Tails is on: the natural end alone wasn't enough to reach Done - it's still ringing out");
+        advanceMs(2100); // past Tails' own ~2 second extra window
+        app.key(kB1);
+        CHECK(hal.previewing, "now Done, once the tail actually finished - Tails really added real time, not just a cosmetic label");
+        app.key(kB1);
+        app.key(kB8);
+    }
+    {   // Export's own screen byte budgets, X1 (choosing), X2 (rendering) and X3 (done).
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7);
+        app.pad(0, true); app.pad(0, false);
+        app.key(kB8);
+
+        NullGfx gfx;
+        app.setMeasure(&gfx);
+        auto bytes = [&]()
+        {
+            int total = 0;
+            for (int layer = 0; layer < 6; layer++)
+                if (app.layerVisible(layer))
+                    for (int st = 0; st < app.stagesOf(layer); st++) { Canvas c; c.setMeasure(&gfx); app.draw(layer, st, c); total += c.estimatedBytes(); }
+            return total;
+        };
+        app.key(kSampleRec);
+        std::printf("Export, X1 choosing: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "X1 is under the display chip's limit");
+        app.key(kB8); // Render
+        std::printf("Export, X2 rendering: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "X2 is under the display chip's limit");
+        auto advanceMs = [&](uint32_t ms) { hal.advance(app, ms * 128u / 3u); };
+        advanceMs(4250);
+        std::printf("Export, X3 done: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "X3 is under the display chip's limit");
+    }
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }

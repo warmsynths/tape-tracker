@@ -103,6 +103,7 @@ void App::buildPage()
         case Screen::PatternBank: drawPatternBank(p); break;
         case Screen::InstrumentMix: drawInstrumentMix(p); break;
         case Screen::Song: drawSong(p); break;
+        case Screen::InstrumentExport: drawInstrumentExport(p); break;
         case Screen::Calibrate: drawCalibrate(p); break;
         case Screen::Sets: drawSets(p); break;
         case Screen::SoundAdv: drawSoundAdv(p); break;

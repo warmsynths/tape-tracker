@@ -318,6 +318,7 @@ void App::keyScreen(int k)
         case Screen::PatternBank: patternBankKey(k); break;
         case Screen::InstrumentMix: instrumentMixKey(k); break;
         case Screen::Song: songKey(k); break;
+        case Screen::InstrumentExport: instrumentExportKey(k); break;
         case Screen::SoundAdv: soundAdvKey(k); break;
         case Screen::Load: loadKey(k); break;
         case Screen::Resample: resampleKey(k); break;

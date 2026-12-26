@@ -2789,6 +2789,215 @@ void App::drawSong(Pen& p) const
 }
 
 //--------------------------------------------------------------------------------------------
+// Export (design X1-X3): renders Song or the current Pattern to a real WAV file, captured live
+// through Hal's existing mixRecStart/mixRecRead - the same tap the old Four-Track role's own
+// export already used (FourTrackHal::mixRecStart, connected to the real output's own final
+// mixer) - while the Instrument Sequencer actually plays the thing being exported. There's no
+// offline render path, so this takes as long as the content itself does. Mix only this pass -
+// see the comment on Screen::InstrumentExport in App.h for why stems aren't built yet.
+
+// One loop of `slot`'s own longest-configured instrument, at that pattern's own tempo/scale. The
+// current slot reads live instrument data (more authoritative than its own bank copy, which is
+// only as fresh as the last save); any other slot peeks the bank directly, the same way
+// songEnterFinalRepeat already peeks a different row's own bpm for design G2's tempo ramp.
+uint32_t App::patternDurationMs(int slot) const
+{
+    if (slot == currentPatternSlot)
+    {
+        const int gov = currentGoverningSlot();
+        if (gov < 0) return 0;
+        const seq::Instrument& g = instrumentAt(gov);
+        const int bpm = g.machine == seq::Machine::Drum ? g.drum.bpm : g.lane.bpm;
+        const int scaleIdx = g.machine == seq::Machine::Drum ? g.drum.scaleIdx : g.lane.scaleIdx;
+        return (uint32_t)instrumentSteps(g) * stepMsFor(bpm, scaleIdx);
+    }
+    const seq::BankPattern* bp = hal.patternBank(slot);
+    if (bp == nullptr) return 0;
+    int maxSteps = 0;
+    for (int i = 0; i < seq::kInstruments; i++)
+    {
+        if (instrumentAt(i).empty()) continue; // a slot's own bank data has no machine identity - that lives on the live instrument, which is the same across every pattern
+        const int steps = bp->track[i].bars >= 2 ? 32 : 16;
+        if (steps > maxSteps) maxSteps = steps;
+    }
+    return maxSteps > 0 ? (uint32_t)maxSteps * stepMsFor(bp->bpm, bp->scaleIdx) : 0;
+}
+
+// Builds a standard 44-byte canonical PCM WAV header for `frames` of 16-bit stereo audio at the
+// Hal's own sample rate - written byte by byte (not by overlaying strWavFileHeader, whose struct
+// layout isn't guaranteed portable between this build and the ARM one) so every field lands at
+// its documented offset regardless.
+static void buildWavHeader(uint8_t* h, uint32_t frames, uint32_t rate)
+{
+    auto u32 = [&](int off, uint32_t v) { h[off] = (uint8_t)v; h[off + 1] = (uint8_t)(v >> 8); h[off + 2] = (uint8_t)(v >> 16); h[off + 3] = (uint8_t)(v >> 24); };
+    auto u16 = [&](int off, uint16_t v) { h[off] = (uint8_t)v; h[off + 1] = (uint8_t)(v >> 8); };
+    const uint32_t dataBytes = frames * 4u; // stereo, 16-bit
+    h[0] = 'R'; h[1] = 'I'; h[2] = 'F'; h[3] = 'F';
+    u32(4, 36 + dataBytes);
+    h[8] = 'W'; h[9] = 'A'; h[10] = 'V'; h[11] = 'E';
+    h[12] = 'f'; h[13] = 'm'; h[14] = 't'; h[15] = ' ';
+    u32(16, 16);
+    u16(20, 1); // PCM
+    u16(22, 2); // stereo
+    u32(24, rate);
+    u32(28, rate * 4u); // byte rate
+    u16(32, 4); // block align
+    u16(34, 16); // bits per sample
+    h[36] = 'd'; h[37] = 'a'; h[38] = 't'; h[39] = 'a';
+    u32(40, dataBytes);
+}
+
+void App::exportStart()
+{
+    exportTotalMs = exportWhat == ExportWhat::Pattern ? patternDurationMs(currentPatternSlot) : 0;
+    if (exportWhat == ExportWhat::Song) for (int i = 0; i < songRowCount; i++) exportTotalMs += patternDurationMs(songRows[i].pattern) * songRows[i].repeats;
+    if (exportTotalMs == 0) { refresh(true); return; } // nothing configured to render - stay on X1 rather than produce an empty file
+
+    // No leading slash: FourTrackHal::fileWrite's own fullPath() then resolves this under
+    // FourTrack/ (ensureFolders() already creates FourTrack/Exports specifically for this,
+    // alongside Projects/undo/Drums - this folder has been sitting there unused until now).
+    // A leading slash would land it loose at the SD card's own root instead, and previewFile's
+    // own path-splitting (strrchr on '/') doesn't handle a root-level file with no folder
+    // component correctly - one more reason this needs the Exports subfolder, not root.
+    fmt(exportPath, sizeof exportPath, "Exports/Export_%s_%u.wav", exportWhat == ExportWhat::Song ? "song" : "pattern", (unsigned)hal.millis()); // %u, not %lu - this codebase's own fmt() (MiniFmt.h) has no 'l' length modifier at all
+    const uint32_t totalFrames = (uint32_t)((uint64_t)exportTotalMs * hal.sampleRate() / 1000u) + (exportTails ? hal.sampleRate() * 2u : 0u); // the tail's own 2 extra seconds, already accounted for in the header if it's on
+    uint8_t header[44];
+    buildWavHeader(header, totalFrames, hal.sampleRate());
+    hal.fileWrite(exportPath, header, sizeof header, false); // false: create/truncate, so every append below lands after this header and nothing else
+
+    if (exportWhat == ExportWhat::Pattern) instrumentPlayAll(); // already restarts every configured instrument's own clock at step 0, which is what duration math above (one loop from the start) assumes
+    else { songCueRow(0); songPlaying = true; instrumentPlayAll(); }
+    exportGoverningSlot = currentGoverningSlot();
+    exportLastSeenStep = -1;
+    exportSawLastRow = songRowCount <= 1; // a 1-row song's only row is already its own last one
+    exportFrames = 0;
+    exportElapsedMs = 0;
+    exportLastTickMs = hal.millis();
+    exportTailsPending = false;
+    exportTailMsLeft = 0;
+    hal.mixRecStart();
+    exportState = ExportState::Rendering;
+    refresh(true);
+}
+
+void App::exportCancel()
+{
+    hal.mixRecStop();
+    hal.fileRemove(exportPath);
+    instrumentStopAll();
+    exportState = ExportState::Idle;
+    refresh(true);
+}
+
+void App::exportFinish()
+{
+    hal.mixRecStop();
+    instrumentStopAll();
+    exportState = ExportState::Done;
+    refresh(true);
+}
+
+void App::exportTick()
+{
+    if (exportState != ExportState::Rendering) return;
+    int16_t buf[256 * 2];
+    int n;
+    while ((n = hal.mixRecRead(buf, 256)) > 0)
+    {
+        hal.fileWrite(exportPath, buf, (uint32_t)n * 4u, true);
+        exportFrames += (uint32_t)n;
+    }
+    const uint32_t now = hal.millis();
+    const uint32_t dtMs = now - exportLastTickMs;
+    exportLastTickMs = now;
+    exportElapsedMs += dtMs;
+
+    bool reachedEnd = false;
+    if (exportWhat == ExportWhat::Pattern)
+    {
+        if (exportGoverningSlot >= 0)
+        {
+            const int step = instPlay[exportGoverningSlot].lastStep;
+            if (exportLastSeenStep >= 0 && step < exportLastSeenStep) reachedEnd = true; // wrapped back to 0: one full loop done
+            exportLastSeenStep = step;
+        }
+    }
+    else
+    {
+        if (songActiveRow == songRowCount - 1) exportSawLastRow = true;
+        if (exportSawLastRow && songActiveRow == 0 && exportElapsedMs > 200) reachedEnd = true; // the >200ms guard is so cueing row 0 at the very start of a 1-row song doesn't immediately look like "already wrapped"
+    }
+
+    if (reachedEnd && !exportTailsPending)
+    {
+        if (exportTails) { exportTailsPending = true; exportTailMsLeft = 2000; }
+        else { exportFinish(); return; }
+    }
+    if (exportTailsPending)
+    {
+        exportTailMsLeft -= (int)dtMs;
+        if (exportTailMsLeft <= 0) exportFinish();
+    }
+}
+
+void App::instrumentExportKey(int k)
+{
+    if (exportState == ExportState::Rendering) { if (k == kB8) exportCancel(); return; } // nothing else is live while rendering - X2's only control
+    if (exportState == ExportState::Done)
+    {
+        if (k == kB1) { exportHearing = !exportHearing; hal.previewFile(exportPath, exportHearing); refresh(true); return; }
+        if (k == kB2) { exportState = ExportState::Idle; exportHearing = false; hal.previewFile(exportPath, false); refresh(true); return; } // "Again": back to X1 with the same settings
+        if (k == kB8) { if (exportHearing) hal.previewFile(exportPath, false); exportHearing = false; exportState = ExportState::Idle; open(Screen::InstrumentHome); return; }
+        return;
+    }
+    // X1: choosing what and how.
+    if (k == kSampleRec && exportState == ExportState::Idle) { open(Screen::InstrumentHome); return; } // pressed again from X1 itself: leave, same shape as every other Instrument Sequencer screen
+    if (k == kB1) { exportWhat = exportWhat == ExportWhat::Pattern ? ExportWhat::Song : ExportWhat::Pattern; refresh(true); return; }
+    if (k == kB5) { exportTails = !exportTails; refresh(true); return; }
+    if (k == kB8) { exportStart(); return; }
+}
+
+void App::drawInstrumentExport(Pen& p) const
+{
+    const Palette& c = pal;
+    p.text(16, 9, "Export", F17B, c.text);
+    if (exportState == ExportState::Rendering)
+    {
+        const uint32_t total = exportTotalMs + (exportTails ? 2000u : 0u);
+        const int pct = total > 0 ? (int)(exportElapsedMs * 100u / total) : 0;
+        p.text(16, 60, exportTailsPending ? "Letting reverb and delay ring out..." : "Rendering...", F17B, c.text);
+        p.round(16, 100, 400, 20, mixColor(c.bg, c.text, 16), 10);
+        p.round(16, 100, 400 * (pct > 100 ? 100 : pct) / 100, 20, c.rec, 10);
+        char pctLine[8]; fmt(pctLine, sizeof pctLine, "%d%%", pct > 100 ? 100 : pct);
+        p.text(16, 130, pctLine, F14B, c.dim);
+        p.text(16, 418, "B8 cancels and deletes the half-written file.", F12, c.dim);
+        const char* labels[8] = { "", "", "", "", "", "", "", "Cancel" };
+        p.buttons(labels);
+        return;
+    }
+    if (exportState == ExportState::Done)
+    {
+        p.text(16, 60, "Done", F17B, c.text);
+        char line[64]; fmt(line, sizeof line, "FourTrack/%s, %u KB", exportPath, (unsigned)(hal.fileSize(exportPath) / 1024u)); // design X3's "the files with their sizes and the folder they are in" - exportPath itself is already relative to FourTrack/ (see exportStart's own comment on why)
+        p.text(16, 92, line, F14B, c.text);
+        p.text(16, 418, exportHearing ? "Playing back - B1 to stop." : "B1 hears it back. B2 renders again. B8 leaves.", F12, c.dim);
+        const char* labels[8] = { exportHearing ? "Stop" : "Hear mix", "Again", "", "", "", "", "", "Home" };
+        p.buttons(labels, (uint8_t)(1 | 2));
+        return;
+    }
+    char whatLine[48]; fmt(whatLine, sizeof whatLine, "What: %s", exportWhat == ExportWhat::Song ? "the song" : "the current pattern");
+    p.text(16, 60, whatLine, F17B, c.text);
+    char tailsLine[32]; fmt(tailsLine, sizeof tailsLine, "Tails: %s", exportTails ? "on" : "off");
+    p.text(16, 90, tailsLine, F14B, c.dim);
+    if (exportWhat == ExportWhat::Song && songRowCount == 0) p.text(16, 396, "The song is empty - nothing to render.", F14B, c.warn);
+    else if (exportWhat == ExportWhat::Pattern && currentGoverningSlot() < 0) p.text(16, 396, "No instrument is configured - nothing to render.", F14B, c.warn);
+    else p.text(16, 396, "B8 renders the mix to a WAV file on the SD card.", F14B, c.text);
+    p.text(16, 418, "B1: Song or Pattern. B5: Tails (let reverb/delay ring out). Stems aren't built yet.", F12, c.dim);
+    const char* labels[8] = { "What", "", "", "", "Tails", "", "", "Render" };
+    p.buttons(labels);
+}
+
+//--------------------------------------------------------------------------------------------
 // Mixer (design M1): level, pan and the reverb/delay sends are all real - see applyLevel above,
 // Synth::render's own panL/panR and sendRev/sendDel, and FourTrackHal::connectRecorder's own
 // comment on why this is a second, independent SendFx unit rather than the old Four-Track role's.
