@@ -975,32 +975,34 @@ void App::drawInstrumentSeq(Pen& p) const
         char hint1[64]; fmt(hint1, sizeof hint1, "%s in Drums. Pads 1 to 32 toggle a hit for this voice.", seqVoiceName(seqVoiceSel));
         p.text(16, 396, hint1, F14B, c.text);
     }
-    else if (ins.machine == seq::Machine::Chord && seqPage == 1)
+    else if (ins.machine == seq::Machine::Chord && seqPage == 2)
     {
-        // Key page (design A10's "the machine's own page", Chord synth's Harmony): every chord's
-        // notes come from here - Scale changes the chord table itself (buildDiatonicChords), not
-        // just this page's own display.
+        // Key page (design A10's "the machine's own page", Chord synth's Harmony - A10 keeps it
+        // last in the page order, after Voicing, which is why it's seqPage 2 and Voicing is 1):
+        // every chord's notes come from here - Scale changes the chord table itself
+        // (buildDiatonicChords), not just this page's own display.
         p.text(16, 42, "The key every chord is drawn from.", F12, c.dim);
         char tiles[2][24];
         fmt(tiles[0], sizeof tiles[0], "Key: %s", Chords::keyName(ins.key));
         fmt(tiles[1], sizeof tiles[1], "Scale: %s", Chords::scaleName(ins.scale));
         for (int i = 0; i < 2; i++) p.text(16, 260 + i * 20, tiles[i], i == keyFocus ? F14B : F12, i == keyFocus ? c.text : c.dim);
-        p.text(16, 396, "Left: Trig page. Right: Voicing page.", F12, c.dim);
+        p.text(16, 396, "Left: Voicing page. Right: Trig page.", F12, c.dim);
         p.text(16, 418, "Play/Stop play every instrument together. B8 goes back to the instruments.", F12, c.dim);
         const char* labels[8] = { tiles[0], tiles[1], "", "", "", "", "", "Home" };
         p.buttons(labels, (uint8_t)(1 << keyFocus));
         return;
     }
-    else if (ins.machine == seq::Machine::Chord && seqPage == 2)
+    else if (ins.machine == seq::Machine::Chord && seqPage == 1)
     {
-        // Voicing page (design A10): Close (plain stacked thirds), Open (the third moved up an
-        // octave) or Drop2 (the fifth dropped an octave to become the new bass note) - the same
-        // real transform the old Chords role already applies to a chord played live, reused here
-        // on the diatonic table instead of reimplemented.
+        // Voicing page (design A10: "the Chord synth adds Voicing before Filter and keeps Harmony
+        // last" - so Voicing sits right after Trig, at seqPage 1): Close (plain stacked thirds),
+        // Open (the third moved up an octave) or Drop2 (the fifth dropped an octave to become the
+        // new bass note) - the same real transform the old Chords role already applies to a chord
+        // played live, reused here on the diatonic table instead of reimplemented.
         p.text(16, 42, "How every chord is spread - every step re-voices at once, nothing to re-enter.", F12, c.dim);
         char tile[24]; fmt(tile, sizeof tile, "Voicing: %s", Chords::voicingName(ins.voicing));
         p.text(16, 260, tile, F14B, c.text);
-        p.text(16, 396, "Left: Key page. Right: Trig page.", F12, c.dim);
+        p.text(16, 396, "Left: Trig page. Right: Key page.", F12, c.dim);
         p.text(16, 418, "Play/Stop play every instrument together. B8 goes back to the instruments.", F12, c.dim);
         const char* labels[8] = { tile, "", "", "", "", "", "", "Home" };
         p.buttons(labels, 1);
@@ -1014,7 +1016,7 @@ void App::drawInstrumentSeq(Pen& p) const
         p.text(16, 42, hdr, F12, c.dim);
         char cn[40]; fmt(cn, sizeof cn, "Chord to place: %s (%s)", kChordLabel[cf], kChordJob[cf]);
         p.text(16, 300, cn, F14B, c.text);
-        p.text(16, 320, "Up/Down change which chord a pad places. Left: Voicing page. Right: Key page. Hold a step to edit it.", F12, c.dim);
+        p.text(16, 320, "Up/Down change which chord a pad places. Left: Key page. Right: Voicing page. Hold a step to edit it.", F12, c.dim);
         p.text(16, 356, "Shift + a step, then another: select a range to edit together.", F12, c.dim);
         char hint1[80]; fmt(hint1, sizeof hint1, "Chords. Pads 1 to 32 place %s on that step; press again to remove or replace it.", kChordLabel[cf]);
         p.text(16, 396, hint1, F14B, c.text);
@@ -1131,9 +1133,10 @@ void App::instrumentSeqKey(int k)
     // step is released rather than carried across (there is nothing there to keep editing).
     if (ins.machine != seq::Machine::Empty && (k == kLeft || k == kRight))
     {
-        // Chord synth has three pages (Trig, Key, Voicing - design A10's Harmony and Voicing);
-        // Mono synth has three too now (Trig, Key, Filter - design A3/A4); Drum kit and Sampler
-        // have two each (Trig and Sound, Trig and Sample).
+        // Chord synth has three pages (Trig, Voicing, Key - design A10: "the Chord synth adds
+        // Voicing before Filter and keeps Harmony last", so Key/Harmony is the last of the three
+        // here too); Mono synth has three too now (Trig, Key, Filter - design A3/A4); Drum kit and
+        // Sampler have two each (Trig and Sound, Trig and Sample).
         const int pages = (ins.machine == seq::Machine::Chord || ins.machine == seq::Machine::Mono) ? 3 : 2;
         seqPage = (seqPage + (k == kRight ? 1 : -1) + pages) % pages;
         heldTileFocus = 0;
@@ -1241,11 +1244,11 @@ void App::instrumentSeqKey(int k)
     {
         chordFocus = (chordFocus + (k == kUp ? ins.chordCount - 1 : 1)) % ins.chordCount;
     }
-    else if (ins.machine == seq::Machine::Chord && seqPage == 1)
+    else if (ins.machine == seq::Machine::Chord && seqPage == 2)
     {
         for (int i = 0; i < 2; i++) if (k == kB1 + i) { keyFocus = i; break; }
     }
-    else if (ins.machine == seq::Machine::Chord && seqPage == 2)
+    else if (ins.machine == seq::Machine::Chord && seqPage == 1)
     {
         if (k == kB1) keyFocus = 0; // the page's one tile - B1 only, but matches every other page's "focus, then jog" shape
     }
@@ -1393,21 +1396,23 @@ void App::instrumentSeqJog(int delta)
         refresh(true);
         return;
     }
-    if (ins->machine == seq::Machine::Chord && seqPage == 1)
+    if (ins->machine == seq::Machine::Chord && seqPage == 2)
     {
-        // Chord synth's Key page (design A10's "the machine's own page"): Key is free (nothing
-        // caches it - it's added at trigger time, InstrumentPages.cpp's instrumentAdvanceOne);
-        // Scale rebuilds the chord table in place, so existing steps keep their chord's scale
-        // degree but now voice the new scale, which is the musically correct thing to do.
+        // Chord synth's Key page (design A10's "the machine's own page", kept last in the page
+        // order): Key is free (nothing caches it - it's added at trigger time,
+        // InstrumentPages.cpp's instrumentAdvanceOne); Scale rebuilds the chord table in place, so
+        // existing steps keep their chord's scale degree but now voice the new scale, which is the
+        // musically correct thing to do.
         if (keyFocus == 0) ins->key = (uint8_t)(((int)ins->key + dir + 12) % 12);
         else if (keyFocus == 1) { ins->scale = (uint8_t)(((int)ins->scale + dir + kScaleCount) % kScaleCount); buildDiatonicChords(*ins); }
         refresh(true);
         return;
     }
-    if (ins->machine == seq::Machine::Chord && seqPage == 2)
+    if (ins->machine == seq::Machine::Chord && seqPage == 1)
     {
-        // Voicing page (design A10): Close, Open or Drop2 - rebuilds the chord table the same way
-        // Scale does, so every step's chord re-voices immediately, not just new ones from here on.
+        // Voicing page (design A10: sits right after Trig, before Key/Harmony): Close, Open or
+        // Drop2 - rebuilds the chord table the same way Scale does, so every step's chord
+        // re-voices immediately, not just new ones from here on.
         ins->voicing = (uint8_t)(((int)ins->voicing + dir + kVoicings) % kVoicings);
         buildDiatonicChords(*ins);
         refresh(true);
