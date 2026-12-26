@@ -3971,6 +3971,64 @@ int main()
         CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() == seq::Rest, "its own Main pattern (Kick on step 1) never plays at all in this case");
         app.key(kStop);
     }
+    {   // Song's loop range (design G3): Shift + a row starts it, Shift + another extends it -
+        // the exact same gesture the Trig page's own range select uses. Play then starts right at
+        // the range (not row 0), and once inside it, auto-advance wraps within it instead of
+        // walking the rest of the song.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty
+        app.pad(0, true); app.pad(0, false); // pattern index 0: Kick on step 1
+        app.key(kB8); // Home
+
+        app.key(kPattern);
+        app.pad(1, true); app.pad(1, false); // pattern index 1
+        app.key(kB8); app.key(kB1);
+        app.pad(seq::stepToPad(4), true); app.pad(seq::stepToPad(4), false); // Kick on step 5
+        app.key(kB8); app.key(kPattern);
+        app.pad(2, true); app.pad(2, false); // pattern index 2
+        app.key(kB8); app.key(kB1);
+        app.pad(seq::stepToPad(8), true); app.pad(seq::stepToPad(8), false); // Kick on step 9
+        app.key(kB8); app.key(kPattern);
+        app.pad(0, true); app.pad(0, false); // back to pattern index 0
+        app.key(kB8); // Home
+
+        app.key(kFile); // Song
+        app.key(kB1); // row 0: pattern index 0
+        app.key(kB1); app.key(kB3); app.jog(1); // row 1: pattern index 1
+        app.key(kB1); app.key(kB3); app.jog(1); app.jog(1); // row 2: pattern index 2 - its own Insert also defaults to currentPatternSlot (still 0, unchanged throughout this setup), same baseline as row 1's, so this needs 2 jogs from there, not 1
+
+        // Select the loop range: rows 1 and 2 (indices 1 and 2), leaving row 0 out of it.
+        app.setShift(true); app.pad(1, true); app.pad(1, false); app.setShift(false);
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() != seq::Rest, "Shift + a row only sets the loop range - it doesn't also cue that row (pattern index 0 is still what's loaded)");
+        app.setShift(true); app.pad(2, true); app.pad(2, false); app.setShift(false);
+
+        auto advanceMs = [&](uint32_t ms) { hal.advance(app, ms * 128u / 3u); };
+        app.key(kPlay); // still on Song
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][4].strength() != seq::Rest, "Play starts right at the loop range (row 1's own pattern, Kick on step 5) - not row 0");
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() == seq::Rest, "row 0's own pattern is never reached - it's outside the loop range");
+
+        advanceMs(4250); // row 1's own one loop
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][8].strength() != seq::Rest, "advanced to row 2's own pattern (Kick on step 9), still inside the range");
+
+        advanceMs(4250); // row 2's own one loop - this is the range's own last row, so this should wrap back to row 1, not fall through to a nonexistent row 3 or the whole song's own row 0
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][4].strength() != seq::Rest, "wrapped back to row 1's own pattern (Kick on step 5) - the range looped, it didn't advance past it");
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() == seq::Rest, "row 0's own pattern still never plays - the loop range held");
+        app.key(kStop);
+
+        // Clearing the range: the loop range from above is still [1, 2] (a genuine 2-row range,
+        // rangeStart != rangeEnd) - tapping row 1 again first collapses it to a single-row
+        // selection ([1, 1], the same shape "Shift + a step starts it" always begins with), and
+        // only THEN does tapping that same lone row a second time clear it, mirroring the Trig
+        // page's own range-select exactly (rangeStart == rangeEnd == step is what actually clears).
+        app.setShift(true); app.pad(1, true); app.pad(1, false); app.setShift(false); // [1, 2] -> [1, 1]
+        app.setShift(true); app.pad(1, true); app.pad(1, false); app.setShift(false); // [1, 1], tapped again: clears
+        app.key(kPlay);
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() != seq::Rest, "with the range cleared, Play starts from row 0 again, the whole-song default");
+        app.key(kStop);
+    }
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }

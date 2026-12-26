@@ -1553,7 +1553,22 @@ void App::songAdvanceRow()
 {
     if (songRowCount == 0) return;
     int next = songActiveRow + 1;
-    if (next < 0 || next >= songRowCount) next = 0;
+    const bool haveLoop = songLoopStart >= 0 && songLoopEnd >= 0 && songLoopStart < songRowCount && songLoopEnd < songRowCount;
+    const int lo = haveLoop ? (songLoopStart < songLoopEnd ? songLoopStart : songLoopEnd) : -1;
+    const int hi = haveLoop ? (songLoopStart < songLoopEnd ? songLoopEnd : songLoopStart) : -1;
+    if (haveLoop && songActiveRow >= lo && songActiveRow <= hi)
+    {
+        // Already inside the loop range (design G3): wrap within it instead of the whole song.
+        if (next > hi) next = lo;
+    }
+    else if (next < 0 || next >= songRowCount)
+    {
+        // No loop range, or the active row was outside it and playback just ran off the real end
+        // of the song: wrap to the start of the whole song, same as before G3 existed. A range
+        // doesn't forcibly pull playback into it - it only redirects a wrap that happens from
+        // within it.
+        next = 0;
+    }
     songCueRow(next);
 }
 
@@ -2269,14 +2284,17 @@ void App::songKey(int k)
     {
         // Shift + Play is already spent globally (it toggles the metronome click, everywhere,
         // long before this screen existed), so plain Play is what's actually available here - it
-        // cues row 0 and then actually plays the arrangement: instrumentPlayAll() starts every
-        // instrument's clock, and from there instrumentAdvanceOne's own songPlaying check walks
-        // the rows forward on its own (see songAdvanceRow) - this is no longer just "start and sit
-        // on row 0."
+        // cues a starting row and then actually plays the arrangement: instrumentPlayAll() starts
+        // every instrument's clock, and from there instrumentAdvanceOne's own songPlaying check
+        // walks the rows forward on its own (see songAdvanceRow) - this is no longer just "start
+        // and sit on row 0."
         if (instAllPlaying) instrumentStopAll();
         else
         {
-            if (songRowCount > 0) { songCueRow(0); songPlaying = true; }
+            // Design G3: if a loop range is set, start right at it rather than row 0 - the point
+            // of looping a range is to iterate it, not to walk through everything before it first.
+            const int startRow = (songLoopStart >= 0 && songLoopEnd >= 0) ? (songLoopStart < songLoopEnd ? songLoopStart : songLoopEnd) : 0;
+            if (songRowCount > 0) { songCueRow(startRow); songPlaying = true; }
             instrumentPlayAll();
         }
         refresh(true);
@@ -2342,6 +2360,18 @@ void App::songPad(int pad, bool down)
     if (!down) return;
     const int row = seq::padToStep(pad);
     if (row < 0 || row >= songRowCount) return;
+    if (shift)
+    {
+        // Design G3's range select/loop: the exact same gesture the Trig page's own range select
+        // uses (instrumentSeqPad) - Shift + a row starts it, Shift + another extends it, Shift +
+        // the only selected row again lets go. Doesn't also move the cursor or cue the row - a
+        // Shift + tap here is about the loop range, not "jump there."
+        if (songLoopStart == row && songLoopEnd == row) { songLoopStart = -1; songLoopEnd = -1; }
+        else if (songLoopStart < 0) { songLoopStart = row; songLoopEnd = row; }
+        else songLoopEnd = row;
+        refresh(true);
+        return;
+    }
     songCursor = row;
     // "Tap a row: jump there" (design G1): jumps immediately rather than waiting for the end of
     // the current row - still true even now that auto-advance exists, since there's no reason to
@@ -2402,13 +2432,20 @@ void App::drawSong(Pen& p) const
     if (songRowCount == 0)
         p.text(16, 42, "Empty. B1 (Insert) adds a row using the pattern you're currently on.", F12, c.text);
     else
-        p.text(16, 42, "Tap a row to cue it. B3-B8 pick a row's field for the jog: Pattern, Repeats, Label, Mutes, Transpose, Fill.", F12, c.text);
+        p.text(16, 42, "Tap a row to cue it, Shift + a row to set a loop range. B3-B8 pick a field for the jog.", F12, c.text);
+    // Design G3's loop range (songLoopStart/End, set via Shift + a row in songPad) - drawn as a
+    // ring distinct from songActiveRow's own (c.meter, "sounding right now"), since both can be
+    // true for the same row at once (the loop's own start, say, while it's actively playing).
+    const bool haveLoopRange = songLoopStart >= 0 && songLoopEnd >= 0;
+    const int loopLo = haveLoopRange ? (songLoopStart < songLoopEnd ? songLoopStart : songLoopEnd) : -1;
+    const int loopHi = haveLoopRange ? (songLoopStart < songLoopEnd ? songLoopEnd : songLoopStart) : -1;
     for (int row = 0; row < seq::kMaxSongRows; row++)
     {
         const int col = row & 7, r = row >> 3, x = stepX(col), y = kStepY0 + r * (kStepH + 6);
         const bool has = row < songRowCount;
         const bool cur = row == songCursor && songRowCount > 0;
         p.round(x, y, kStepW, kStepH, cur ? c.text : (has ? mixColor(c.bg, c.text, 16) : c.panel), 12);
+        if (haveLoopRange && row >= loopLo && row <= loopHi) p.ring(x, y, kStepW, kStepH, c.sel);
         if (songPlaying && row == songActiveRow) p.ring(x, y, kStepW, kStepH, c.meter); // the row actually sounding right now, which can differ from the edit cursor once auto-advance has moved on
         char label[16];
         if (has) fmt(label, sizeof label, "%d: P%d", row + 1, songRows[row].pattern + 1);
@@ -2464,7 +2501,10 @@ void App::drawSong(Pen& p) const
         else fmt(fillLine, sizeof fillLine, "Fill: Pattern %d, last repeat", row.fillPattern + 1);
         p.text(16, 410, fillLine, F14B, songFocus == 5 ? c.text : c.dim);
     }
-    p.text(16, 432, songPlaying ? "Playing the song - advances row to row by itself, loops at the end." : "Play starts the song from row 1 and advances through it on its own.", F12, c.dim);
+    char playHint[80];
+    if (haveLoopRange) fmt(playHint, sizeof playHint, songPlaying ? "Playing - looping rows %d-%d." : "Play loops rows %d-%d, starting there.", loopLo + 1, loopHi + 1);
+    else fmt(playHint, sizeof playHint, "%s", songPlaying ? "Playing the song - advances row to row by itself, loops at the end." : "Play starts the song from row 1 and advances through it on its own.");
+    p.text(16, 432, playHint, F12, c.dim);
     const char* labels[8] = { "Insert", "Delete", "Pattern", "Repeats", "Label", "Mutes", "Transpose", "Fill" };
     p.buttons(labels, (uint8_t)(1 << (songFocus == 0 ? 2 : (songFocus == 1 ? 3 : (songFocus == 2 ? 4 : (songFocus == 3 ? 5 : (songFocus == 4 ? 6 : 7)))))));
 }

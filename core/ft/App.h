@@ -59,15 +59,11 @@ enum class Screen : uint8_t
     PatternBank,    // the pattern bank (design N1/N2) - reached with Pattern from anywhere in the Instrument Sequencer
     InstrumentMix,  // the mixer (design M1) - reached with Master from anywhere in the Instrument Sequencer
     Song            // the song arranger (design G1) - reached with File from anywhere in the Instrument Sequencer.
-                    // Real for: a list of rows (pattern + repeats), moving the cursor, tapping a
-                    // pattern pad to set the cursor row's pattern, Insert/Delete. Not yet real: G2's
-                    // held-row settings (mutes, fill, tempo ramp, transpose, label), G3's range
-                    // select/loop, G4's windowing past 32 rows, and - the biggest honest gap -
-                    // automatic advance from one row to the next during playback. That needs a
-                    // real answer to "how long is a row" against patterns whose instruments can
-                    // already have different lengths from each other (N2's own polymeter), which
-                    // deserves a deliberate decision, not a guess, so Shift + Play here only cues
-                    // the first row's pattern and starts it - it doesn't yet drive the arrangement.
+                    // Real for: a list of rows (pattern + repeats + label + mutes + transpose +
+                    // fill), moving the cursor, tapping a pattern pad to cue the cursor row,
+                    // Insert/Delete, G3's range select/loop, and real auto-advance during playback
+                    // (songCueRow/songAdvanceRow - see their own comments for "how long is a row").
+                    // Not yet real: a tempo ramp into the next row.
 };
 
 enum class Popup : uint8_t
@@ -598,8 +594,9 @@ class App
     // and loops back to the first row at the end rather than stopping. Reached with File from
     // anywhere in the Instrument Sequencer (the physical Song key is already spent one level up,
     // same situation as Instr - see the note where File is bound in App::key()).
-    // What's NOT built this pass, honestly: a tempo ramp into the next row, G3's range select/loop,
-    // and G4's windowing past 32 rows.
+    // What's NOT built this pass, honestly: a tempo ramp into the next row. (G4's windowing past 32
+    // rows was never actually a gap - kMaxSongRows is 32, the same as the pad grid showing it, so
+    // every row the song can ever have already fits on screen at once; there's nothing to window.)
     // "How long is a row" (the thing that was blocking auto-advance, since a row's instruments can
     // already have different lengths from each other via N2's polymeter): a row lasts as long as
     // its own longest-configured instrument's pattern, repeated Repeats times - every shorter
@@ -625,6 +622,14 @@ class App
     void songAdvanceRow(); // called from instrumentAdvanceOne when the governing instrument wraps and repeats run out: moves to the next row, looping back to the first at the end
     void songResyncClocks(); // shared by songCueRow/songEnterFinalRepeat: restart every instrument's clock and re-pick the governing one after switching which pattern slot is actually playing
     bool songEnterFinalRepeat(); // design G2's fill-on-last-bar: swaps in the active row's Fill pattern (if it has one) for its last repeat; returns whether it actually did, so callers know whether this slot's clock was just reset out from under them
+    // Design G3's range select/loop: the same gesture the Trig page's own range select uses
+    // (Shift + a row starts it, Shift + another extends it, Shift + the only selected row again
+    // lets go - songPad). When set, songAdvanceRow wraps within [songLoopStart, songLoopEnd]
+    // instead of the whole song, and Play starts at songLoopStart instead of row 0 - the point of
+    // looping a range is to iterate it, so there's no reason to walk through the rows before it
+    // first. -1, -1 (the default) means no range: the whole song plays and loops, same as before
+    // this existed.
+    int songLoopStart = -1, songLoopEnd = -1;
     void songKey(int k);
     void songPad(int pad, bool down);
     void songJog(int delta); // edits the cursor row's focused field: Pattern, Repeats or Label (Mutes is Shift + B1 to B8, not the jog)
