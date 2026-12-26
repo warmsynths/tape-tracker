@@ -3893,6 +3893,84 @@ int main()
         CHECK(hal.lastOffNote == onNoteB, "and again released the exact stacked pitch it triggered - both Transposes included on the way out, not just the pattern's own");
         app.key(kStop);
     }
+    {   // Song row Fill (design G2's fill-on-last-bar): a 2-repeat row plays its own pattern for
+        // the first repeat, swaps to its Fill pattern for the last repeat only, then the next row
+        // still moves on to its own pattern as normal, not whatever the Fill left behind.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty
+        app.pad(0, true); app.pad(0, false); // pattern index 0 (the row's own Main): Kick on step 1
+        app.key(kB8); // Home
+
+        app.key(kPattern);
+        app.pad(1, true); app.pad(1, false); // pattern index 1 (the Fill)
+        app.key(kB8); app.key(kB1);
+        app.pad(seq::stepToPad(4), true); app.pad(seq::stepToPad(4), false); // Kick on step 5
+        app.key(kB8); app.key(kPattern);
+        app.pad(2, true); app.pad(2, false); // pattern index 2 (the NEXT row's own pattern)
+        app.key(kB8); app.key(kB1);
+        app.pad(seq::stepToPad(8), true); app.pad(seq::stepToPad(8), false); // Kick on step 9
+        app.key(kB8); app.key(kPattern);
+        app.pad(0, true); app.pad(0, false); // back to pattern index 0
+        app.key(kB8); // Home
+
+        app.key(kFile); // Song
+        app.key(kB1); // row 0: pattern index 0
+        app.key(kB4); app.jog(1); // row 0's own Repeats: 1 -> 2
+        app.key(kB8); for (int i = 0; i < 2; i++) app.jog(1); // row 0's own Fill: None -> pattern index 0 -> pattern index 1
+        app.key(kB1); app.key(kB3); for (int i = 0; i < 40; i++) app.jog(-1); app.jog(1); app.jog(1); // row 1, right after the cursor: pattern index 2
+
+        auto advanceMs = [&](uint32_t ms) { hal.advance(app, ms * 128u / 3u); };
+        app.key(kPlay); // still on Song - Home's own Play doesn't know about rows, same note as the auto-advance tests above
+
+        advanceMs(130); // step 0 fires - row 0's own pattern is loaded
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() != seq::Rest, "row 0's own Kick (step 1) plays during its first repeat");
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][4].strength() == seq::Rest, "not the Fill yet - still the first of 2 repeats");
+
+        advanceMs(3900); // total 4030ms - short of the first repeat's own 4125ms wrap point
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() != seq::Rest, "not a full repeat yet - still row 0's own pattern");
+
+        advanceMs(150); // total 4180ms - past the wrap: repeat 1 of 2 just finished, entering the last repeat
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][4].strength() != seq::Rest, "entering the last repeat swapped in the Fill pattern (Kick on step 5)");
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() == seq::Rest, "row 0's own pattern is gone now - a real switch, not an overlay");
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][8].strength() == seq::Rest, "and definitely not row 1's pattern yet either");
+
+        advanceMs(4250); // the Fill's own one loop (its last-repeat timing resets fresh from when it was swapped in)
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][8].strength() != seq::Rest, "the Fill's own repeat finished - advanced to row 1's own pattern (Kick on step 9)");
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][4].strength() == seq::Rest, "the Fill is gone now that the row moved on - it doesn't leak into the next row");
+        app.key(kStop);
+    }
+    {   // A row with Repeats 1 whose only repeat is also its last one goes straight to its Fill
+        // from the moment it's cued - there's no "first" repeat to play the row's own pattern on.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty
+        app.pad(0, true); app.pad(0, false); // pattern index 0 (the row's own Main, never actually heard): Kick on step 1
+        app.key(kB8);
+
+        app.key(kPattern);
+        app.pad(1, true); app.pad(1, false); // pattern index 1 (the Fill)
+        app.key(kB8); app.key(kB1);
+        app.pad(seq::stepToPad(4), true); app.pad(seq::stepToPad(4), false); // Kick on step 5
+        app.key(kB8); app.key(kPattern);
+        app.pad(0, true); app.pad(0, false); // back to pattern index 0
+        app.key(kB8);
+
+        app.key(kFile); // Song
+        app.key(kB1); // row 0: pattern index 0, Repeats stays 1
+        app.key(kB8); for (int i = 0; i < 2; i++) app.jog(1); // row 0's own Fill: None -> pattern index 0 -> pattern index 1 (the real Fill, with its own distinguishable hit)
+
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.1));
+        app.key(kPlay);
+        hal.advance(app, (uint32_t)(FakeHal::kRate * 0.1));
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][4].strength() != seq::Rest, "a 1-repeat row with a Fill set plays the Fill (Kick on step 5) immediately, not its own pattern first");
+        CHECK(hal.instrumentStore[0].drum.part[seq::Main].steps[seq::Kick][0].strength() == seq::Rest, "its own Main pattern (Kick on step 1) never plays at all in this case");
+        app.key(kStop);
+    }
     std::printf(failures ? "%d FAILED\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }

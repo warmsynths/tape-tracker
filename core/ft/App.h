@@ -598,8 +598,8 @@ class App
     // and loops back to the first row at the end rather than stopping. Reached with File from
     // anywhere in the Instrument Sequencer (the physical Song key is already spent one level up,
     // same situation as Instr - see the note where File is bound in App::key()).
-    // What's NOT built this pass, honestly: fill-on-last-bar, a tempo ramp into the next row, G3's
-    // range select/loop, and G4's windowing past 32 rows.
+    // What's NOT built this pass, honestly: a tempo ramp into the next row, G3's range select/loop,
+    // and G4's windowing past 32 rows.
     // "How long is a row" (the thing that was blocking auto-advance, since a row's instruments can
     // already have different lengths from each other via N2's polymeter): a row lasts as long as
     // its own longest-configured instrument's pattern, repeated Repeats times - every shorter
@@ -608,7 +608,7 @@ class App
     seq::SongRow songRows[seq::kMaxSongRows];
     uint8_t songRowCount = 0;
     int songCursor = 0; // which row Up/Down/Insert/Delete and a pattern-pad tap act on
-    int songFocus = 0; // which of the cursor row's own fields the jog edits: 0 Pattern (B3), 1 Repeats (B4), 2 Label (B5), 3 Mutes (B6), 4 Transpose (B7)
+    int songFocus = 0; // which of the cursor row's own fields the jog edits: 0 Pattern (B3), 1 Repeats (B4), 2 Label (B5), 3 Mutes (B6), 4 Transpose (B7), 5 Fill (B8)
     // Which row is actually "live" right now - instrumentAdvanceOne reads this row's own Mutes.
     // Set when a row's pattern is genuinely cued (songPad's tap, Play cueing row 0, or auto-advance
     // moving on); cleared to -1 by an ordinary Pattern-bank switch (patternBankPad), since picking
@@ -623,6 +623,8 @@ class App
     int songGoverningSlot = -1; // which configured instrument's wrap-to-0 counts as "the row completed one loop" - the longest one, so every shorter instrument gets to finish its own bar first
     void songCueRow(int row); // loads a row's pattern, resets its repeat count and governing instrument - shared by Play, a row tap, and auto-advance itself
     void songAdvanceRow(); // called from instrumentAdvanceOne when the governing instrument wraps and repeats run out: moves to the next row, looping back to the first at the end
+    void songResyncClocks(); // shared by songCueRow/songEnterFinalRepeat: restart every instrument's clock and re-pick the governing one after switching which pattern slot is actually playing
+    bool songEnterFinalRepeat(); // design G2's fill-on-last-bar: swaps in the active row's Fill pattern (if it has one) for its last repeat; returns whether it actually did, so callers know whether this slot's clock was just reset out from under them
     void songKey(int k);
     void songPad(int pad, bool down);
     void songJog(int delta); // edits the cursor row's focused field: Pattern, Repeats or Label (Mutes is Shift + B1 to B8, not the jog)

@@ -1498,22 +1498,51 @@ void App::instrumentStopAll()
 // "governing" (the longest one, so every shorter instrument in the row gets to finish its own bar
 // before the row moves on - see the App.h comment above songRows for why that's the rule). Shared
 // by Play cueing row 0, a row tap, and songAdvanceRow moving on by itself.
-void App::songCueRow(int row)
+// Shared by songCueRow and songEnterFinalRepeat: after switching which pattern slot is actually
+// loaded, restart every configured instrument's clock (if already playing) and re-pick which one
+// is "governing" (the longest), since the newly-loaded pattern's own instrument lengths can differ
+// from whatever was playing before it (N2's polymeter) - a row's Fill pattern is a real, separately
+// authored pattern, so there's no guarantee it shares the row's own pattern's lengths.
+void App::songResyncClocks()
 {
-    if (row < 0 || row >= songRowCount) return;
-    patternSwitch(songRows[row].pattern);
-    songActiveRow = row;
-    songRepeatsLeft = songRows[row].repeats;
     songGoverningSlot = -1;
     int maxSteps = -1;
     for (int i = 0; i < seq::kInstruments; i++)
     {
         const seq::Instrument& ins = instrumentAt(i);
         if (ins.machine == seq::Machine::Empty || ins.machine == seq::Machine::Sampler) continue;
-        if (instAllPlaying) instrumentStartClock(i); // already playing: restart this row's instruments cleanly at step 0 instead of continuing mid-pattern from wherever the last row left off
+        if (instAllPlaying) instrumentStartClock(i); // already playing: restart cleanly at step 0 instead of continuing mid-pattern from wherever things left off
         const int steps = instrumentSteps(ins);
         if (steps > maxSteps) { maxSteps = steps; songGoverningSlot = i; }
     }
+}
+
+void App::songCueRow(int row)
+{
+    if (row < 0 || row >= songRowCount) return;
+    patternSwitch(songRows[row].pattern);
+    songActiveRow = row;
+    songRepeatsLeft = songRows[row].repeats;
+    songResyncClocks();
+    // A 1-repeat row's only repeat is also its last one - swap straight to its Fill (if it has one)
+    // rather than playing the row's own pattern first and switching away from it a step later.
+    if (songRepeatsLeft == 1) songEnterFinalRepeat();
+}
+
+// Called once a row's final repeat begins (from songCueRow, for a 1-repeat row, or from
+// instrumentAdvanceOne the moment Repeats counts down to exactly 1) - design G2's fill-on-last-bar.
+// If the row has a Fill pattern set, that plays instead of the row's own pattern for this one
+// repeat only; songAdvanceRow (reached when Repeats then hits 0) moves on to the next row's own
+// pattern as normal, regardless of whether a Fill played here. A row with no Fill configured is a
+// no-op: its last repeat plays exactly like every other one.
+bool App::songEnterFinalRepeat()
+{
+    if (songActiveRow < 0 || songActiveRow >= songRowCount) return false;
+    const seq::SongRow& row = songRows[songActiveRow];
+    if (row.fillPattern >= seq::kPatternSlots) return false; // 255 (or anything else out of range): no fill set
+    patternSwitch(row.fillPattern);
+    songResyncClocks();
+    return true;
 }
 
 // Called from instrumentAdvanceOne right as the governing instrument wraps back to step 0 - i.e.
@@ -1580,6 +1609,14 @@ void App::instrumentAdvanceOne(int slot)
     if (songPlaying && slot == songGoverningSlot && completedLoop)
     {
         if (--songRepeatsLeft <= 0) { songAdvanceRow(); return; }
+        // Just reached the final repeat (Repeats was more than 1, so this is a genuine transition,
+        // not the same "1-repeat row starts straight on its last repeat" case songCueRow already
+        // handles) - swap in the row's Fill pattern now, for this one repeat. Only return early
+        // when a Fill actually loaded (songEnterFinalRepeat's own return value): that's the only
+        // case where this slot's own lastStep/lastStepAt was just reset out from under it (via
+        // songResyncClocks), same reasoning as songAdvanceRow above. A row with no Fill set must
+        // NOT return here - nothing changed, and this step's own note still needs to trigger below.
+        if (songRepeatsLeft == 1 && songEnterFinalRepeat()) return;
     }
     if (st.muteQueuedTo >= 0 && st.lastStep % 16 == 0)
     {
@@ -2295,6 +2332,7 @@ void App::songKey(int k)
     if (k == kB5) { songFocus = 2; refresh(true); return; } // Label
     if (k == kB6) { songFocus = 3; refresh(true); return; } // Mutes
     if (k == kB7) { songFocus = 4; refresh(true); return; } // Transpose
+    if (k == kB8) { songFocus = 5; refresh(true); return; } // Fill
     if (k == kUp) { if (songCursor > 0) songCursor--; refresh(true); return; }
     if (k == kDown) { if (songCursor < songRowCount - 1) songCursor++; refresh(true); return; }
 }
@@ -2341,6 +2379,14 @@ void App::songJog(int delta)
         int v = (int)row.transpose + (delta > 0 ? 1 : -1);
         row.transpose = (int8_t)(v < -24 ? -24 : (v > 24 ? 24 : v));
     }
+    else if (songFocus == 5)
+    {
+        // Design G2's fill-on-last-bar: cycles through "None" (255, one step below slot 0) and the
+        // 32 bank slots, same range the Pattern field itself cycles, just with the extra "None"
+        // rest position below slot 0 for "this row has no Fill."
+        int v = (row.fillPattern >= seq::kPatternSlots ? -1 : (int)row.fillPattern) + (delta > 0 ? 1 : -1);
+        row.fillPattern = (uint8_t)(v < 0 ? 255 : (v > seq::kPatternSlots - 1 ? seq::kPatternSlots - 1 : v));
+    }
     else
     {
         int v = (int)row.pattern + delta;
@@ -2356,7 +2402,7 @@ void App::drawSong(Pen& p) const
     if (songRowCount == 0)
         p.text(16, 42, "Empty. B1 (Insert) adds a row using the pattern you're currently on.", F12, c.text);
     else
-        p.text(16, 42, "Tap a row to cue it. B3-B7 pick a row's field for the jog: Pattern, Repeats, Label, Mutes, Transpose.", F12, c.text);
+        p.text(16, 42, "Tap a row to cue it. B3-B8 pick a row's field for the jog: Pattern, Repeats, Label, Mutes, Transpose, Fill.", F12, c.text);
     for (int row = 0; row < seq::kMaxSongRows; row++)
     {
         const int col = row & 7, r = row >> 3, x = stepX(col), y = kStepY0 + r * (kStepH + 6);
@@ -2410,11 +2456,17 @@ void App::drawSong(Pen& p) const
         if (row.transpose == 0) fmt(trLine, sizeof trLine, "Transpose: none for this row");
         else fmt(trLine, sizeof trLine, "Transpose: %+d", row.transpose);
         p.text(16, 388, trLine, F14B, songFocus == 4 ? c.text : c.dim);
+
+        // Design G2's fill-on-last-bar - a separate, fully authored pattern that plays in place of
+        // this row's own pattern for its last repeat only (songEnterFinalRepeat).
+        char fillLine[32];
+        if (row.fillPattern >= seq::kPatternSlots) fmt(fillLine, sizeof fillLine, "Fill: none for this row");
+        else fmt(fillLine, sizeof fillLine, "Fill: Pattern %d, last repeat", row.fillPattern + 1);
+        p.text(16, 410, fillLine, F14B, songFocus == 5 ? c.text : c.dim);
     }
-    p.text(16, 410, songPlaying ? "Playing the song - advances row to row by itself, loops at the end." : "Play starts the song from row 1 and advances through it on its own.", F12, c.dim);
-    p.text(16, 432, "Shift + B5: type a Custom label. Shift + B1-B8 on Mutes: toggle. File goes back.", F12, c.dim);
-    const char* labels[8] = { "Insert", "Delete", "Pattern", "Repeats", "Label", "Mutes", "Transpose", "" };
-    p.buttons(labels, (uint8_t)(1 << (songFocus == 0 ? 2 : (songFocus == 1 ? 3 : (songFocus == 2 ? 4 : (songFocus == 3 ? 5 : 6))))));
+    p.text(16, 432, songPlaying ? "Playing the song - advances row to row by itself, loops at the end." : "Play starts the song from row 1 and advances through it on its own.", F12, c.dim);
+    const char* labels[8] = { "Insert", "Delete", "Pattern", "Repeats", "Label", "Mutes", "Transpose", "Fill" };
+    p.buttons(labels, (uint8_t)(1 << (songFocus == 0 ? 2 : (songFocus == 1 ? 3 : (songFocus == 2 ? 4 : (songFocus == 3 ? 5 : (songFocus == 4 ? 6 : 7)))))));
 }
 
 //--------------------------------------------------------------------------------------------
