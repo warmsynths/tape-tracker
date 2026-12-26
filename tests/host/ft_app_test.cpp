@@ -4597,6 +4597,39 @@ int main()
         app.key(kB8); // Cancel
         CHECK(hal.fileSize(expectPath2) == 0, "Cancel deleted the half-written file outright - fileSize of a file that doesn't exist is 0");
     }
+    {   // Export's third What (design X1's "the selected rows"): reuses Song's own loop range
+        // (design G3), so it renders only that slice of the song, not the whole thing - verified
+        // the same way the Pattern/Song cases above are, off the real loop-completion signal.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kB1); app.key(kB1); app.key(kB8); app.key(kB7); // slot 1: Drum kit, Empty
+        app.pad(0, true); app.pad(0, false); // pattern 0 (current): Kick on step 1
+        app.key(kB8); // Home
+
+        app.key(kFile); // Song (design G1's "File opens this, always")
+        app.key(kB1); // row 0: pattern 0, Repeats 1 (default)
+        app.key(kB1); // Insert again: row 1, also pattern 0 by default (currentPatternSlot never changed)
+        app.key(kB1); // row 2 too - three rows, all pointing at the one real pattern, which is all this needs
+
+        // Select rows 0 and 1 as the loop range (design G3's own gesture) - row 2 stays outside it.
+        app.setShift(true); app.pad(0, true); app.pad(0, false); app.pad(1, true); app.pad(1, false); app.setShift(false);
+
+        app.key(kSampleRec); // Export - X1
+        app.key(kB1); app.key(kB1); // Pattern -> Song -> Range
+        CHECK(app.screen() == Screen::InstrumentExport, "still on Export");
+        const uint32_t startedAtMs = hal.nowMs;
+        app.key(kB8); // Render
+        char expectPath[48]; std::snprintf(expectPath, sizeof expectPath, "Exports/Export_range_%u.wav", (unsigned)startedAtMs);
+        CHECK(hal.fileSize(expectPath) == 44, "the range's own header is written, named \"range\" not \"song\" or \"pattern\"");
+
+        auto advanceMs = [&](uint32_t ms) { hal.advance(app, ms * 128u / 3u); };
+        advanceMs(4250); // one row's own loop (32 steps, wraps at 4125ms) - row 0 done, into row 1
+        advanceMs(4250); // row 1's own loop completes too - the range (rows 0-1) has now gone all the way round once
+        app.key(kB1); // if this is Done, B1 means Hear mix; if still Rendering, it's a harmless no-op and previewing stays false
+        CHECK(hal.previewing, "the range reached Done after looping just its own two rows, not waiting on row 2 at all");
+    }
     {   // Export's Tails option (design X1's "let reverb and delay ring out past the end") - a
         // real few extra seconds of capture after the natural end is detected, not just a label.
         FakeHal hal;

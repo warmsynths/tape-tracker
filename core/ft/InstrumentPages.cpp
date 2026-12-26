@@ -2922,6 +2922,8 @@ void App::exportStart()
 {
     exportTotalMs = exportWhat == ExportWhat::Pattern ? patternDurationMs(currentPatternSlot) : 0;
     if (exportWhat == ExportWhat::Song) for (int i = 0; i < songRowCount; i++) exportTotalMs += patternDurationMs(songRows[i].pattern) * songRows[i].repeats;
+    if (exportWhat == ExportWhat::Range && songLoopStart >= 0)
+        for (int i = songLoopStart; i <= songLoopEnd; i++) exportTotalMs += patternDurationMs(songRows[i].pattern) * songRows[i].repeats;
     if (exportTotalMs == 0) { refresh(true); return; } // nothing configured to render - stay on X1 rather than produce an empty file
 
     // No leading slash: FourTrackHal::fileWrite's own fullPath() then resolves this under
@@ -2930,17 +2932,19 @@ void App::exportStart()
     // A leading slash would land it loose at the SD card's own root instead, and previewFile's
     // own path-splitting (strrchr on '/') doesn't handle a root-level file with no folder
     // component correctly - one more reason this needs the Exports subfolder, not root.
-    fmt(exportPath, sizeof exportPath, "Exports/Export_%s_%u.wav", exportWhat == ExportWhat::Song ? "song" : "pattern", (unsigned)hal.millis()); // %u, not %lu - this codebase's own fmt() (MiniFmt.h) has no 'l' length modifier at all
+    const char* whatName = exportWhat == ExportWhat::Song ? "song" : (exportWhat == ExportWhat::Range ? "range" : "pattern");
+    fmt(exportPath, sizeof exportPath, "Exports/Export_%s_%u.wav", whatName, (unsigned)hal.millis()); // %u, not %lu - this codebase's own fmt() (MiniFmt.h) has no 'l' length modifier at all
     const uint32_t totalFrames = (uint32_t)((uint64_t)exportTotalMs * hal.sampleRate() / 1000u) + (exportTails ? hal.sampleRate() * 2u : 0u); // the tail's own 2 extra seconds, already accounted for in the header if it's on
     uint8_t header[44];
     buildWavHeader(header, totalFrames, hal.sampleRate());
     hal.fileWrite(exportPath, header, sizeof header, false); // false: create/truncate, so every append below lands after this header and nothing else
 
     if (exportWhat == ExportWhat::Pattern) instrumentPlayAll(); // already restarts every configured instrument's own clock at step 0, which is what duration math above (one loop from the start) assumes
+    else if (exportWhat == ExportWhat::Range) { songCueRow(songLoopStart); songPlaying = true; instrumentPlayAll(); }
     else { songCueRow(0); songPlaying = true; instrumentPlayAll(); }
     exportGoverningSlot = currentGoverningSlot();
     exportLastSeenStep = -1;
-    exportSawLastRow = songRowCount <= 1; // a 1-row song's only row is already its own last one
+    exportSawLastRow = exportWhat == ExportWhat::Range ? songLoopStart == songLoopEnd : songRowCount <= 1; // a single-row range (or a 1-row song) is already its own last row
     exportFrames = 0;
     exportElapsedMs = 0;
     exportLastTickMs = hal.millis();
@@ -2993,6 +2997,14 @@ void App::exportTick()
             exportLastSeenStep = step;
         }
     }
+    else if (exportWhat == ExportWhat::Range)
+    {
+        // Same shape as Song's own detector just below, but watching for a wrap back to the
+        // range's own start (songLoopStart) rather than row 0 - Play already loops playback
+        // within the range on its own (design G3), so this just needs to notice it happening once.
+        if (songActiveRow == songLoopEnd) exportSawLastRow = true;
+        if (exportSawLastRow && songActiveRow == songLoopStart && exportElapsedMs > 200) reachedEnd = true;
+    }
     else
     {
         if (songActiveRow == songRowCount - 1) exportSawLastRow = true;
@@ -3023,7 +3035,12 @@ void App::instrumentExportKey(int k)
     }
     // X1: choosing what and how.
     if (k == kSampleRec && exportState == ExportState::Idle) { open(Screen::InstrumentHome); return; } // pressed again from X1 itself: leave, same shape as every other Instrument Sequencer screen
-    if (k == kB1) { exportWhat = exportWhat == ExportWhat::Pattern ? ExportWhat::Song : ExportWhat::Pattern; refresh(true); return; }
+    if (k == kB1) // design X1: "Song, the selected rows, or the playing pattern" - cycles all three
+    {
+        exportWhat = exportWhat == ExportWhat::Pattern ? ExportWhat::Song : (exportWhat == ExportWhat::Song ? ExportWhat::Range : ExportWhat::Pattern);
+        refresh(true);
+        return;
+    }
     if (k == kB5) { exportTails = !exportTails; refresh(true); return; }
     if (k == kB8) { exportStart(); return; }
 }
@@ -3056,14 +3073,15 @@ void App::drawInstrumentExport(Pen& p) const
         p.buttons(labels, (uint8_t)(1 | 2));
         return;
     }
-    char whatLine[48]; fmt(whatLine, sizeof whatLine, "What: %s", exportWhat == ExportWhat::Song ? "the song" : "the current pattern");
+    char whatLine[48]; fmt(whatLine, sizeof whatLine, "What: %s", exportWhat == ExportWhat::Song ? "the song" : (exportWhat == ExportWhat::Range ? "the selected rows" : "the current pattern"));
     p.text(16, 60, whatLine, F17B, c.text);
     char tailsLine[32]; fmt(tailsLine, sizeof tailsLine, "Tails: %s", exportTails ? "on" : "off");
     p.text(16, 90, tailsLine, F14B, c.dim);
     if (exportWhat == ExportWhat::Song && songRowCount == 0) p.text(16, 396, "The song is empty - nothing to render.", F14B, c.warn);
     else if (exportWhat == ExportWhat::Pattern && currentGoverningSlot() < 0) p.text(16, 396, "No instrument is configured - nothing to render.", F14B, c.warn);
+    else if (exportWhat == ExportWhat::Range && songLoopStart < 0) p.text(16, 396, "No rows are selected - hold Shift on Song to select a range first.", F14B, c.warn);
     else p.text(16, 396, "B8 renders the mix to a WAV file on the SD card.", F14B, c.text);
-    p.text(16, 418, "B1: Song or Pattern. B5: Tails (let reverb/delay ring out). Stems aren't built yet.", F12, c.dim);
+    p.text(16, 418, "B1: Song, Range or Pattern. B5: Tails (let reverb/delay ring out). Stems aren't built yet.", F12, c.dim);
     const char* labels[8] = { "What", "", "", "", "Tails", "", "", "Render" };
     p.buttons(labels);
 }

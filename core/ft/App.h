@@ -693,7 +693,7 @@ class App
     // render path, so this takes exactly as long as the thing being exported does. The mix is
     // real; design X1's own per-instrument stems are a known gap this pass (see the comment on
     // Screen::InstrumentExport for why).
-    enum class ExportWhat : uint8_t { Pattern, Song };
+    enum class ExportWhat : uint8_t { Pattern, Song, Range }; // design X1's "the song, a selected range of rows, or one pattern" - Range reuses Song's own loop range (songLoopStart/songLoopEnd, design G3), not a separate selection of its own
     ExportWhat exportWhat = ExportWhat::Pattern; // B1 on X1
     bool exportTails = false; // B5 on X1: a few extra seconds of capture past the natural end, to let reverb/delay ring out
     enum class ExportState : uint8_t { Idle, Rendering, Done };
