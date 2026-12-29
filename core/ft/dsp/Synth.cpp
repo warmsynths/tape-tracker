@@ -24,6 +24,17 @@ inline float noteToNorm(float note, float rate)
     float f = 440.0f * exp2f_((note - 69.0f) / 12.0f) / rate;
     return f > 0.25f ? 0.25f : f;
 }
+inline float clampf_(float x, float lo, float hi) { return x < lo ? lo : (x > hi ? hi : x); }
+// tanhf isn't available in the web emulator's wasm_shim/math.h - same rational approximation
+// Dsp.cpp's own tanhApprox already uses for the old Glitch screen's Drive effect, reused here
+// rather than pulled in from libm, so this renders identically on both targets.
+inline float tanhApprox_(float x)
+{
+    if (x > 3.0f) return 1.0f;
+    if (x < -3.0f) return -1.0f;
+    const float x2 = x * x;
+    return x * (27.0f + x2) / (27.0f + 9.0f * x2);
+}
 } // namespace
 
 
@@ -536,10 +547,64 @@ void Synth::render(float* left, float* right, int n)
         right[i] = stmlib::SoftLimit(right[i]);
     }
     drums.render(left, right, sendRev, sendDel, n);
+    renderPerformFx(left, right, n);
     // The shared SendFx unit (design M1's Rev/Dly sends): adds its wet return to left/right, fed
     // by every voice's own send amount above (melodic) and Drums.cpp's own (drum) - owned by the
     // caller (setSendFx's own comment explains why), so a caller that never sets one up just stays
     // dry, same as before any of this existed.
     if (sendFx != nullptr) sendFx->process(sendRev, sendDel, left, right, n);
+}
+
+// The Perform screen's live effects, applied to the already-mixed stereo output - before SendFx,
+// same ordering the old Glitch screen's own TrackBank::render() uses, so a glitched signal still
+// gets its own reverb/delay character rather than bypassing it. Reuses that exact same math
+// (Dsp.cpp's Crush/Drive/one-pole filter formulas), just once for the combined mix instead of
+// per-track, and with no slot/held machinery of its own since there's only one of each effect
+// here - PerformFxState::held is already that flag. Several can be held together; applied in a
+// fixed, sensible order (filter shaping first, then the harsher/more drastic ones).
+void Synth::renderPerformFx(float* left, float* right, int n)
+{
+    if (performFx == nullptr) return;
+    const PerformFxState& fx = *performFx;
+    if (fx.held[PerformFxState::Filter])
+    {
+        const float fc = 100.0f * exp2f_((float)fx.amount[PerformFxState::Filter] * 7.0f / 100.0f);
+        const float a = clampf_(6.2832f * fc / rate, 0.0f, 1.0f);
+        for (int i = 0; i < n; i++)
+        {
+            perfLp[0] += a * (left[i] - perfLp[0]); left[i] = perfLp[0];
+            perfLp[1] += a * (right[i] - perfLp[1]); right[i] = perfLp[1];
+        }
+    }
+    if (fx.held[PerformFxState::Crush])
+    {
+        const int amt = fx.amount[PerformFxState::Crush];
+        const int hold = 1 + amt / 25;
+        const float levels = exp2f_(16.0f - (float)amt * 12.0f / 100.0f - 1.0f);
+        for (int i = 0; i < n; i++)
+        {
+            if (perfCrushCount[0] == 0) perfCrushHold[0] = (float)(int32_t)(left[i] * levels) / levels;
+            if (perfCrushCount[1] == 0) perfCrushHold[1] = (float)(int32_t)(right[i] * levels) / levels;
+            perfCrushCount[0] = (uint8_t)((perfCrushCount[0] + 1) % hold);
+            perfCrushCount[1] = (uint8_t)((perfCrushCount[1] + 1) % hold);
+            left[i] = perfCrushHold[0];
+            right[i] = perfCrushHold[1];
+        }
+    }
+    if (fx.held[PerformFxState::Drive])
+    {
+        const float g = 1.0f + (float)fx.amount[PerformFxState::Drive] * 0.07f;
+        const float norm = tanhApprox_(g);
+        for (int i = 0; i < n; i++)
+        {
+            left[i] = tanhApprox_(left[i] * g) / norm;
+            right[i] = tanhApprox_(right[i] * g) / norm;
+        }
+    }
+    if (fx.held[PerformFxState::Volume])
+    {
+        const float g = exp2f_(-(float)fx.amount[PerformFxState::Volume] * 48.0f / 100.0f / 6.0206f);
+        for (int i = 0; i < n; i++) { left[i] *= g; right[i] *= g; }
+    }
 }
 } // namespace ft

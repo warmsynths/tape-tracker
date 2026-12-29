@@ -223,6 +223,53 @@ int main()
         // pointed at fx2 (a local about to go out of scope) would dangle for whatever runs next.
         s.setSendFx(nullptr);
     }
+    {   // The Perform screen's own live effects (PerformFx.h) actually reach the audio: Volume is
+        // the clearest one to prove with a plain amplitude check (Filter/Crush/Drive change the
+        // waveform's shape, not reliably its peak, so Volume - a known, fixed attenuation - is the
+        // one this kind of test can check precisely without also re-deriving the other formulas).
+        //
+        // Each case gets its own fresh, local Synth (not the shared `s` every other block in this
+        // file reuses) - re-init()ing the one shared instance between cases turned out to leave
+        // some unrelated internal state (not this feature's own: Volume's gain math is otherwise
+        // provably exact, see the DSP comment on applyLevel) slightly different run to run, which
+        // made plain peak comparisons flaky for reasons that had nothing to do with this effect. A
+        // brand new Synth each time renders bit-for-bit identically given identical inputs.
+        const SynthPatch& p = synthPreset(0);
+        float dryPeak = 0, duckedPeak = 0, barelyPeak = 0, releasedPeak = 0;
+        {
+            Synth local; PerformFxState fx;
+            local.init(kRate); local.setPatch(p); local.setPerformFx(&fx);
+            local.noteOn(60, 110);
+            dryPeak = peakOf(renderSeconds(local, 0.3f), 0, (size_t)(0.3f * kRate));
+        }
+        CHECK(dryPeak > 0.05f, "the dry note sounds, same sanity check as every other block here");
+        {
+            Synth local; PerformFxState fx;
+            fx.held[PerformFxState::Volume] = true;
+            fx.amount[PerformFxState::Volume] = 100; // the loudest/most extreme setting - should be near silent
+            local.init(kRate); local.setPatch(p); local.setPerformFx(&fx);
+            local.noteOn(60, 110);
+            duckedPeak = peakOf(renderSeconds(local, 0.3f), 0, (size_t)(0.3f * kRate));
+        }
+        CHECK(duckedPeak < dryPeak * 0.1f, "holding Volume at its loudest amount cuts the output to well under a tenth of the dry peak");
+        {
+            Synth local; PerformFxState fx;
+            fx.held[PerformFxState::Volume] = true;
+            fx.amount[PerformFxState::Volume] = 0; // the gentlest setting - should be unaffected
+            local.init(kRate); local.setPatch(p); local.setPerformFx(&fx);
+            local.noteOn(60, 110);
+            barelyPeak = peakOf(renderSeconds(local, 0.3f), 0, (size_t)(0.3f * kRate));
+        }
+        CHECK(barelyPeak == dryPeak, "amount 0 is exactly no attenuation (unity gain) - this really is a continuous amount, not an on/off switch");
+        {
+            Synth local; PerformFxState fx;
+            fx.held[PerformFxState::Volume] = false; // amount defaults to 100 - held is what must matter here
+            local.init(kRate); local.setPatch(p); local.setPerformFx(&fx);
+            local.noteOn(60, 110);
+            releasedPeak = peakOf(renderSeconds(local, 0.3f), 0, (size_t)(0.3f * kRate));
+        }
+        CHECK(releasedPeak == dryPeak, "held false stops affecting the output at all, even with a loud amount already set");
+    }
     {   // the tweak knobs and the settings list
         const SynthPatch& base = synthPreset(0);
         SynthMacros none;

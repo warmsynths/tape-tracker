@@ -444,6 +444,7 @@ class EmuHal : public Hal
     // its own SendFx rather than sharing the old Four-Track role's.
     ft::SendFxMemory instSeqFxMemory;
     ft::SendFx instSeqFx;
+    ft::PerformFxState instSeqPerformFx; // the Perform screen's own live effects - see PerformFx.h
     EmuHal()
     {
         instSeqFx.init(&instSeqFxMemory);
@@ -452,6 +453,7 @@ class EmuHal : public Hal
         instSeqFx.cfg.delayDiv = 5;
         instSeqFx.cfg.delayFrames = 11025;
         synth.setSendFx(&instSeqFx);
+        synth.setPerformFx(&instSeqPerformFx);
     }
     void synthSetPatch(const SynthPatch& patch) override { synth.setPatch(patch); }
     void synthNote(int note, int velocity, bool on, const float* cutoff = nullptr, const float* resonance = nullptr, float pan = 0.0f, float sendReverb = 0.0f, float sendDelay = 0.0f) override { if (on) synth.noteOn(note, velocity, cutoff, resonance, pan, sendReverb, sendDelay); else synth.noteOff(note); }
@@ -477,6 +479,7 @@ class EmuHal : public Hal
     seq::Instrument* instrument(int slot) override { return slot >= 0 && slot < seq::kInstruments ? &instrumentStore[slot] : nullptr; }
     seq::BankPattern patternBankStore[seq::kPatternSlots];
     seq::BankPattern* patternBank(int slot) override { return slot >= 0 && slot < seq::kPatternSlots ? &patternBankStore[slot] : nullptr; }
+    PerformFxState* performFx() override { return &instSeqPerformFx; }
     void seqPrep() { if (seqInit) return; seqInit = true; for (auto& p : seqStore) p.clear(); synth.setSequencerPattern(&seqStore[0]); }
     seq::Pattern* seqPattern(int slot) override { seqPrep(); return slot >= 0 && slot < seq::kSlots ? &seqStore[slot] : nullptr; }
     void seqSelect(int slot) override { seqPrep(); if (slot >= 0 && slot < seq::kSlots) synth.sequencer.queuePattern(&seqStore[slot]); }

@@ -3,6 +3,7 @@
 
 #include "dsp/Dsp.h"
 #include "dsp/SynthPatch.h"
+#include "dsp/PerformFx.h"
 #include <stdint.h>
 #include "seq/SeqTypes.h"
 #include "seq/Instrument.h"
@@ -109,6 +110,12 @@ class Hal
     // The Instrument Sequencer's pattern bank (seq/PatternBank.h, design N1-N2) - also outside
     // App's own memory, for the same reason as `instrument()` above.
     virtual seq::BankPattern* patternBank(int /*slot*/) { return nullptr; }
+    // The Perform screen's live effects (design: a Glitch-style performance layer for the
+    // Instrument Sequencer) - a pointer into whatever the real engine's Synth::setPerformFx() was
+    // given at init, so App's key/jog handlers can write its fields directly and the audio engine
+    // reads the same memory every block, with no further plumbing - exactly the shape
+    // patternBank() above already uses for Hal-owned, App-mutated, engine-read data.
+    virtual PerformFxState* performFx() { return nullptr; }
     // Points the (one, shared) drum sequencer engine straight at an Instrument's own Pattern,
     // instead of one of the old per-slot seqPattern storage - seqStart/seqStop/seqBarFrames/seqView
     // all keep working on it exactly as they do for a slot. Stage 3: one instrument plays at a time.

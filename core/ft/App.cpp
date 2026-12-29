@@ -193,6 +193,11 @@ void App::key(int k)
     // check ever reaches). Pressed again from Export itself, it falls through to
     // instrumentExportKey, which leaves to Home (same shape as every other screen here).
     if (k == kSampleRec && inInstrumentWorld() && current != Screen::InstrumentExport) { open(Screen::InstrumentExport); return; }
+    // Perform (kPerformance) opens the Instrument Sequencer's own live-effects screen instead of
+    // the old Four-Track role's Glitch screen - same pragmatic free-key reasoning as the others
+    // above. Pressed again from Perform itself, it falls through to instrumentPerformKey, which
+    // leaves to Home.
+    if (k == kPerformance && inInstrumentWorld() && current != Screen::InstrumentPerform) { open(Screen::InstrumentPerform); return; }
     if (k == kPlay && shift && job == Job::None && !fwUpdating && current != Screen::NameEntry && current != Screen::Tempo)
     {
         // Shift + Play switches the click (metronome) on or off

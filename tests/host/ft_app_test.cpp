@@ -231,6 +231,8 @@ struct FakeHal : Hal
     // many sequential test blocks, which blew the stack (a real segfault caught while building this).
     std::vector<seq::BankPattern> patternBankStore{ seq::kPatternSlots };
     seq::BankPattern* patternBank(int slot) override { return slot >= 0 && slot < seq::kPatternSlots ? &patternBankStore[slot] : nullptr; }
+    PerformFxState performFxStore;
+    PerformFxState* performFx() override { return &performFxStore; }
     void seqSelect(int slot) override { seqSel = slot; seqLoaded = slot; }
     seq::Pattern* externalPattern = nullptr;
     void seqUseExternal(seq::Pattern* pat) override { externalPattern = pat; }
@@ -4543,6 +4545,56 @@ int main()
         std::printf("Pattern bank, recording (design N4): %d bytes\n", bytes());
         CHECK(bytes() < 8172, "the recording display is under the display chip's limit too");
         app.key(kRec);
+    }
+    {   // Perform: a Glitch-style live performance layer for the Instrument Sequencer - holding
+        // B1-B4 toggles Hal::performFx()'s own held[] directly, the jog shapes whichever key was
+        // last pressed, and releasing (keyUp) turns it back off, same shape as the old Glitch
+        // screen's own B1-B4. The actual audio effect is DSP, verified separately in ft_synth_test.
+        FakeHal hal;
+        App app(hal, palette());
+        app.enter();
+        app.key(kPerformance); // outside the Instrument Sequencer: its old meaning (Glitch), not Perform
+        CHECK(app.screen() == Screen::Glitch, "outside the Instrument Sequencer, Perform still opens the old Glitch screen");
+        app.key(kB8); // back to Main (Glitch's own leave key)
+
+        app.setShift(true); app.key(kInstr); app.setShift(false);
+        app.key(kPerformance);
+        CHECK(app.screen() == Screen::InstrumentPerform, "inside the Instrument Sequencer, Perform opens the new screen instead");
+
+        app.key(kB2); // hold Crush
+        CHECK(hal.performFx()->held[PerformFxState::Crush], "B2 held sets Crush's own held flag");
+        CHECK(!hal.performFx()->held[PerformFxState::Filter], "and nothing else");
+        app.jog(1); // the jog now shapes Crush (the last key pressed), coarse step
+        CHECK(hal.performFx()->amount[PerformFxState::Crush] == 60, "plain jog moves the focused effect's amount by its own usual coarse step (10, from the default 50)");
+        app.setShift(true); app.jog(1); app.setShift(false);
+        CHECK(hal.performFx()->amount[PerformFxState::Crush] == 61, "Shift + jog steps by 1 instead, same convention as everywhere else");
+        app.keyUp(kB2);
+        CHECK(!hal.performFx()->held[PerformFxState::Crush], "letting go of B2 clears its held flag");
+        CHECK(hal.performFx()->amount[PerformFxState::Crush] == 61, "but the amount it was left at stays - releasing isn't a reset");
+
+        app.key(kB1); // hold Filter too - several can be held together
+        CHECK(hal.performFx()->held[PerformFxState::Filter] && !hal.performFx()->held[PerformFxState::Crush], "Filter now held, Crush correctly still released from above");
+        app.jog(-1);
+        CHECK(hal.performFx()->amount[PerformFxState::Filter] == 60, "the jog followed focus onto Filter (default 70, one coarse step down)");
+        app.keyUp(kB1);
+
+        app.key(kB8); // leave back to Home
+        CHECK(app.screen() == Screen::InstrumentHome, "B8 leaves Perform back to Home");
+
+        NullGfx gfx; app.setMeasure(&gfx);
+        auto bytes = [&]()
+        {
+            int total = 0;
+            for (int layer = 0; layer < 6; layer++)
+                if (app.layerVisible(layer))
+                    for (int st = 0; st < app.stagesOf(layer); st++) { Canvas c; c.setMeasure(&gfx); app.draw(layer, st, c); total += c.estimatedBytes(); }
+            return total;
+        };
+        app.key(kPerformance);
+        app.key(kB3); // hold one, so the held/highlighted colour path is measured too, not just the plain default
+        std::printf("Perform: %d bytes\n", bytes());
+        CHECK(bytes() < 8172, "Perform is under the display chip's limit");
+        app.keyUp(kB3);
     }
     {   // Export (design X1-X3): renders the current pattern or the song to a real WAV file,
         // captured live through Hal's existing mixRecStart/mixRecRead while the Instrument

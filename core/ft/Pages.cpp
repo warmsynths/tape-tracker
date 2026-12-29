@@ -201,6 +201,11 @@ void App::keyUp(int k)
         refresh(true);
     }
     if (k == kInstr && instrHeld) { instrHeld = false; refresh(true); } // design H3: letting go restores the page keys
+    if (current == Screen::InstrumentPerform && k >= kB1 && k <= kB4 && hal.performFx() != nullptr)
+    {
+        hal.performFx()->held[k - kB1] = false;
+        refresh(true);
+    }
 }
 
 //--------------------------------------------------------------------------------------------
@@ -320,6 +325,7 @@ void App::keyScreen(int k)
         case Screen::InstrumentMix: instrumentMixKey(k); break;
         case Screen::Song: songKey(k); break;
         case Screen::InstrumentExport: instrumentExportKey(k); break;
+        case Screen::InstrumentPerform: instrumentPerformKey(k); break;
         case Screen::SoundAdv: soundAdvKey(k); break;
         case Screen::Load: loadKey(k); break;
         case Screen::Resample: resampleKey(k); break;
@@ -390,6 +396,7 @@ void App::jogScreen(int delta)
     {
         case Screen::InstrumentHome: instrumentHomeJog(delta); break;
         case Screen::InstrumentMix: instrumentMixJog(delta); break;
+        case Screen::InstrumentPerform: instrumentPerformJog(delta); break;
         case Screen::InstrumentSeq: instrumentSeqJog(delta); break;
         case Screen::Song: songJog(delta); break;
         case Screen::PatternBank: // a no-op unless a slot is held (design N2)

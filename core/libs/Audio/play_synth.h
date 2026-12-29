@@ -4,6 +4,7 @@
 #include "AudioStream.h"
 #include "dsp/Synth.h"
 #include "dsp/SendFx.h"
+#include "dsp/PerformFx.h"
 
 // The Four-Track synth as an audio source: the shared synth (core/ft/dsp/Synth.*, Plaits
 // oscillators and ensemble) rendered one block at a time. Output 0 is the left channel, output 1
@@ -23,6 +24,9 @@ class AudioPlaySynth : public AudioStream
     // The shared reverb/delay unit (design M1) - see Synth::setSendFx's own comment for why this
     // is its own, independent instance rather than reusing the old Four-Track role's.
     void setSendFx(ft::SendFx* fx) { synth.setSendFx(fx); }
+    // The Perform screen's live effects - see Synth::setPerformFx's own comment for the lock-free
+    // sharing this relies on.
+    void setPerformFx(const ft::PerformFxState* fx) { synth.setPerformFx(fx); }
     void noteOff(int note);
     void allNotesOff();
     void drum(int voice, int velocity, const ft::DrumKit::Opt* opt = nullptr);

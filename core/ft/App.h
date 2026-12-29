@@ -78,6 +78,17 @@ enum class Screen : uint8_t
                      // need N additional full-length real-time passes (one per instrument, each
                      // muting every other one), and the scope here is already large enough
                      // without that.
+    ,
+    InstrumentPerform // a Glitch-style live performance layer for the Instrument Sequencer: hold a
+                      // key to apply a real effect (Filter, Crush, Drive, Volume) to the whole mix
+                      // while it plays, the same idea as the old Four-Track role's own Glitch
+                      // screen (reused math, see Synth::renderPerformFx) - just one fixed effect
+                      // per key instead of per-track assignable slots, since there's one live mix
+                      // here, not four tracks. Reached with Perform (kPerformance), free within
+                      // inInstrumentWorld() the same pragmatic way Instr/Pattern/Master/File/Sample
+                      // Rec each were. Only B1-B4 hold-trigger (B5-B8 don't report key release on
+                      // real hardware - confirmed against fFourTrack.cpp's own button registration
+                      // before relying on it, same check this session already did once for Instr).
 };
 
 enum class Popup : uint8_t
@@ -720,6 +731,14 @@ class App
     void exportCancel(); // B8 on X2: stop and delete the half-written file
     void exportFinish(); // called by exportTick once the natural end (plus any tail) is reached
     void exportTick(); // called every App::tick() while Rendering
+    // ---- Perform (InstrumentPages.cpp): a Glitch-style live performance layer. Holding B1-B4
+    // toggles Hal::performFx()'s own held[] flags directly (same lock-free arrangement the old
+    // Glitch screen's own hal.bank().cfg[t].held[] already uses, see PerformFx.h) - this only
+    // tracks which key the jog currently shapes, nothing about the effect's own live state.
+    int performFocus = 0; // which effect (PerformFxState::Effect) B1-B4 last focused, for the jog
+    void instrumentPerformKey(int k);
+    void instrumentPerformJog(int delta);
+    void drawInstrumentPerform(class Pen& p) const;
     // ---- Mixer (InstrumentPages.cpp, design M1): level, pan, the reverb/delay sends, mute and
     // solo are all real - level scales the velocity of every note or hit as it triggers
     // (instrumentAdvanceOne), pan splits a melodic voice's output across left/right at the synth
@@ -737,7 +756,7 @@ class App
     void instrumentMixKey(int k);
     void instrumentMixJog(int delta);
     void drawInstrumentMix(class Pen& p) const;
-    bool inInstrumentWorld() const { return current == Screen::InstrumentHome || current == Screen::InstrumentPick || current == Screen::BeatLibrary || current == Screen::InstrumentSeq || current == Screen::PatternBank || current == Screen::InstrumentMix || current == Screen::Song || current == Screen::InstrumentExport; }
+    bool inInstrumentWorld() const { return current == Screen::InstrumentHome || current == Screen::InstrumentPick || current == Screen::BeatLibrary || current == Screen::InstrumentSeq || current == Screen::PatternBank || current == Screen::InstrumentMix || current == Screen::Song || current == Screen::InstrumentExport || current == Screen::InstrumentPerform; }
     // ---- Recording: the ready screen, what is heard while recording, the loop region (RecPages.cpp)
     struct RecUi
     {

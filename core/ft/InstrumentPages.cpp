@@ -3087,6 +3087,61 @@ void App::drawInstrumentExport(Pen& p) const
 }
 
 //--------------------------------------------------------------------------------------------
+// Perform: a Glitch-style live performance layer for the Instrument Sequencer - hold B1 to B4 to
+// glitch the mix while it plays, see PerformFx.h and Synth::renderPerformFx for how that actually
+// reaches the audio (a lock-free pointer Hal owns, exactly like the old Glitch screen's own
+// hal.bank().cfg[t].held[] already works between App::key()/keyUp() and TrackBank::render()).
+
+void App::instrumentPerformKey(int k)
+{
+    // Play/Stop are global transport, reachable from every Instrument Sequencer screen - see the
+    // same note on instrumentHomeKey about why Play is a real toggle and kStop a harmless synonym.
+    if (k == kPlay) { if (instAllPlaying) instrumentStopAll(); else instrumentPlayAll(); refresh(true); return; }
+    if (k == kStop) { instrumentStopAll(); refresh(true); return; }
+    if (k == kPerformance || k == kB8) { open(Screen::InstrumentHome); return; } // pressed again from Perform itself, or B8: leave, same shape as every other Instrument Sequencer screen
+    PerformFxState* fx = hal.performFx();
+    if (fx == nullptr) return;
+    if (k >= kB1 && k <= kB4)
+    {
+        const int i = k - kB1;
+        performFocus = i; // so the jog shapes whichever key was last pressed, held or not
+        fx->held[i] = true;
+        refresh(true);
+    }
+}
+
+void App::instrumentPerformJog(int delta)
+{
+    PerformFxState* fx = hal.performFx();
+    if (fx == nullptr) return;
+    const int step = shift ? 1 : 10;
+    int v = (int)fx->amount[performFocus] + (delta > 0 ? step : -step);
+    fx->amount[performFocus] = (uint8_t)(v < 0 ? 0 : (v > 100 ? 100 : v));
+    refresh(true);
+}
+
+void App::drawInstrumentPerform(Pen& p) const
+{
+    const Palette& c = pal;
+    p.text(16, 9, "Perform", F17B, c.text);
+    p.text(16, 42, "Hold a key to glitch the mix while it plays. The jog shapes whichever you last pressed.", F12, c.dim);
+    static const char* const kNames[PerformFxState::kCount] = { "Filter", "Crush", "Drive", "Volume" };
+    const PerformFxState* fx = hal.performFx();
+    const char* labels[8] = { kNames[0], kNames[1], kNames[2], kNames[3], "", "", "", "Home" };
+    uint8_t lit = (uint8_t)(1 << 7);
+    for (int i = 0; i < PerformFxState::kCount; i++)
+    {
+        char line[24]; fmt(line, sizeof line, "%s: %d%%", kNames[i], fx != nullptr ? fx->amount[i] : 0);
+        const bool focused = i == performFocus;
+        const bool held = fx != nullptr && fx->held[i];
+        p.text(16, 90 + i * 28, line, focused ? F17B : F14B, held ? c.rec : (focused ? c.text : c.dim));
+        if (focused) lit = (uint8_t)(lit | (1 << i));
+    }
+    p.text(16, 418, "Play/Stop play every instrument together.", F12, c.dim);
+    p.buttons(labels, lit);
+}
+
+//--------------------------------------------------------------------------------------------
 // Mixer (design M1): level, pan and the reverb/delay sends are all real - see applyLevel above,
 // Synth::render's own panL/panR and sendRev/sendDel, and FourTrackHal::connectRecorder's own
 // comment on why this is a second, independent SendFx unit rather than the old Four-Track role's.
@@ -3348,8 +3403,8 @@ void App::instrumentLights()
         }
         return;
     }
-    // Home, the machine picker, the Mixer: B1 to B8 are hardware keys on these screens, not pads -
-    // nothing real for the pads themselves to show.
+    // Home, the machine picker, the Mixer, Perform: B1 to B8 are hardware keys on these screens,
+    // not pads - nothing real for the pads themselves to show.
     for (int pad = 0; pad < 48; pad++) if (lightSent[pad] != 0) { lightSent[pad] = 0; hal.padLight(pad, 0); }
 }
 

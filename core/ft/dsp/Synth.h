@@ -9,6 +9,7 @@
 #include "seq/Sequencer.h"
 #include "SynthPatch.h"
 #include "SendFx.h"
+#include "PerformFx.h"
 #include "plaits/dsp/fx/ensemble.h"
 #include "plaits/dsp/fx/overdrive.h"
 
@@ -69,6 +70,13 @@ class Synth
     // genuinely be live at the same time, and sharing one memory block between two independently
     // ticking delay lines/reverb tanks would corrupt both.
     void setSendFx(SendFx* fx) { sendFx = fx; }
+    // The Perform screen's live, hold-to-trigger effects (design: a Glitch-style performance
+    // layer for the Instrument Sequencer). `fx` is owned by the caller and outlives every render()
+    // call, exactly like sendFx above - but unlike sendFx, nothing here ever writes through this
+    // pointer: the main loop (App::instrumentPerformKey/Jog) writes `fx`'s own fields directly,
+    // the same lock-free arrangement the old Glitch screen's TrackCfg::held/slot already use
+    // between App::key() and TrackBank::render() - render() below only ever reads it.
+    void setPerformFx(const PerformFxState* fx) { performFx = fx; }
     void noteOff(int note);
     void allNotesOff();
     bool active() const;
@@ -156,9 +164,18 @@ class Synth
     // left/right. Owned by the caller (AudioPlaySynth) - see setSendFx()'s own comment for why.
     float sendRev[kMaxBlock], sendDel[kMaxBlock];
     SendFx* sendFx = nullptr;
+    const PerformFxState* performFx = nullptr;
+    // Per-channel state the Perform effects carry between render() calls (a one-pole filter and a
+    // sample-and-hold crush each need to remember where they were) - exactly the per-track lp/hp/
+    // crushCount/crushHold arrays the old Glitch screen's own TrackBank::render() keeps, just two
+    // channels (the Instrument Sequencer's single stereo mix) instead of per-track.
+    float perfLp[2] = {};
+    float perfCrushHold[2] = {};
+    uint8_t perfCrushCount[2] = {};
     static constexpr int kKsLen = 800;                // longest string loop: about 55 Hz
     int16_t ks[kVoices][kKsLen] = {};                 // the plucked strings, one loop each (16-bit, scaled by 16384)
     void initModal(Voice& v, int note, float vel);
+    void renderPerformFx(float* left, float* right, int n); // the Perform screen's live effects - see its own comment in Synth.cpp
     void initString(Voice& v, int note, float vel);
 };
 } // namespace ft

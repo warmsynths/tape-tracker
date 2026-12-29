@@ -34,6 +34,11 @@ static FourTrackHal* gHal = nullptr;
 // which sets it up - C++ needs the declaration before the first use in the same file.
 __NOINIT(EXTERNAL_RAM) static ft::SendFxMemory instSeqFxMemory;
 static ft::SendFx instSeqFx;
+// The Perform screen's own live effects (design: a Glitch-style performance layer for the
+// Instrument Sequencer) - tiny, plain data, so no external-RAM placement the way SendFxMemory
+// needs. App's key/jog handlers write this directly (via Hal::performFx()) and Synth::render()
+// reads it directly every block - see PerformFx.h's own comment for why that's safe with no lock.
+static ft::PerformFxState instSeqPerformFx;
 
 uint32_t FourTrackHal::sampleRate() const { return kFourTrackSampleRate; }
 
@@ -64,6 +69,7 @@ void FourTrackHal::connectRecorder()
     instSeqFx.cfg.delayDiv = 5; // 1/8, the delayDivName table's own middle-of-the-road default
     instSeqFx.cfg.delayFrames = 11025; // a fixed ~250ms slapback - there's no single project tempo to sync to under design N2's polymeter, see the note on instrumentAdvanceOne's own sends
     engine.getSynthPlayer()->setSendFx(&instSeqFx);
+    engine.getSynthPlayer()->setPerformFx(&instSeqPerformFx);
 }
 
 void FourTrackHal::tick()
@@ -209,6 +215,7 @@ ft::seq::BankPattern* FourTrackHal::patternBank(int slot)
     ft::seq::BankPattern* p = patternBankPrepare();
     return slot >= 0 && slot < ft::seq::kPatternSlots ? &p[slot] : nullptr;
 }
+ft::PerformFxState* FourTrackHal::performFx() { return &instSeqPerformFx; }
 void FourTrackHal::seqLock() { AudioNoInterrupts(); }
 void FourTrackHal::seqUnlock() { AudioInterrupts(); }
 void FourTrackHal::seqSelect(int slot) { seqPrepare(); engine.getSynthPlayer()->seqSelect(slot); }
